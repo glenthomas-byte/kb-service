@@ -95,6 +95,12 @@ Interface: no OpenClaw or chat channels in the prototype (Phase 7 as planned). T
 
 The owner chose to keep both domains in v1: personal/contacts (person, organization, place, event, group) and business data (table, column, metric, business_rule, process, step). To keep evaluation tractable, quality is measured **per domain**: test cases carry a `domain` tag, the quality runner (A.11) reports metrics separately, and the prototype sample is split roughly evenly between the two (about 25 messages each). Extraction prompts may be specialised per triage `kind` (fact vs rule/sql/process) if the prototype shows a single prompt underperforms on either domain.
 
+## D-015 — Approval policy decided from prototype measurements
+
+**Status:** accepted (deferred decision) · **Date:** 2026-10-11 · **Plan:** 2.5, 6 (`auto_confirm`), A.4
+
+Whether every proposal needs owner approval before it is stored (plan as written) or facts are stored automatically with review-and-undo afterwards (only conflicts and merge candidates wait) will be decided from real numbers. The prototype supports both modes via a config switch and reports, per domain: proposals per message, share that would auto-confirm under the current policy, share needing review, and the reviewer's accept/edit/reject rate. Until decided, Phase 1 builds nothing that assumes either mode: both rely on proposals, provenance and non-destructive retraction, which the plan already has.
+
 ---
 
 ## Open (from plan Appendix D)

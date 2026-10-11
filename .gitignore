@@ -25,3 +25,7 @@ deployment/tokens.json
 .DS_Store
 .idea/
 .vscode/
+
+# Prototype runtime data (contains Slack-derived content)
+prototype/data/
+prototype/data_run.log

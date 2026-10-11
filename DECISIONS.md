@@ -89,6 +89,12 @@ Before building the phases in order, build a short-lived prototype that does the
 
 Interface: no OpenClaw or chat channels in the prototype (Phase 7 as planned). The prototype runs as a FastAPI app that hosts a REST API and an MCP endpoint (streamable HTTP, FastMCP mounted into FastAPI) sharing the same handlers; the owner uses it through Claude Code as the MCP client (`claude mcp add --transport http`). This mirrors the target architecture (Phase 2 MCP server; Phase 12 REST wrapper over the same handlers).
 
+## D-014 — Version 1 covers both personal and business-data knowledge
+
+**Status:** accepted · **Date:** 2026-10-11 · **Plan:** 1.2, 3.5, A.4, A.11
+
+The owner chose to keep both domains in v1: personal/contacts (person, organization, place, event, group) and business data (table, column, metric, business_rule, process, step). To keep evaluation tractable, quality is measured **per domain**: test cases carry a `domain` tag, the quality runner (A.11) reports metrics separately, and the prototype sample is split roughly evenly between the two (about 25 messages each). Extraction prompts may be specialised per triage `kind` (fact vs rule/sql/process) if the prototype shows a single prompt underperforms on either domain.
+
 ---
 
 ## Open (from plan Appendix D)

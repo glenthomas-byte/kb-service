@@ -81,6 +81,12 @@ The owner is not prioritising privacy for now: encryption at rest, erasure workf
 
 Three proportionality fixes. (a) `rebuild` must produce *equivalent content* on repeat runs, not byte-identical files: content equality catches every real defect, while byte equality also fails on harmless formatting and on tool metadata (see D-001). D-001's rules (no wall-clock time, sorted output) still apply because they make content comparison straightforward. (b) The Phase 1 crash test injects failures at three defined points in the commit (after temp writes, mid-swap, after swap) instead of 20 random runs: same coverage of the recovery paths, deterministic, cheaper to build. (c) LLM cost is measured from the first LLM call (Phase 3 triage) rather than from Phase 14: every call logs tokens and estimated USD per user, and a per-user daily cap defers bulk work. The cap value is a placeholder until the Phase 3 estimate (Appendix D #2).
 
+## D-013 — Build a rough end-to-end prototype before Phase 1
+
+**Status:** accepted · **Date:** 2026-10-11 · **Plan:** 0, 7
+
+Before building the phases in order, build a short-lived prototype that does the whole job end to end — capture a note, extract facts with the real LLM, confirm, ask a question and get a cited answer — using simple storage, on 30–50 of the owner's real messages. Purpose: test the real unknowns (extraction quality, entity resolution, approval volume) before the foundations are fixed. Lessons are recorded here and fed into the Phase 1–5 specs; prototype code is disposable and lives in `prototype/`, outside the `kb/` package.
+
 ---
 
 ## Open (from plan Appendix D)

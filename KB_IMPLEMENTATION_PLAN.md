@@ -93,7 +93,7 @@ Corrections, merges, splits, and schema changes are also proposals.
 | `proposals/`, `answers/`, `tests/`, `identity_links/` | `communities/` (later) |
 | `schema.json`, `manifest.json`, `feed.jsonl` | |
 
-`kb rebuild <user>` MUST regenerate every derived file from truth and produce byte-identical output on repeated runs (given the same embedding model).
+`kb rebuild <user>` MUST regenerate every derived file from truth and produce equivalent content on repeated runs (given the same embedding model): same entries, same values, same search results. Byte-level identity is not required.
 
 ### 2.7 One write path
 
@@ -289,6 +289,7 @@ llm:
   compose_model: large
   classify_model: small
   max_retries: 1
+  daily_cost_cap_usd_per_user: 1.00 # placeholder; set from the Phase 3 estimate (Appendix D #2)
 
 embedding:
   provider: api
@@ -348,7 +349,7 @@ Phases 1–3 are specified in full below. Phases 4–14 are summarized in Append
 
 **Goal:** the record types, the base schema, the user directory, the write discipline, derived-file maintenance, git versioning, and the rebuild command. No LLM, no network (the embedder is behind an interface and tests use the fake).
 
-**Done when:** a fixture user can be created, populated with hundreds of nodes/links/events via `commit`, read back, rebuilt byte-identically, and shows one git commit per commit set; a process killed mid-commit leaves no partial state.
+**Done when:** a fixture user can be created, populated with hundreds of nodes/links/events via `commit`, read back, rebuilt with equivalent content, and shows one git commit per commit set; a process killed mid-commit leaves no partial state.
 
 ## 1.1 Data model (`kb/schema/models.py`)
 
@@ -908,7 +909,7 @@ Failure handling: if any step in 2 fails, nothing has been renamed into place fo
 8. Rewrite the manifest's derived fields (`counts`, `tiers`, `sources_by_hash`); leave truth fields (`sources`, `cursors`, `closed_months`, …) untouched; set `derived_dirty: false`; append a `JobRecord`.
 9. Git commit "job: rebuild" if any truth file (sidecars, repairs) changed.
 
-Determinism check in tests: run `rebuild` twice with `FakeEmbedder`; hash all derived JSON files byte-for-byte and every Lance table via `table_digest`; hashes must match. The manifest is truth and is excluded.
+Determinism check in tests: run `rebuild` twice with `FakeEmbedder`; compare derived JSON files as parsed content (not bytes) and every Lance table via `table_digest`; they must match. The manifest is truth and is excluded.
 
 ## 1.14 CLI (`kb/cli/main.py`, Typer)
 
@@ -947,8 +948,8 @@ E2E (`tests/e2e/test_phase1.py`):
 
 1. `init_user`; commit fixture: 120 entities across 4 types, 500 links, 2,000 events (FakeEmbedder), plus one high-degree node ("Me") with 5,000 links to exercise link externalization.
 2. Read back every node; verify link copies.
-3. Kill (raise) inside commit step 2 at a random point across 20 runs; after each, `rebuild --verify` reports repairs and the store validates; no object is half-written.
-4. `rebuild` twice → identical derived hashes.
+3. Inject a failure at each of three defined points in commit step 2 — after temp files are written, midway through the `os.replace` loop, and after the last replace — then `rebuild --verify` reports repairs and the store validates; no object is half-written.
+4. `rebuild` twice → equivalent derived content.
 5. `git log` shows exactly one commit per commit set plus init.
 6. `export` produces a bundle that clones into an identical directory (truth files byte-identical).
 
@@ -1218,7 +1219,8 @@ Steps:
 5. Validate: `kind` in enum; `domain` lowercased, ≤ 40 chars, from a soft list in config (`domains: [contacts, reporting, data, process, personal, work, …]`) with free text allowed but normalized; `mentions` must be a subset of the candidate ids (the model cannot invent ids).
 6. Decide priority: user-typed `high` stays `high`; Slack `normal`, demoted to `low` if `kind=noise` or `relevant=false`.
 7. **Tier move:** `inbox → staged` (write classification, `move_atomic`, manifest path update); if `relevant=false` or `kind=noise` → `inbox → archive/YYYY/MM/noise/` directly (zstd), hot-vector entry deleted.
-8. Enqueue `extract.run(user_id, source_id)` on `high` or `bulk` for relevant sources (Phase 4 implements; Phase 3 registers a no-op job that logs "extraction not implemented" and leaves the source in `staged/`).
+8. Log token usage and estimated cost for the call (`llm.usage` log line with `user_id`, prompt name, model, input/output tokens, USD); a per-user daily total above `llm.daily_cost_cap_usd_per_user` demotes that user's remaining `bulk` work to the next day and logs a warning. This applies to every LLM call from Phase 3 on.
+9. Enqueue `extract.run(user_id, source_id)` on `high` or `bulk` for relevant sources (Phase 4 implements; Phase 3 registers a no-op job that logs "extraction not implemented" and leaves the source in `staged/`).
 
 ### `prompts/triage.md`
 
@@ -1443,7 +1445,7 @@ Admin: per-user queue depth, failures, API spend, proposal backlog, hot-tier siz
 ## A.14 Hardening and operations
 
 - **Deletion:** tombstones; scrub links on both ends, chunks, vectors, index entries; `git filter-repo` for erasure requests; resolver honours tombstones.
-- Cost tracking per user; rate caps per queue; alerts on failed jobs and queue age.
+- Cost tracking per user (started in Phase 3, see 3.5); rate caps per queue; alerts on failed jobs and queue age.
 - Deployment: Docker compose (gateway, MCP server, workers, Redis, scheduler); runbook; per-user tokens; optional encryption at rest.
 - **VM sizing:** dev 2 vCPU/4 GB/50 GB; up to ~100 users 4 vCPU/8 GB/200 GB; several hundred users 8 vCPU/16–32 GB/500 GB+ or split gateway+MCP from workers+Redis. Disk ≈ 100–300 MB per active user per year including vectors (zstd cuts raw text 4–6×). Local embeddings (bge-small) add 1–2 GB RAM on CPU.
 

@@ -10,7 +10,7 @@ Status values: **accepted** (in effect), **pending review** (applied to the plan
 
 **Status:** pending review · **Date:** 2026-10-11 · **Plan:** 1.7, 1.8, 1.13
 
-`index.json` carried `built_at`, which made `rebuild` output differ between runs and contradicted the byte-identical requirement in core concept 2.6 ("Truth vs. derived"). It is replaced by `source_max_updated_at` (max `updated_at` of indexed nodes), which is still useful as a staleness marker but is a pure function of the data. General rule for derived files: no wall-clock timestamps, collections sorted by id, JSON with sorted keys. Rebuild run times are recorded only as `JobRecord`s in the manifest, which is truth and excluded from determinism checks. Lance tables may embed version/UUID metadata in their files, so determinism for vectors is defined on row content via `table_digest` (rows sorted by key, values hashed) rather than file bytes.
+`index.json` carried `built_at`, which made `rebuild` output differ between runs and contradicted the repeatable-rebuild requirement in core concept 2.6 ("Truth vs. derived"); see also D-012, which relaxes that requirement to content equivalence. It is replaced by `source_max_updated_at` (max `updated_at` of indexed nodes), which is still useful as a staleness marker but is a pure function of the data. General rule for derived files: no wall-clock timestamps, collections sorted by id, JSON with sorted keys. Rebuild run times are recorded only as `JobRecord`s in the manifest, which is truth and excluded from determinism checks. Lance tables may embed version/UUID metadata in their files, so determinism for vectors is defined on row content via `table_digest` (rows sorted by key, values hashed) rather than file bytes.
 
 ## D-002 — `Manifest` declares all fields up front, split into truth and derived
 
@@ -62,6 +62,24 @@ The layout showed `runs/` as a separate folder while 1.6 said runs "use the same
 **Status:** pending review · **Date:** 2026-10-11 · **Plan:** 1.6 (`kb/timeutil.py`)
 
 `PartialDate` allows `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, which makes comparisons like `"2026" < "2026-10-02"` ambiguous and `is_current` underspecified. All comparisons go through `timeutil`: `period_start` / `period_end` expand a partial date to the first / last day of its period. `valid_from` compares by `period_start` and `valid_to` by `period_end` (so a link valid "to 2025" is current throughout 2025). Sorting uses `(period_start, precision)` with less precise dates first.
+
+## D-010 — Target is many users; keep the planned multi-user infrastructure
+
+**Status:** accepted · **Date:** 2026-10-11 · **Plan:** 2.2, 3.4, A.14
+
+The owner confirmed the service may serve many users. The plan's multi-user infrastructure (per-user bearer tokens, rate limiting, RQ + Redis queues, separate scheduler) is therefore kept as specified rather than simplified to a single-process setup. Storage scales by assigning each user directory to one server (users never share data), with backups to object storage via `git bundle`; distributed file systems (HDFS/MapR) were considered and rejected as a poor fit for many small, frequently updated files.
+
+## D-011 — Privacy and data-governance work deferred
+
+**Status:** accepted · **Date:** 2026-10-11 · **Plan:** A.14
+
+The owner is not prioritising privacy for now: encryption at rest, erasure workflows, and third-party-data handling remain in Phase 14 as planned. Known consequence: git history makes true erasure require history rewriting (`git filter-repo`), so deletion will be more costly to retrofit. Sending company Slack content to external LLM/embedding APIs may still require organisational sign-off before Phase 3 goes live; that is a policy question, not a design one.
+
+## D-012 — Rebuild equivalence, targeted crash tests, early cost tracking
+
+**Status:** accepted · **Date:** 2026-10-11 · **Plan:** 2.6, 1.13, 1.15 (E2E), 3.5, 6 (`llm`), A.14
+
+Three proportionality fixes. (a) `rebuild` must produce *equivalent content* on repeat runs, not byte-identical files: content equality catches every real defect, while byte equality also fails on harmless formatting and on tool metadata (see D-001). D-001's rules (no wall-clock time, sorted output) still apply because they make content comparison straightforward. (b) The Phase 1 crash test injects failures at three defined points in the commit (after temp writes, mid-swap, after swap) instead of 20 random runs: same coverage of the recovery paths, deterministic, cheaper to build. (c) LLM cost is measured from the first LLM call (Phase 3 triage) rather than from Phase 14: every call logs tokens and estimated USD per user, and a per-user daily cap defers bulk work. The cap value is a placeholder until the Phase 3 estimate (Appendix D #2).
 
 ---
 

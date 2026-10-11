@@ -87,6 +87,8 @@ Three proportionality fixes. (a) `rebuild` must produce *equivalent content* on 
 
 Before building the phases in order, build a short-lived prototype that does the whole job end to end — capture a note, extract facts with the real LLM, confirm, ask a question and get a cited answer — using simple storage, on 30–50 of the owner's real messages. Purpose: test the real unknowns (extraction quality, entity resolution, approval volume) before the foundations are fixed. Lessons are recorded here and fed into the Phase 1–5 specs; prototype code is disposable and lives in `prototype/`, outside the `kb/` package.
 
+Interface: no OpenClaw or chat channels in the prototype (Phase 7 as planned). The prototype runs as a FastAPI app that hosts a REST API and an MCP endpoint (streamable HTTP, FastMCP mounted into FastAPI) sharing the same handlers; the owner uses it through Claude Code as the MCP client (`claude mcp add --transport http`). This mirrors the target architecture (Phase 2 MCP server; Phase 12 REST wrapper over the same handlers).
+
 ---
 
 ## Open (from plan Appendix D)

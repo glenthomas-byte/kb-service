@@ -265,6 +265,7 @@ kb-service/
 storage:
   users_root: ./users
   shard_nodes_after: 3000          # files per <type>/nodes before prefix sharding
+  inline_links_max: 2000           # links per node before they move to <id>.links.jsonl
   archive_compression: zstd
   archive_level: 9
 
@@ -388,8 +389,11 @@ class Entity(BaseModel):
     free_attributes: dict[str, Any] = {}      # tier-2 free-form bag (promotable)
     summary: str = ""                         # one paragraph; regenerated on commit (Phase 4+)
     links: list["Link"] = []                  # links where this entity is `from` OR `to` (both ends store a copy)
+    links_external: bool = False              # true → links live in <id>.links.jsonl (see 1.5); `links` is empty on disk
+    link_counts: dict[str, int] = {}          # per link type; maintained only when links_external
     encounter_summary: list["EncounterSummary"] = []   # one line per (other, context, year); written by close-out
     tombstone: bool = False
+    merged_into: Id | None = None             # set only with tombstone=True; target of a merge
     schema_version: str
     created_at: Timestamp
     updated_at: Timestamp
@@ -397,6 +401,10 @@ class Entity(BaseModel):
 ```
 
 **Invariant:** a link is stored on **both** endpoint node files (duplicated by design, so a node file alone gives its neighbourhood). `commit` writes both; `rebuild` verifies both copies agree and repairs from the `from` side.
+
+**Invariant:** `merged_into` is set only when `tombstone=True` (model validator). Merge chains are followed by `load_node(..., follow_merges=True)` with a hop limit of 10 and cycle detection.
+
+**Invariant:** links are structural, not per-occurrence. Repeated interactions are `Event`s; the `encountered` link is a single rollup per pair (`count`, `first`, `last`) maintained by close-out — never one link per meeting.
 
 ### 1.1.3 Link
 
@@ -581,15 +589,23 @@ class IdentityLink(BaseModel):
     decided_at: Timestamp | None = None
 
 class Manifest(BaseModel):
+    # Fields marked (derived) are overwritten by `rebuild`; all others are truth.
     user_id: Id
     created_at: Timestamp
     schema_version: str
     embedding_model: str
     embedding_dimensions: int
-    counts: dict[str, int]                    # entities per type, links, events, sources per tier
-    sources: dict[Id, str]                    # source_id → current relative path
-    closed_months: list[str]                  # "2025-09"
-    jobs: list["JobRecord"]                   # last N job outcomes
+    counts: dict[str, int] = {}               # (derived) entities per type, links, events
+    sources: dict[Id, str] = {}               # source_id → current relative path
+    tiers: dict[str, int] = {}                # (derived) source count per tier
+    sources_by_hash: dict[str, Id] = {}       # (derived) sha256 → source_id, for dedupe
+    cursors: dict[str, str] = {}              # "slack:<channel_id>" → last ts; truth (not rebuildable)
+    closed_months: list[str] = []             # "2025-09"
+    sharded_types: list[str] = []             # entity types whose nodes/ are prefix-sharded
+    derived_dirty: bool = False               # a derived write failed; `rebuild` clears it
+    git_pending: bool = False                 # deferred inbox/staged writes not yet committed (2.6)
+    last_sweep: Timestamp | None = None
+    jobs: list["JobRecord"] = []              # last 100 job outcomes
     last_commit: str | None = None            # git sha
 
 class JobRecord(BaseModel):
@@ -606,6 +622,7 @@ class JobRecord(BaseModel):
 {
   "version": "1.0.0",
   "entity_types": {
+    "unclassified":  { "reserved": true, "attributes": { "suggested_type": "string", "notes": "string" } },
     "person":        { "attributes": { "job": "string", "handedness": "string", "notes": "string" } },
     "organization":  { "attributes": { "industry": "string", "website": "string" } },
     "place":         { "attributes": { "address": "string", "city": "string", "country": "string" } },
@@ -623,7 +640,7 @@ class JobRecord(BaseModel):
     "member_of":    { "from": ["person","organization","group"], "to": ["organization","group","event","place"], "attributes": { "role": "string" } },
     "works_at":     { "from": ["person"], "to": ["organization"], "attributes": { "role": "string", "title": "string" } },
     "part_of":      { "from": ["*"], "to": ["*"], "attributes": {} },
-    "encountered":  { "from": ["person"], "to": ["person"], "attributes": { "at": "id", "on": "partial_date", "count": "integer" } },
+    "encountered":  { "from": ["person"], "to": ["person"], "attributes": { "count": "integer", "first": "partial_date", "last": "partial_date" } },
     "knows":        { "from": ["person"], "to": ["person"], "attributes": { "how": "string" } },
     "owns":         { "from": ["person","organization"], "to": ["*"], "attributes": {} },
     "has_column":   { "from": ["table"], "to": ["column"], "attributes": {} },
@@ -655,6 +672,8 @@ class JobRecord(BaseModel):
 - `normalize_type(name, schema) -> str` — applies synonyms and lowercase.
 - `schema_version(merged) -> str` — `"{base_version}+{ext_version}"`.
 
+`unclassified` is a reserved holding type for entities that fit no type (Phase 4). It may appear only as an endpoint of link types whose `from`/`to` include `"*"`; extensions may not add attributes to it or redefine it; any proposal containing an `unclassified` entity is never auto-confirmable. When a schema proposal adds the suggested type, the Phase 9 migration re-types those nodes in place (same id, provenance `recorded_by="job"`).
+
 ## 1.3 User directory (`kb/store/layout.py`)
 
 ```
@@ -684,7 +703,7 @@ users/<user_id>/
 ├── answers/                   # <id>.json
 ├── tests/                     # <id>.json
 ├── identity_links/            # <id>.json
-├── runs/                      # YYYY/MM.jsonl (process runs; same shape as events, kind=run)
+├── runs/                      # YYYY/MM.jsonl (process runs; same shape as events, kind=run; own folder, shared code in events.py)
 ├── hot.lance                  # derived
 └── communities/               # derived (Phase 8)
 ```
@@ -709,9 +728,9 @@ Functions:
 
 ## 1.5 Node I/O (`kb/store/nodes.py`)
 
-- `load_node(user_dir, id, type=None) -> Entity` — if `type` is None, consult `manifest.counts`-backed type lookup via a small `ids.json` map maintained per user (`ids.json` is derived; rebuilt from node files).
+- `load_node(user_dir, id, type=None, *, follow_merges=True) -> Entity` — follows `merged_into` chains (≤ 10 hops, cycle → error) unless `follow_merges=False`; transparently loads `<id>.links.jsonl` when `links_external`. If `type` is None, consult `manifest.counts`-backed type lookup via a small `ids.json` map maintained per user (`ids.json` is derived; rebuilt from node files).
 - `load_nodes(user_dir, ids) -> dict[Id, Entity]`.
-- `save_node(user_dir, entity)` — writes JSON and regenerates the `.md` sidecar.
+- `save_node(user_dir, entity)` — writes JSON and regenerates the `.md` sidecar. If the entity has more than `storage.inline_links_max` links, writes them to `<type>/nodes/<id>.links.jsonl` (truth, one link per line, sorted by id), sets `links_external=true`, empties `links` in the node JSON, and maintains `link_counts`. Externalization is one-way (a node never moves back inline); `rebuild` verifies `link_counts` and repairs them.
 - `render_sidecar(entity, schema) -> str` — Markdown:
 
 ```markdown
@@ -743,7 +762,9 @@ The sidecar is the text that gets embedded for entity-level vector search and is
 - `hot_months(now, window) -> list[(year, month)]`.
 - `read_hot(user_dir) -> list[Event]`.
 - `read_summary(user_dir, year) -> list[EncounterSummary]` (derived; built by close-out in Phase 8; Phase 1 only provides read and a `build_summary(year)` used by `rebuild`).
-- `runs/` uses the same module with `kind="run"`.
+- `runs/` uses the same module with `kind="run"`: functions take a `kind` parameter that selects the root folder (`events/` or `runs/`); one implementation, two folders.
+
+**Partial-date ordering** (`kb/timeutil.py`): all comparisons of `PartialDate` go through one helper. `period_start("2026") = 2026-01-01`, `period_end("2026") = 2026-12-31` (same for year-month). For validity checks, `valid_from` is compared via `period_start` and `valid_to` via `period_end`, so `is_current(link, at)` is unambiguous for partial dates. Sorting uses `(period_start, precision)` with less precise dates first.
 
 ## 1.7 Index (`kb/store/index.py`)
 
@@ -752,13 +773,17 @@ The sidecar is the text that gets embedded for entity-level vector search and is
 ```json
 {
   "type": "person",
-  "built_at": "2026-10-11T10:00:00Z",
+  "source_max_updated_at": "2026-10-11T09:58:12Z",
   "count": 412,
   "entries": [
     { "id": "…", "name": "Dev", "aliases": ["Devin"], "summary_head": "Plays in my Tuesday league…", "updated_at": "…" }
   ]
 }
 ```
+
+`source_max_updated_at` is the maximum `updated_at` among indexed nodes (a staleness marker derived from data, never wall-clock). `entries` are sorted by `id`.
+
+**Determinism rule (all derived files):** no wall-clock timestamps, collections sorted by id, JSON with sorted keys. "When rebuild last ran" is recorded only as a `JobRecord` in the manifest.
 
 - `build_index(user_dir, type)` — from node files.
 - `update_index(user_dir, entities: list[Entity])` — upsert entries (called by `commit`).
@@ -787,6 +812,8 @@ Functions:
 - `hot_upsert(user_dir, source_id, vector)`, `hot_search(user_dir, vector, k)`, `hot_delete(user_dir, source_id)`, `hot_prune(user_dir, older_than)`
 - `drop_all_derived(user_dir)` (used by `rebuild`)
 
+Rows are inserted in id order. Lance on-disk files may contain version/UUID metadata, so determinism is defined on **row content**: `table_digest(table)` sorts rows by key and hashes their serialized values; tests compare digests, not file bytes.
+
 Embedding happens outside this module; it only stores and searches vectors. Embedding model and dimension are read from the manifest and validated on open; mismatch raises `EmbeddingModelMismatch` (resolution: `kb rebuild`).
 
 ## 1.9 Embedder (`kb/embed/`)
@@ -809,7 +836,9 @@ class Embedder(Protocol):
 {"ts":"2026-10-11T10:00:01Z","seq":1842,"op":"link.closed","ids":{"link":"…","from":"…","to":"…"},"proposal_id":"…","by":"user","git":"abc123"}
 ```
 
-`op` ∈ `entity.created | entity.updated | entity.merged | entity.split | entity.tombstoned | link.created | link.closed | link.retracted | link.disputed | event.appended | source.archived | schema.changed | proposal.confirmed | proposal.rejected`.
+`op` ∈ `entity.created | entity.updated | entity.merged | entity.split | entity.tombstoned | link.created | link.closed | link.retracted | link.disputed | event.appended | source.created | source.moved | source.archived | source.disputed | schema.changed | proposal.confirmed | proposal.rejected`.
+
+`op` is a `StrEnum` (`FeedOp`) in `kb/store/feed.py`; unknown values fail validation. Source lifecycle: `source.created` (written to inbox) → `source.moved` (inbox → staged) → `source.archived` (any move into archive, including noise). `source.disputed` is emitted by Phase 6.
 
 - `append_feed(user_dir, entries: list[FeedEntry])`
 - `read_feed(user_dir, since_seq) -> Iterator[FeedEntry]` (the placeholder for future agent consumers).
@@ -843,9 +872,12 @@ class CommitSet(BaseModel):
     chunks_upsert: list[ChunkRow] = []           # evidence chunks to embed (text, source_id, node_ids, year)
     chunks_delete_by_source: list[Id] = []
     hot_delete: list[Id] = []
+    git: Literal["now", "defer"] = "now"         # see 2.6
 
 def commit(cs: CommitSet, *, embedder: Embedder) -> CommitResult
 ```
+
+`git="defer"` is valid only when the set touches nothing but `sources_update` (for sources whose resulting tier is `inbox` or `staged`), `hot_delete`, and `feed`; otherwise `commit` raises a validation error. Moves into `archive` always use `"now"`.
 
 `commit` MUST perform, in this order, under `UserLock`:
 
@@ -857,7 +889,7 @@ def commit(cs: CommitSet, *, embedder: Embedder) -> CommitResult
 3. **Derived writes:** `update_index` for touched types; embed and upsert entity vectors for `reembed_entity_ids` ∪ touched entities whose `summary_hash` changed; embed and upsert chunks; delete chunks/hot entries as requested.
 4. **Feed:** append entries with the next `seq`.
 5. **Manifest:** update counts, `sources` map, `last_commit` placeholder.
-6. **Git:** stage truth paths, commit with message `"{cs.by}: {cs.reason}"`; write sha into manifest and feed entries (second small write; acceptable).
+6. **Git:** if `cs.git == "defer"`, skip and set `manifest.git_pending = true`. Otherwise stage truth paths (all tracked changes if `git_pending`, so deferred writes are swept in), commit with message `"{cs.by}: {cs.reason}"`, clear `git_pending`; write sha into manifest and feed entries (second small write; acceptable).
 7. Return `CommitResult(sha, written_paths, derived_updated, feed_seq_range)`.
 
 Failure handling: if any step in 2 fails, nothing has been renamed into place for that object (atomic writes), but earlier objects in the same set may have landed. Therefore step 2 is implemented as **stage-then-swap**: all temp files are written first, then all `os.replace` calls run in a tight loop. A crash between replaces is repaired by `kb rebuild --verify`, which detects orphaned `.tmp.*` files and link copies that disagree between endpoints (repair from the `from` side). Step 3 failures are non-fatal to truth: log, mark manifest `derived_dirty: true`, and `rebuild` fixes it.
@@ -872,11 +904,11 @@ Failure handling: if any step in 2 fails, nothing has been renamed into place fo
 4. Rebuild `ids.json` (id → type) and every `index.json`.
 5. Rebuild `events/YYYY/summary.json` for every year from `MM.jsonl` + `archive/`.
 6. Drop and rebuild Lance tables: entity vectors from sidecars; chunk vectors from archived sources' stored evidence chunks (Phase 4 writes these into the archive record as `chunks: [...]`, so rebuild does not need the LLM); hot table from inbox/staged texts.
-7. Apply sharding migration if a type crosses `shard_nodes_after`.
-8. Rewrite manifest counts; set `derived_dirty: false`.
+7. Apply sharding migration if a type crosses `shard_nodes_after`; externalize links of any node over `inline_links_max` and verify `link_counts`.
+8. Rewrite the manifest's derived fields (`counts`, `tiers`, `sources_by_hash`); leave truth fields (`sources`, `cursors`, `closed_months`, …) untouched; set `derived_dirty: false`; append a `JobRecord`.
 9. Git commit "job: rebuild" if any truth file (sidecars, repairs) changed.
 
-Determinism check in tests: run `rebuild` twice with `FakeEmbedder`; hash all derived files; hashes must match.
+Determinism check in tests: run `rebuild` twice with `FakeEmbedder`; hash all derived JSON files byte-for-byte and every Lance table via `table_digest`; hashes must match. The manifest is truth and is excluded.
 
 ## 1.14 CLI (`kb/cli/main.py`, Typer)
 
@@ -904,10 +936,16 @@ Unit (`tests/unit/store/`):
 - `test_vectors_roundtrip` — entity, chunk, hot tables; model mismatch raises.
 - `test_feed_seq_monotonic`.
 - `test_git_commit_per_commitset`.
+- `test_git_defer` — deferred set writes files, sets `git_pending`, makes no commit; next `now` commit includes them and clears the flag; `defer` on a graph-touching set → validation error.
+- `test_merged_into_requires_tombstone` and `test_follow_merges_chain_and_cycle`.
+- `test_links_externalize` — node crossing `inline_links_max` moves links to `.links.jsonl`; `load_node` returns the full list; `link_counts` correct.
+- `test_unclassified_link_endpoints` — allowed on `*` link types only; extension cannot redefine it.
+- `test_partial_date_ordering` — `period_start`/`period_end`; `is_current` with year-only and year-month validity.
+- `test_feed_op_enum` — unknown op rejected.
 
 E2E (`tests/e2e/test_phase1.py`):
 
-1. `init_user`; commit fixture: 120 entities across 4 types, 500 links, 2,000 events (FakeEmbedder).
+1. `init_user`; commit fixture: 120 entities across 4 types, 500 links, 2,000 events (FakeEmbedder), plus one high-degree node ("Me") with 5,000 links to exercise link externalization.
 2. Read back every node; verify link copies.
 3. Kill (raise) inside commit step 2 at a random point across 20 runs; after each, `rebuild --verify` reports repairs and the store validates; no object is half-written.
 4. `rebuild` twice → identical derived hashes.
@@ -1012,7 +1050,7 @@ Output: `{ proposal_id | job_id, status }`.
 
 **`merge`**
 Input: `{ keep_id, drop_id, reason: str | None }`
-Behaviour: build `Proposal(kind=merge)` and confirm it immediately (user-initiated, explicit): move all links from `drop` to `keep` (dedupe identical links), union aliases (add `drop.name` as alias), merge attributes (keep wins; conflicts recorded in `free_attributes["_merge_conflicts"]`), rewrite `encounter_summary`, tombstone `drop` with `merged_into: keep_id`, write `IdentityLink(same_as, confirmed)`, feed `entity.merged`.
+Behaviour: build `Proposal(kind=merge)` and confirm it immediately (user-initiated, explicit): move all links from `drop` to `keep` (dedupe identical links), union aliases (add `drop.name` as alias), merge attributes (keep wins; conflicts recorded in `free_attributes["_merge_conflicts"]`), rewrite `encounter_summary`, tombstone `drop` with `merged_into = keep_id` (the `Entity.merged_into` field), write `IdentityLink(same_as, confirmed)`, feed `entity.merged`.
 Output: `{ proposal_id, kept_id, dropped_id, moved_link_count }`.
 
 **`reject_merge`**
@@ -1047,7 +1085,7 @@ Input: `{ format: "bundle" | "zip" = "bundle" }` → writes to `exports/<user>/<
 
 ## 2.6 Inbox writes and git
 
-Inbox and staged writes happen many times per hour and must be fast. They are **truth** and git-tracked, but `commit` accepts `git: "defer"` for `CommitSet`s that only touch `inbox/`/`staged/`; deferred changes are included in the next regular commit or by a `jobs.git_flush` every 5 minutes. All graph-affecting commits always commit immediately.
+Inbox and staged writes happen many times per hour and must be fast. They are **truth** and git-tracked, but `CommitSet.git = "defer"` is allowed for sets that only touch `inbox/`/`staged/` (rules in 1.12); `commit` then sets `manifest.git_pending`. Deferred changes are included in the next regular commit, or by `jobs.git_flush`, which runs every 5 minutes **and** at the end of every sweep (3.8). All graph-affecting commits and all moves into `archive/` commit immediately.
 
 ## 2.7 Server wiring
 
@@ -1358,7 +1396,7 @@ These are not yet specified at the level of Phases 1–3. They are included so t
 
 ## A.8 Background jobs
 
-- **Monthly close-out:** months leaving the hot window → `events/YYYY/summary.json` + `EncounterSummary` lines on node files; detail moved to `events/YYYY/archive/MM.jsonl.zst`; idempotent (temp → verify counts → swap → `manifest.closed_months`); same for `runs/`.
+- **Monthly close-out:** months leaving the hot window → `events/YYYY/summary.json` + `EncounterSummary` lines on node files; detail moved to `events/YYYY/archive/MM.jsonl.zst`; idempotent (temp → verify counts → swap → `manifest.closed_months`); same for `runs/`. Close-out also upserts the single `encountered` rollup link per pair (`count`, `first`, `last`).
 - Sweep schedule (15 min); Slack pull schedule (hourly); `git_flush` (5 min).
 - **Attribute promotion:** free-form keys recurring ≥ N per type → `Proposal(kind=schema)`.
 - **Identity-link reminders:** suspected links older than N days surfaced in chat.
@@ -1473,6 +1511,6 @@ Existing: `T12 Acme Corp (organization)`, `P0 Me (person)`.
 2. Small vs large model choices per prompt and their cost budget per user per day.
 3. Content store for v1 (local path vs S3) and its URI scheme.
 4. Slack access method (bot token vs connector) per deployment.
-5. Whether inbox/staged deferred git commits are flushed by sweep only or also on a timer.
+5. ~~Whether inbox/staged deferred git commits are flushed by sweep only or also on a timer.~~ **Resolved:** both (see 2.6 and `DECISIONS.md` D-003).
 6. Keyword search engine for Phase 5 (`tantivy` vs `whoosh`).
 7. UUIDv7 library choice.

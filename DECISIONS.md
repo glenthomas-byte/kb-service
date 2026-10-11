@@ -14,15 +14,15 @@ Status values: **accepted** (in effect), **pending review** (applied to the plan
 
 ## D-002 — `Manifest` declares all fields up front, split into truth and derived
 
-**Status:** pending review · **Date:** 2026-10-11 · **Plan:** 1.1.7, 1.13, 3.9
+**Status:** accepted · **Date:** 2026-10-11 · **Plan:** 1.1.7, 1.13, 3.9
 
 Later sections used manifest fields (`cursors`, `sources_by_hash`, `tiers`, `last_sweep`, `derived_dirty`, `sharded_types`) that the Phase 1 model did not declare; with `extra="forbid"` they would fail validation. All are added in Phase 1 with defaults, plus `git_pending` (D-003). `counts`, `tiers` and `sources_by_hash` are derived and overwritten by `rebuild`; everything else is truth. `cursors` in particular must be truth because Slack positions cannot be reconstructed from the store. `jobs` is capped at the last 100 records.
 
 ## D-003 — `CommitSet.git` controls deferred commits; flush on timer and sweep
 
-**Status:** pending review · **Date:** 2026-10-11 · **Plan:** 1.12, 2.6, Appendix D #5
+**Status:** accepted · **Date:** 2026-10-11 · **Plan:** 1.12, 2.6, Appendix D #5
 
-Section 2.6 referenced `git: "defer"` but `CommitSet` had no such field. Added `git: Literal["now", "defer"] = "now"`. `defer` is accepted only for sets touching `sources_update` (resulting tier inbox/staged), `hot_delete` and `feed`; anything graph-affecting or any move into `archive/` must commit immediately, so graph history in git is always exact. A deferred commit sets `manifest.git_pending`; the next `now` commit stages all tracked changes and clears it. `jobs.git_flush` runs every 5 minutes and at the end of every sweep. This resolves open decision D5 ("both"): the timer bounds data-at-risk independently of sweep health, and the sweep flush keeps git tidy after bulk tier moves.
+Section 2.6 referenced `git: "defer"` but `CommitSet` had no such field. Added `git: Literal["now", "defer"] = "now"`. `defer` is accepted only for sets touching `sources_update` (resulting tier inbox/staged), `hot_delete` and `feed`; anything graph-affecting or any move into `archive/` must commit immediately, so graph history in git is always exact. A deferred commit sets `manifest.git_pending`; the next `now` commit stages all tracked changes and clears it. `jobs.git_flush` runs every 5 minutes and at the end of every sweep. This resolves open decision D5 ("both"): the timer bounds data-at-risk independently of sweep health, and the sweep flush keeps git tidy after bulk tier moves. Owner note: raw inbox/staged material is low-stakes until it is categorised and archived — which is exactly where commits become immediate.
 
 ## D-004 — Feed ops are an enum including the full source lifecycle
 
@@ -32,7 +32,7 @@ Section 3.6 emitted `source.moved`, which was not in the op list. Ops are now a 
 
 ## D-005 — `Entity.merged_into` is a first-class field
 
-**Status:** pending review · **Date:** 2026-10-11 · **Plan:** 1.1.2, 1.5, 2.4 (`merge`)
+**Status:** accepted · **Date:** 2026-10-11 · **Plan:** 1.1.2, 1.5, 2.4 (`merge`)
 
 The `merge` tool tombstoned the dropped entity "with `merged_into`", but `Entity` had no such field. Added `merged_into: Id | None`, valid only with `tombstone=True` (model validator). `load_node(follow_merges=True)` — the default for `get_node` and resolution — follows the chain (≤ 10 hops, cycles raise), so ids held by clients, the feed, answers, and test cases keep resolving after a merge. Splits need no equivalent because the original entity stays live.
 
@@ -44,7 +44,7 @@ Phase 4 emits entities with `type="unclassified"` and a `suggested_type`, but th
 
 ## D-007 — Bounding high-degree nodes
 
-**Status:** pending review · **Date:** 2026-10-11 · **Plan:** 1.1.2, 1.2, 1.5, 1.13, 1.15, 6, A.8
+**Status:** accepted · **Date:** 2026-10-11 · **Plan:** 1.1.2, 1.2, 1.5, 1.13, 1.15, 6, A.8
 
 Storing every link on both endpoints is kept (it makes a node file self-describing), but two measures bound node size, with the user's own "Me" node as the expected worst case:
 

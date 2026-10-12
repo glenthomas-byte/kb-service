@@ -20,6 +20,10 @@ class DailyLimit(Exception):
     pass
 
 
+class NetworkDown(Exception):
+    pass
+
+
 def load_prompt(name: str) -> tuple[str, dict]:
     """Return (body, front_matter) for prompts/<name>.md."""
     raw = (config.PROMPTS_DIR / f"{name}.md").read_text()
@@ -55,11 +59,23 @@ def _post(model: str, task: str, messages: list, schema_name: str, schema: dict)
             "json_schema": {"name": schema_name, "strict": True, "schema": schema},
         },
     }
+    body["max_completion_tokens"] = 16384
     if model.startswith("openai/gpt-oss"):
         body["reasoning_effort"] = config.REASONING_EFFORT.get(task, "low")
     headers = {"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"}
-    for attempt in range(8):
-        r = httpx.post(API_URL, json=body, headers=headers, timeout=180)
+    net_failures = 0
+    for attempt in range(12):
+        try:
+            r = httpx.post(API_URL, json=body, headers=headers, timeout=180)
+        except httpx.TransportError as e:  # network drop / laptop sleep: wait up to ~5 min
+            net_failures += 1
+            if net_failures > 10:
+                raise NetworkDown(str(e))
+            time.sleep(30)
+            continue
+        if r.status_code == 400 and "json_validate_failed" in r.text and body.get("reasoning_effort") != "low":
+            body["reasoning_effort"] = "low"  # output truncated by reasoning; leave more room for the answer
+            continue
         if r.status_code == 429:
             msg = r.text
             if "per day" in msg or "TPD" in msg or "RPD" in msg:

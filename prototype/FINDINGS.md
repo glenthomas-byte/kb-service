@@ -1,0 +1,59 @@
+# Prototype findings — run of 2026-10-12
+
+Models: triage gpt-oss-20b; extraction gpt-oss-120b (qwen3.8-27b fallback after the 120b daily cap);
+answers qwen3.8-27b. Prompt versions: triage 0.1.0, extract 0.1.1, answer 0.1.0. Mode: auto.
+
+## Throughput and cost
+- 52 / 54 samples processed. 2 business threads (07 RoR discrepancies, 05 direct vs fully-loaded)
+  exceeded the free tier's 8k tokens-per-minute request size — not processed.
+- ~323k tokens total: triage 79k, extraction 244k (227k on 120b, 17k on qwen), plus answers.
+  ~75% of extraction output was model reasoning. The 120b daily allowance (200k) does not cover one
+  full run; a paid tier or smaller prompts are needed for repeat runs.
+
+## Approval volume (D-015)
+| | Personal | Business |
+|---|---|---|
+| Messages | 27 | 27 (25 processed) |
+| Triaged as noise | 3 (all correct, incl. the injection note) | 0 |
+| Proposals with content | 24 | 20 (5 empty) |
+| Held for review — plan policy (anything new) | 21 (88%) | 19 (95%) |
+| Held for review — option B (duplicates, retractions, low confidence, invalidations from others) | 2 (8%) | 0 |
+
+The plan's auto-confirm policy holds nearly everything. Option B held 2 items, and one of them was a real
+error (see below), so B caught what mattered in this run.
+
+## Personal quality — 10 test questions (ANSWER_KEY.md)
+10/10 substantially correct, with source citations. Highlights: bitemporal answers right (Dev's job in June
+vs now; Priya at Globex in December), "Who is Sam?" asked for clarification and kept Sam Okafor and
+Sam Herrick (from Slack) apart, book-club schedule change, Theo from Dallas.
+Minor faults: "How do I know Dev?" missed one encounter (09-15); the Claire answer added Jonah to the
+Thanksgiving visit (not stated).
+
+## Business quality — 5 test questions
+4/5 correct (CPID formula, order-date rule, CPID source-of-truth table, why model_type is null).
+1 miss: "How does reward_metadata_v1 decide category?" — that thread produced no facts.
+One answer over-reached (tied the CPID formula to the TPR allocation rule from a different thread).
+
+## Errors and gaps found
+1. **Wrong retraction (serious).** "Actually Theo moved from Dallas, not Austin" retracted Theo's
+   basketball membership. "Austin" had been stored as an attribute, so no matching link existed and the
+   model picked a wrong link. Option B flagged it for review. → Invalidations need a code-level check that the
+   evidence mentions the link's endpoints/type; attribute corrections need their own path.
+2. **Business facts missed.** 5 threads produced nothing; at least 3 contained durable facts
+   (reward_metadata category logic, SCM WMT D2C table list, Keystone uses latest predicted value).
+   Extraction is conservative on Q&A threads. → Business-specific prompt guidance ("an answered question is a fact").
+3. **Unused entities.** The model ignored the "no orphan entities" instruction; enforced in code
+   (29 business, 3 personal dropped).
+4. **Same table under two names** (vw_fact_reward_variants vs main.foundational.vw_fact_reward_variants)
+   not linked as a duplicate. → Resolution should match dotted-name suffixes.
+5. **Encounters incomplete.** One basketball session not recorded; "me" missing from one encounter.
+6. **Schema gaps.** Plan base schema lacks family / residence / location links (added related_to, lives_in,
+   located_in, attended). Recurring schedules ended up as attributes on a located_in link.
+7. **Overlapping rules.** Two near-identical business rules from different threads ("model_type null…")
+   were stored separately; rule deduplication is needed.
+
+## What worked well
+Triage (3/3 noise correct, injection ignored), dated job/schedule changes closed with correct dates
+(including a future-dated move), nickname flagged as a suspected duplicate rather than silently merged,
+same-name people kept apart, cited answers, structured outputs never failed validation after the
+truncation fix.

@@ -60,7 +60,10 @@ def main():
         try:
             r = pipeline.process(store, s["id"])
         except Exception as e:
-            print(f"!! {it['title']}: {e}", flush=True)
+            print(f"!! {it['title']}: {type(e).__name__}: {str(e)[:300]}", flush=True)
+            if type(e).__name__ == "NetworkDown":
+                print("Network unavailable; stopping. Re-run (without --reset) to resume.")
+                break
             if "all models failed" in str(e):
                 print("Daily token budget exhausted on all models; re-run later to resume.")
                 break

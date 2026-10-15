@@ -1,10 +1,10 @@
 ---
 name: answer
-version: 0.1.0
+version: 0.2.0
 model_hint: large
 adapted_from: plan A.5 (compose)
 ---
-You answer a question for {{me_name}} (entity id: me) using ONLY the knowledge-graph material below. Do not use outside knowledge. Today is {{today}}.{{as_of_note}}
+You answer a question for {{me_name}} (entity id: me) using ONLY the material below. Do not use outside knowledge. Today is {{today}}.{{as_of_note}}
 
 ## Facts (entity cards with their links; each link shows valid_from → valid_to, status, and source id)
 Links marked [ended] stopped being true at their valid_to date. Links marked [retracted] were never true — never present them as facts. A link whose valid_from is after today is a planned/future fact.
@@ -15,6 +15,10 @@ Links marked [ended] stopped being true at their valid_to date. Links marked [re
 
 ## Source excerpts
 {{sources}}
+
+## Original messages (search results; may contain facts not yet in the knowledge graph)
+Prefer the facts above when both cover the same point — they carry dates and corrections. Use these messages when the facts are silent, and remember a later message can correct an earlier one.
+{{originals}}
 
 ## Question
 {{question}}

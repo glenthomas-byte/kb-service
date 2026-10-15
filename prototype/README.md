@@ -6,7 +6,8 @@ samples before Phase 1 is built. Not the `kb/` package; none of this code is mea
 ## What it does
 capture text → triage (gpt-oss-20b) → extract entities/links/invalidations/encounters in one call
 (gpt-oss-120b) → proposal with flags → applied immediately (`KB_PROTO_MODE=auto`, default) or held
-(`approve`) → review via accept / edit / reject / merge → ask questions with cited sources.
+(`approve`) → review via accept / edit / reject / merge → ask questions with cited sources, answered from facts plus
+keyword/vector search over the original messages with local re-ranking (`source_search.py`, D-016).
 
 Deliberate simplifications vs the plan: one JSON file per user (no per-node files, git, tiers on
 disk), links stored once, short ids instead of UUIDv7, no summary regeneration (entity "cards"

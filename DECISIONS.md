@@ -103,6 +103,22 @@ The owner chose to keep both domains in v1: personal/contacts (person, organizat
 
 Whether every proposal needs owner approval before it is stored (plan as written) or facts are stored automatically with review-and-undo afterwards (only conflicts and merge candidates wait) will be decided from real numbers. The prototype supports both modes via a config switch and reports, per domain: proposals per message, share that would auto-confirm under the current policy, share needing review, and the reviewer's accept/edit/reject rate. Until decided, Phase 1 builds nothing that assumes either mode: both rely on proposals, provenance and non-destructive retraction, which the plan already has.
 
+## D-016 — Search original messages alongside facts when answering
+
+**Status:** pending review · **Date:** 2026-10-15 · **Plan:** 3.1, 1.8, 1.12, 1.13, A.4, A.5
+
+Prompted by the owner's review of a published catalogue of RAG strategies (coleam00/ottomator-agents `all-rag-strategies`). The prototype showed extraction sometimes misses facts entirely (3 business threads produced nothing), and better search over facts cannot find a fact that was never stored. Adopted:
+
+1. **Original-message search always on.** Every archived non-noise source is cut into passages and indexed for keyword and vector search, not only the evidence sentences. Answers draw on facts first and these passages second.
+2. **Keyword + meaning search, fused, then re-ranked** by a small local model (cross-encoder; no LLM cost). Keyword search catches exact names (`vw_fact_reward_variants`); meaning search catches paraphrase.
+3. **Query expansion inside the existing decompose call** (alternative names/terms) plus names and aliases of resolved entities — no extra model call.
+4. **One second pass** when the first answer cites nothing or has low confidence.
+5. **Answers that came only from messages are logged** as likely extraction misses.
+
+Not adopted (built for long documents; inputs here are short messages and threads): context-aware/late/hierarchical chunking, contextual retrieval (per-chunk LLM context), fine-tuned embeddings. Full agentic retrieval is unnecessary while the second pass suffices.
+
+Prototype evidence (2026-10-15, `prototype/FINDINGS.md`): the 3 business questions whose threads produced no facts were all answered correctly from original messages; the 15 earlier questions showed no regressions (one personal answer lost an unsupported detail).
+
 ---
 
 ## Open (from plan Appendix D)

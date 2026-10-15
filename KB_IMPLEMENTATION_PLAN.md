@@ -151,7 +151,8 @@ External (out of scope, pointed to): content store for documents/images/SQL; obj
 | MCP | `mcp` Python SDK (FastMCP) | streamable HTTP remote, stdio local |
 | Records | JSON (pretty, sorted keys), JSON Lines for append-only | zstd for archive |
 | Vectors | LanceDB (file-based) | one table per type and per year of chunks; hot table |
-| Keyword search | `tantivy` (Rust-backed) or `whoosh` | over `.md` sidecars and archived text (Phase 4) |
+| Keyword search | `tantivy` (Rust-backed) or `whoosh` | over `.md` sidecars and archived passages (Phase 4) |
+| Re-ranking | local cross-encoder (fastembed, e.g. `ms-marco-MiniLM-L-6-v2`) | no LLM cost; model name recorded in manifest (D-016) |
 | Queue | RQ + Redis | queues `high`, `bulk`, `jobs` |
 | Scheduler | APScheduler | separate process |
 | LLM | Anthropic API, structured outputs | small model for triage/decompose/classify; larger for extract/compose |
@@ -309,7 +310,13 @@ auto_confirm:
 
 retrieval:
   hot_tiers_always: true
-  fuzzy_path_rrf_k: 60
+  rrf_k: 60
+  rerank_pool: 30                  # fused candidates passed to the cross-encoder
+  passages: 6                      # original-message passages given to compose (D-016)
+  retry_below: 0.5                 # second pass when answer confidence is lower or nothing is cited
+
+chunking:
+  passage_chars: 700               # source passages cut on message/line boundaries
 
 git:
   enabled: true
@@ -801,7 +808,7 @@ Tables:
 | Table | Path | Row |
 |---|---|---|
 | entity vectors | `<type>/vectors.lance` | `{id, vector, updated_at, summary_hash}` |
-| chunk vectors | `chunks/<year>.lance` | `{chunk_id, source_id, node_ids: list, year, text_hash, vector}` |
+| chunk vectors | `chunks/<year>.lance` | `{chunk_id, source_id, node_ids: list, year, text_hash, vector}` — one row per passage of every archived non-noise source (D-016); `node_ids` may be empty |
 | hot | `hot.lance` | `{source_id, vector, received_at}` |
 
 Functions:
@@ -871,7 +878,7 @@ class CommitSet(BaseModel):
     schema_update: dict | None = None
     feed: list[FeedEntry] = []
     reembed_entity_ids: list[Id] = []            # entities whose summary changed
-    chunks_upsert: list[ChunkRow] = []           # evidence chunks to embed (text, source_id, node_ids, year)
+    chunks_upsert: list[ChunkRow] = []           # source passages to embed (text, source_id, node_ids, year)
     chunks_delete_by_source: list[Id] = []
     hot_delete: list[Id] = []
     git: Literal["now", "defer"] = "now"         # see 2.6
@@ -905,7 +912,7 @@ Failure handling: if any step in 2 fails, nothing has been renamed into place fo
 3. Regenerate every `.md` sidecar (sidecars are truth-derived but git-tracked for readability; rebuild overwrites them).
 4. Rebuild `ids.json` (id → type) and every `index.json`.
 5. Rebuild `events/YYYY/summary.json` for every year from `MM.jsonl` + `archive/`.
-6. Drop and rebuild Lance tables: entity vectors from sidecars; chunk vectors from archived sources' stored evidence chunks (Phase 4 writes these into the archive record as `chunks: [...]`, so rebuild does not need the LLM); hot table from inbox/staged texts.
+6. Drop and rebuild Lance tables: entity vectors from sidecars; chunk vectors from archived sources' stored passages (Phase 4 writes these into the archive record as `chunks: [...]`; passages are cut deterministically from the text, so rebuild does not need the LLM); hot table from inbox/staged texts.
 7. Apply sharding migration if a type crosses `shard_nodes_after`; externalize links of any node over `inline_links_max` and verify `link_counts`.
 8. Rewrite the manifest's derived fields (`counts`, `tiers`) and regenerate `source_index.jsonl` by walking `inbox/`, `staged/`, `archive/`; leave truth fields (`cursors`, `closed_months`, …) untouched; set `derived_dirty: false`; append a `JobRecord`.
 9. Git commit "job: rebuild" if any truth file (sidecars, repairs) changed.
@@ -1369,18 +1376,22 @@ These are not yet specified at the level of Phases 1–3. They are included so t
 - **Two-step resolution** (Graphiti pattern): candidates from `find_by_name` + `search_entities`; verdict from `prompts/dedupe.md` shown both summaries and the evidence → `same | different | unsure` + confidence + reason. `same` ≥ `auto_merge_ceiling` and no new entity → `match`; otherwise `merge_candidate` with an `IdentityLink(suspected)`.
 - **Edge invalidation** (`prompts/invalidate.md`): for each new link, show existing confirmed links between the same pair (any type) and ask which it contradicts; contradicted → `Invalidation(close, at=valid_from)`; "never true" → `retract`. Weighted by `author_weight`: a lower-weight source contradicting a higher-weight confirmed link produces the invalidation but flags `overrides_stronger_source` and disables auto-confirm.
 - **Summary regeneration:** every touched entity gets a new one-paragraph `summary` (small model) and is re-embedded on commit.
-- **Evidence chunks:** the sentences cited as evidence are stored in the archived source record under `chunks` and embedded into `chunks/<year>.lance` with `node_ids`.
+- **Source passages (D-016):** every archived non-noise source is cut into passages (~700 characters on message/line boundaries; `chunking.passage_chars`) whether or not extraction found anything, stored in the archived record under `chunks`, and embedded into `chunks/<year>.lance`. `node_ids` = entities whose evidence sentences fall in the passage (empty if none). This keeps a thread searchable even when extraction misses its facts.
 - **Auto-confirm policy** from config; otherwise proposal waits.
 - `kb reextract <user> <source_id>` writes a new extraction beside the old.
 
 ## A.5 Retrieval
 
-- `prompts/decompose.md` → entities, link types, conditions, time_range, as_of, answer_shape, confidence.
-- **Structured path:** `find` → graph walk in code (multi-hop, `part_of` expansion, bitemporal filter via `is_current`/`is_believed`, hot months + year summaries) → candidate nodes with qualifying links → chunk search scoped to those node ids and years.
-- **Fuzzy path** (low decompose confidence): BM25 over sidecars + archived text, vector over entities + chunks, graph distance from any resolved entity; fused by reciprocal rank fusion (`k=60`); re-ranked by a small model.
+Two sources of material are combined for every question (D-016): **facts** from the graph and **original messages**. Facts are preferred (they carry dates, corrections and approval); original messages cover what extraction missed.
+
+- `prompts/decompose.md` → entities, link types, conditions, time_range, as_of, answer_shape, confidence, and `expansions` (alternative names and terms for the question's key words, e.g. "CPID" ↔ "cost per incremental dollar"; same call, no extra cost).
+- **Facts path:** `find` → graph walk in code (multi-hop, `part_of` expansion, bitemporal filter via `is_current`/`is_believed`, hot months + year summaries) → candidate nodes with qualifying links. When decompose confidence is low, add vector search over entity summaries and graph distance from any resolved entity.
+- **Original-messages path (always on):** keyword (BM25, query + `expansions` + names/aliases of resolved entities; dotted table names also match their last part) and vector search over archived passages and the hot tier → fused by reciprocal rank fusion (`k=60`) → top `retrieval.rerank_pool` (30) re-ranked by the local cross-encoder → top `retrieval.passages` (6).
+- **Second pass:** if the composed answer cites nothing or has confidence < `retrieval.retry_below` (0.5), retry once with doubled limits (entities, passages); keep the better answer and record both in the answer record. At most one retry.
 - Hot-tier lookup on every query; if a question hits only hot data and `priority=high`, trigger extraction immediately.
-- `prompts/compose.md`: answer only from supplied material, cite source ids, mark unprocessed.
-- Answer record written; `search` tool body replaced.
+- `prompts/compose.md`: answer only from supplied material; prefer facts over messages when both cover a point; a later message can correct an earlier one; cite source ids; mark unprocessed.
+- Answer record written (includes passage ids used and whether the second pass ran); `search` tool body replaced.
+- **Coverage signal:** an answer that relied only on original messages (no facts) is logged as `answered_from_messages`; the quality report (A.11) lists them as likely extraction misses to re-extract.
 
 ## A.6 Correction
 

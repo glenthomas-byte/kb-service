@@ -1,10 +1,12 @@
-"""Question answering: find entities → gather neighbourhood (incl. history) → compose cited answer.
+"""Question answering: find entities → gather neighbourhood (incl. history) + search original messages
+→ compose cited answer; one wider second pass if the first finds nothing (D-016).
 Simplified plan A.5: no decompose step; the answer model does the temporal reasoning over dated links."""
 from datetime import date
 
 import config
 from llm import load_prompt, render, structured_call
 from pipeline import candidates
+import source_search
 from store import LOCK, Store, new_id, now
 
 ANSWER_SCHEMA = {
@@ -28,6 +30,19 @@ def find(store: Store, name: str, limit: int = 10) -> list[dict]:
 
 
 def ask(store: Store, question: str, as_of: str | None = None, max_entities: int = 8) -> dict:
+    rec = _ask(store, question, as_of, max_entities, passages=6)
+    if rec["confidence"] < 0.5 or not rec["cited_source_ids"]:  # second chance: wider search
+        retry = _ask(store, question, as_of, max_entities * 2, passages=12)
+        retry["first_attempt"] = {k: rec[k] for k in ("answer", "confidence")}
+        if retry["confidence"] >= rec["confidence"]:
+            rec = retry
+    with LOCK:
+        store.d["answers"][rec["id"]] = rec
+        store.save()
+    return rec
+
+
+def _ask(store: Store, question: str, as_of: str | None, max_entities: int, passages: int) -> dict:
     ents = candidates(store, question)[1: max_entities + 1]
     if not any(e for e in ents):
         ents = [store.entity(i) for i, _ in store.vector_search(question, k=max_entities)]
@@ -55,16 +70,18 @@ def ask(store: Store, question: str, as_of: str | None = None, max_entities: int
         s = store.d["sources"].get(sid)
         if s:
             excerpts.append(f"[{sid}] received {s['received_at'][:10]}: {s['text'][:600]}")
+    # original messages: catches facts extraction missed; entity names/aliases widen the keyword match
+    expansions = [n for e in ents if e for n in [e["name"], *e["aliases"]]]
+    hits = source_search.search(store, question, expansions, k=passages)
+    originals = [f"[{h['source_id']}] {h['head']}:\n{h['text']}" for h in hits]
     body, meta = load_prompt("answer")
     today = as_of or date.today().isoformat()
     prompt = render(body, me_name=config.ME_NAME, today=today,
                     as_of_note=f" Answer as of {as_of}." if as_of else "",
                     material="\n\n".join(cards) or "(nothing found)", events="\n".join(ev_lines) or "(none)",
-                    sources="\n\n".join(excerpts) or "(none)", question=question)
+                    sources="\n\n".join(excerpts) or "(none)",
+                    originals="\n\n".join(originals) or "(none)", question=question)
     out, m = structured_call("answer", prompt, "answer", ANSWER_SCHEMA, meta, {"question": question[:80]})
-    rec = {"id": new_id("ans"), "question": question, "as_of": as_of, "entity_ids": sorted(ids),
-           "created_at": now(), "model": m["model"], "prompt_version": m["prompt_version"], **out}
-    with LOCK:
-        store.d["answers"][rec["id"]] = rec
-        store.save()
-    return rec
+    return {"id": new_id("ans"), "question": question, "as_of": as_of, "entity_ids": sorted(ids),
+            "passages": [h["source_id"] for h in hits], "created_at": now(), "model": m["model"],
+            "prompt_version": m["prompt_version"], **out}

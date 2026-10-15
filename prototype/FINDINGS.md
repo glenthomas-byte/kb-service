@@ -57,3 +57,19 @@ Triage (3/3 noise correct, injection ignored), dated job/schedule changes closed
 (including a future-dated move), nickname flagged as a suspected duplicate rather than silently merged,
 same-name people kept apart, cited answers, structured outputs never failed validation after the
 truncation fix.
+
+## Follow-up 2026-10-15 — original-message search (D-016)
+Added `source_search.py`: every non-noise source cut into ~700-char passages; BM25 (dotted names also match
+their last part; query widened with resolved entities' names/aliases) + bge-small vectors, fused by RRF (k=60),
+top 30 re-ranked by a local cross-encoder (ms-marco-MiniLM-L-6-v2), top 6 given to the answer prompt (v0.2.0)
+as "original messages". One wider second pass if the answer cites nothing or confidence < 0.5.
+
+Re-ran the 15 test questions plus 2 new ones, all targeting threads that produced no facts:
+- reward_metadata_v1 category logic: was "I don't know" → now correct (most-purchased category in the year
+  before launch).
+- SCM WMT D2C tables: correct, all four table names.
+- Keystone expired offers: correct in substance, but stated more firmly than the thread did (the thread calls it
+  an assumption pending confirmation from core-data).
+- Earlier 15: no regressions. The Claire answer no longer invents Jonah; the CPID answer no longer pulls in the
+  unrelated TPR rule. The second pass never triggered.
+Retrieval adds no Groq calls (search and re-rank are local); the answer prompt grows by ~1k tokens.

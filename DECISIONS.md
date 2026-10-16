@@ -266,7 +266,7 @@ in `content/connectors.json`) and a file connector (JSON lines in `imports/<user
    in it fill one prompt. **Accepted 2026-10-16.**
 2. A fact's evidence must be a quote found in the message, otherwise the fact is dropped (guards against invented
    facts). **Accepted 2026-10-16.**
-3. Relative dates ("next Monday") are worked out by code from the message date, overriding the AI's date.
+3. Relative dates ("next Monday") are worked out by code from the message date, overriding the AI's date. **Accepted 2026-10-16.**
 4. Hedged facts ("I think", "maybe") are held for review like low-confidence ones.
 5. An attribute that would change an existing value waits for review; corrections of attributes are not treated as
    retractions of facts (prototype error #1).

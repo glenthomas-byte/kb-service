@@ -42,9 +42,12 @@ def locate(kp: KnowledgePaths, id_: str, type_: str | None = None,
            manifest: KnowledgeManifest | None = None) -> Path:
     if type_ is None:
         type_ = read_ids(kp).get(id_)
-        if type_ is None:  # ids.json missing or stale: fall back to a search
-            for p in kp.entities.glob(f"*/**/{id_}.json"):
-                return p
+        if type_ is None:  # not in ids.json: either new, or ids.json is stale — check each type folder directly
+            for d in sorted(kp.entities.iterdir()) if kp.entities.exists() else []:
+                for sharded in (False, True):
+                    p = kp.node_path(d.name, id_, sharded)
+                    if p.exists():
+                        return p
             raise NodeNotFound(id_)
     p = kp.node_path(type_, id_, _sharded(kp, type_, manifest))
     if not p.exists():

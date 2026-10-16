@@ -53,3 +53,14 @@ kb tokens create <user> --label "claude-code"     # printed once; only its hash 
 claude mcp add --transport http kb https://<host>/mcp --header "Authorization: Bearer <token>"
 kb tokens list | kb tokens revoke <prefix>
 ```
+
+## Evaluation (plan 2.10)
+`tests/mcp/evaluation.xml` — 10 questions answerable only by combining tools; `tests/e2e/test_evaluation.py` checks
+the answers are reachable. To test a real agent (uses your Claude account):
+```
+.venv/bin/python scripts/run_mcp_eval.py          # pass mark 9/10
+```
+
+## Running
+`kb serve` on port 8765 (logs in `logs/server.log` when started in the background). The prototype (`prototype/`,
+`web/`) is retired; its data stays in `prototype/data/` for reference.

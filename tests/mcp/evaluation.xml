@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Plan 2.10: read-only questions against the fixture user (tests/mcp/fixture.py), each answerable only by
+     composing tools (find, get_node with include_closed_links / as_of, schema_get). Answers are compared as
+     case-insensitive strings. Run with scripts/run_mcp_eval.py. -->
+<evaluation>
+  <qa><question>Which organization is the event Priya Raman spoke at part of, and in what year was that event? Answer as "Organization, Year".</question><answer>Acme Corp, 2026</answer></qa>
+  <qa><question>How many people are members of the same group as Dev, not counting Dev?</question><answer>2</answer></qa>
+  <qa><question>Which company did Dev work at in June 2026?</question><answer>Freight Co</answer></qa>
+  <qa><question>Which company will Priya Raman work at from December 2026?</question><answer>Globex</answer></qa>
+  <qa><question>Who is the cofounder of Loomwork?</question><answer>Raj Mehta</answer></qa>
+  <qa><question>What is Dana Whitfield's job title?</question><answer>VP Operations</answer></qa>
+  <qa><question>How does Priya Raman know Dana Whitfield? Answer with the stored description only.</question><answer>MBA at CU</answer></qa>
+  <qa><question>In which city does my sister live?</question><answer>Portland</answer></qa>
+  <qa><question>Which member of the Tuesday basketball league works at Loomwork?</question><answer>Theo</answer></qa>
+  <qa><question>In which city was the Vendor summit 2026 held?</question><answer>Denver</answer></qa>
+</evaluation>

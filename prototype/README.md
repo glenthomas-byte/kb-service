@@ -1,3 +1,5 @@
+> **RETIRED (2026-10-16).** Replaced by the real system in `kb/` (port 8765). Kept for reference.
+
 # kb-proto — rough end-to-end prototype (D-013)
 
 Disposable. Exists to measure extraction quality, entity resolution and approval volume on real

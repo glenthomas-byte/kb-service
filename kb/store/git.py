@@ -9,12 +9,16 @@ class GitError(RuntimeError):
     pass
 
 
-def _run(repo: Path, *args: str, check: bool = True) -> str:
+def _proc(repo: Path, *args: str) -> subprocess.CompletedProcess:
     author = config.get("git", "author", default="kb-service <kb@local>")
     name, _, email = author.partition(" <")
     env_args = ["-c", f"user.name={name}", "-c", f"user.email={email.rstrip('>')}",
                 "-c", "commit.gpgsign=false", "-c", "core.quotepath=false"]
-    r = subprocess.run(["git", "-C", str(repo), *env_args, *args], capture_output=True, text=True)
+    return subprocess.run(["git", "-C", str(repo), *env_args, *args], capture_output=True, text=True)
+
+
+def _run(repo: Path, *args: str, check: bool = True) -> str:
+    r = _proc(repo, *args)
     if check and r.returncode != 0:
         raise GitError(f"git {' '.join(args)}: {r.stderr.strip() or r.stdout.strip()}")
     return r.stdout
@@ -43,9 +47,11 @@ def commit(repo: Path, message: str, paths: list[Path] | None = None) -> str | N
             _run(repo, "add", "-A", "--", *rel[i:i + 500])
     else:
         _run(repo, "add", "-A")
-    if not _run(repo, "status", "--porcelain").strip():
-        return None
-    _run(repo, "commit", "-q", "-m", message)
+    r = _proc(repo, "commit", "-q", "-m", message)
+    if r.returncode != 0:
+        if "nothing to commit" in r.stdout or "nothing added to commit" in r.stdout:
+            return None
+        raise GitError(f"git commit: {r.stderr.strip() or r.stdout.strip()}")
     return _run(repo, "rev-parse", "HEAD").strip()
 
 

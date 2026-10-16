@@ -97,11 +97,13 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
     before: dict[str, Entity | None] = {}       # on-disk state, for the name index, counts and feed
     work: dict[str, Entity] = {}
 
+    ids = nodes.read_ids(kp)                       # id → type, read once: lookups go straight to the file
+
     def get(eid: str) -> Entity:
         if eid in work:
             return work[eid]
         try:
-            e = nodes.load_node(kp, eid, follow_merges=False, manifest=manifest)
+            e = nodes.load_node(kp, eid, ids.get(eid), follow_merges=False, manifest=manifest)
         except nodes.NodeNotFound:
             raise CommitValidationError(f"link endpoint {eid} does not exist") from None
         before.setdefault(eid, e.model_copy(deep=True))
@@ -113,8 +115,8 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
             v, w = registry.validate_entity(e, schema)
             warnings += w
             if v.id not in before:
-                try:
-                    before[v.id] = nodes.load_node(kp, v.id, follow_merges=False, manifest=manifest)
+                try:          # the type is known, so this is one file check, not a search
+                    before[v.id] = nodes.load_node(kp, v.id, v.type, follow_merges=False, manifest=manifest)
                 except nodes.NodeNotFound:
                     before[v.id] = None
             old = before[v.id]
@@ -191,7 +193,6 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
     try:
         split = manifest.split_name_buckets
         pending: dict[Path, dict] = {}
-        ids = nodes.read_ids(kp)
         for eid, e in work.items():
             old = before.get(eid)
             if old is None or names.keys_for(old) != names.keys_for(e) or old.tombstone != e.tombstone \

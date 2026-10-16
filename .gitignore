@@ -30,3 +30,4 @@ deployment/tokens.json
 prototype/data/
 prototype/data_run.log
 prototype/logs/
+/logs/

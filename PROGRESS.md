@@ -23,7 +23,7 @@ Status: ☐ not started · ◐ in progress · ☑ done (tests passing)
 
 Plan acceptance checklist (1.16): all items met; deviations recorded in D-025.
 
-## Phase 2 — API server and AI tasks ◐
+## Phase 2 — API server and AI tasks ☑ (2026-10-16)
 - ☑ 1. Plan section rewritten for D-022 / D-023 (`540a551`)
 - ☑ 2. Server skeleton (`kb/api`), service layer (`kb/services`), read tools `find`, `get_node`, `schema_get`;
   error format; local-mode user resolution; `kb serve` (9 API tests)
@@ -42,7 +42,13 @@ Plan acceptance checklist (1.16): all items met; deviations recorded in D-025.
   user once identified, X-Trace-Id, pruning) with steps in name lookup, meaning search, graph, saves, task checks,
   apply; `recent_traces` / `get_trace`; WebSocket `/ws` runs any tool with live events, `subscribe` for all
   requests, token mode (8 tests)
-- ☐ 8. Full tests, evaluation file, switch port 8765 from the prototype to the new server
+- ☑ 8. End-to-end test over MCP/REST/WebSocket (same results on all three), read latency on 10,000 entities
+  (find ≈ 15 ms, get_node ≈ 1 ms; target < 2 s), evaluation file (10 questions, answers verified by scripted tool
+  calls) + `scripts/run_mcp_eval.py` (Claude Code headless; not run — uses the owner's account), new-entity lookup
+  fixed (bulk saves 3× faster, no longer slow down with store size), port 8765 switched to the new server
+
+Plan acceptance checklist (2.12): all items met, except the evaluation runner has not yet been run with a real
+agent (needs the owner's Claude account). Tests: 90.
 
 ## Phase 3 — Ingestion
 - ☐ Sources in `content/` (inbox → staged → archive by channel), source index (D-019)

@@ -137,6 +137,24 @@ Prototype evidence (2026-10-16): all 17 test questions answered correctly via `a
 
 The plan's per-type `index.json` was a list read end to end on every lookup and rewritten on every change — fine for a few thousand entities, not for a full lifelog. Replaced (owner's design) by a name-keyed index: `names/<bucket>.json`, bucket = first two characters of the normalised name, each key listing every entity with that name or alias as `{id, type, domain, label}`. One file read per lookup; a shared name ("dev" = a person and a development environment) is one key with several entries, chosen by the question breakdown's type (D-017). JSON was chosen over zero-byte files named after entries: far fewer files (important on Hadoop/MapR and in git), room for `label`/`domain` for disambiguation, one read per lookup; entry updates go through `commit` under the existing user lock. Prefix (nickname) lookups read the same bucket; fuzzy matching is limited to the bucket, with vector search as the fallback; buckets over 5,000 keys split to three characters. Triage candidate lookup now looks up the message's phrases instead of reading every index. Entity facts need no new index: each node file already holds its links.
 
+## D-019 — Knowledge and content are separate areas, each with its own indexes
+
+**Status:** accepted · **Date:** 2026-10-16 · **Plan:** 1.3, 1.8, 1.11, 2.4, 2.6, 3 (architecture), 3.6
+
+Per user, `knowledge/` holds what is known (entities and their facts, events, proposals, answers, schema; small, curated, git-versioned) and `content/` holds every raw message, transcript and attachment (large, append-only, outside git). Each has its own `indexes/` folder, rebuildable from that area alone: knowledge has the name index, entity vectors and event summaries; content has the source index, word index, passage and hot vectors, and the mentions index. The areas meet only through ids (facts cite source ids; mentions store entity ids); the ingest and question pipelines call both. Purpose: the owner expects lifelog-scale content (email, Slack, Zoom, calendar) and plans to split storage into services as it scales; the content side carries the volume and the knowledge side stays small. Archive folders are grouped by channel (email, slack, zoom…) instead of domain. Merges and tombstones in knowledge are sent to content to re-key mentions.
+
+## D-020 — Mentions index: entity → the messages that involve it
+
+**Status:** accepted · **Date:** 2026-10-16 · **Plan:** 1.3, 2.6, 3.7b, 3.11, A.5
+
+`content/indexes/mentions/<entity_id>.jsonl` lists every source that involves an entity. Filled at ingest without an LLM from message metadata (email headers, Slack author and @mentions, meeting attendees) and name-index lookups of the text, later topped up by triage and extraction. Retrieval uses it to search only an entity's messages (e.g. a question about Dev's child searches Dev's 340 messages, not all 15,200), widening to all content only if that finds nothing.
+
+## D-021 — Learn from answers
+
+**Status:** accepted · **Date:** 2026-10-16 · **Plan:** A.5, 6 (`retrieval.learn_min_confidence`)
+
+When an answer had to come from raw messages (no stored fact covered it), the cited passages are extracted, focused on the question's entities, into an ordinary proposal whose provenance is the message, never the AI's answer, so the next question is answered from the entity's facts. Defaults recommended and accepted: it runs in the background right after the answer is returned, so answers are not slowed; approval follows whatever D-015 decides, and such proposals are marked "learned from a question" in review. Each passage is learned from once; skipped when the answer cites nothing or is not confident. A client using `retrieve` may submit its own extraction via `propose_facts`, so the server spends no tokens.
+
 ---
 
 ## Open (from plan Appendix D)

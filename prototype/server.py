@@ -1,7 +1,8 @@
-"""FastAPI REST API — the single entry point to the prototype (D-013).
-The MCP server (mcp_server.py) and the web UI (../web) are both clients of these endpoints.
+"""FastAPI app — the single entry point to the prototype (D-013).
+REST endpoints under /api; the same endpoints are MCP tools at /mcp (mcp_bridge.py). The web UI (../web) uses /api.
 
-run:  .venv/bin/uvicorn server:app --port 8765
+run:                  .venv/bin/uvicorn server:app --port 8765
+add to Claude Code:   claude mcp add --transport http kb-proto http://127.0.0.1:8765/mcp
 """
 from datetime import datetime, timezone
 
@@ -10,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import config
+from mcp_bridge import mount_mcp
 import pipeline
 import retrieve
 from llm import LLMError
@@ -120,8 +122,9 @@ def health():
                                 if p["has_content"] and not p["would_auto_confirm"] and p["decision"] is None)}
 
 
-@app.post("/api/capture", summary="Store a note and extract facts from it")
+@app.post("/api/capture", operation_id="capture", summary="Store a note and extract facts from it")
 def api_capture(body: CaptureIn):
+    """domain: personal | business. Returns the triage result and the proposal (facts learned)."""
     if body.domain not in ("personal", "business"):
         raise HTTPException(422, "domain must be personal or business")
     if not body.text.strip():
@@ -135,8 +138,9 @@ def api_capture(body: CaptureIn):
             "proposal": None if p is None else render_proposal(p)}
 
 
-@app.get("/api/review", summary="Proposals the plan's policy would hold for review (option-B items first)")
+@app.get("/api/review", operation_id="review_queue", summary="Proposals the plan's policy would hold for review (option-B items first)")
 def api_review(limit: int = 50, include_decided: bool = False):
+    """Items flagged needs_review_b are the ones option B would also hold; show those first."""
     ps = [p for p in store.d["proposals"].values() if p["has_content"] and not p["would_auto_confirm"]
           and (include_decided or p["decision"] is None)]
     ps.sort(key=lambda p: (not p["needs_review_b"], store.d["sources"][p["source_id"]]["received_at"]))
@@ -151,32 +155,35 @@ def api_review(limit: int = 50, include_decided: bool = False):
             "total_needing_review_option_b": sum(p["needs_review_b"] for p in ps), "items": rows}
 
 
-@app.get("/api/proposals/{pid}", summary="Full proposal with source text, facts, evidence and flags")
-def api_proposal(pid: str):
-    return render_proposal(_proposal(pid))
+@app.get("/api/proposals/{proposal_id}", operation_id="show_proposal", summary="Full proposal with source text, facts, evidence and flags")
+def api_proposal(proposal_id: str):
+    return render_proposal(_proposal(proposal_id))
 
 
-@app.post("/api/proposals/{pid}/accept", summary="Accept a proposal as-is")
-def api_accept(pid: str, body: NoteIn = NoteIn()):
-    _proposal(pid)
-    return render_proposal(pipeline.accept(store, pid, body.note))
+@app.post("/api/proposals/{proposal_id}/accept", operation_id="accept", summary="Accept a proposal as-is")
+def api_accept(proposal_id: str, body: NoteIn = NoteIn()):
+    _proposal(proposal_id)
+    return render_proposal(pipeline.accept(store, proposal_id, body.note))
 
 
-@app.post("/api/proposals/{pid}/edit", summary="Accept after removing wrong items")
-def api_edit(pid: str, body: EditIn):
-    _proposal(pid)
-    return render_proposal(pipeline.edit(store, pid, body.drop_links, body.drop_entities,
+@app.post("/api/proposals/{proposal_id}/edit", operation_id="edit", summary="Accept after removing wrong items")
+def api_edit(proposal_id: str, body: EditIn):
+    """drop_links / drop_invalidations: the `index` values shown by show_proposal; drop_entities: `ref` values of new things."""
+    _proposal(proposal_id)
+    return render_proposal(pipeline.edit(store, proposal_id, body.drop_links, body.drop_entities,
                                          body.drop_invalidations, body.note))
 
 
-@app.post("/api/proposals/{pid}/reject", summary="Reject a proposal; everything it changed is undone")
-def api_reject(pid: str, body: NoteIn = NoteIn()):
-    _proposal(pid)
-    return render_proposal(pipeline.reject(store, pid, body.note))
+@app.post("/api/proposals/{proposal_id}/reject", operation_id="reject", summary="Reject a proposal; everything it changed is undone")
+def api_reject(proposal_id: str, body: NoteIn = NoteIn()):
+    """note: the reason."""
+    _proposal(proposal_id)
+    return render_proposal(pipeline.reject(store, proposal_id, body.note))
 
 
-@app.post("/api/merge", summary="Merge two entities that are the same thing")
+@app.post("/api/merge", operation_id="merge", summary="Merge two entities that are the same thing")
 def api_merge(body: MergeIn):
+    """drop_id is retired and forwards to keep_id; its links, aliases and encounters move to keep_id."""
     for i in (body.keep_id, body.drop_id):
         if i not in store.d["entities"]:
             raise HTTPException(404, f"no entity {i}")
@@ -185,7 +192,7 @@ def api_merge(body: MergeIn):
     return pipeline.merge(store, body.keep_id, body.drop_id, body.reason)
 
 
-@app.get("/api/duplicates", summary="Suspected duplicate entities awaiting a merge decision")
+@app.get("/api/duplicates", operation_id="duplicates", summary="Suspected duplicate entities awaiting a merge decision")
 def api_duplicates():
     out = []
     for x in store.d["identity_links"]:
@@ -198,23 +205,23 @@ def api_duplicates():
     return out
 
 
-@app.post("/api/duplicates/{iid}/dismiss", summary="Mark a suspected duplicate as two different things")
-def api_dismiss(iid: str, body: NoteIn = NoteIn()):
+@app.post("/api/duplicates/{identity_link_id}/dismiss", operation_id="not_duplicate", summary="Mark a suspected duplicate as two different things")
+def api_dismiss(identity_link_id: str, body: NoteIn = NoteIn()):
     with LOCK:
-        x = next((x for x in store.d["identity_links"] if x["id"] == iid), None)
+        x = next((x for x in store.d["identity_links"] if x["id"] == identity_link_id), None)
         if not x:
-            raise HTTPException(404, f"no identity link {iid}")
+            raise HTTPException(404, f"no identity link {identity_link_id}")
         x.update(status="not_same", decided_at=now(), decision_note=body.note)
         store.save()
     return x
 
 
-@app.get("/api/find", summary="Find entities by name, alias or meaning")
+@app.get("/api/find", operation_id="find", summary="Find entities by name, alias or meaning")
 def api_find(name: str, limit: int = 10):
     return retrieve.find(store, name, limit)
 
 
-@app.get("/api/entities", summary="Browse entities")
+@app.get("/api/entities", operation_id="list_entities", summary="Browse entities")
 def api_entities(type: str | None = None, q: str | None = None, limit: int = 200):
     es = store.entities()
     if type:
@@ -226,14 +233,15 @@ def api_entities(type: str | None = None, q: str | None = None, limit: int = 200
     return {"total": len(es), "items": [_entity_row(e) for e in es[:limit]]}
 
 
-@app.get("/api/entities/{key}", summary="Everything known about one entity (by id or name)")
-def api_entity(key: str):
-    e = store.entity(key)
+@app.get("/api/entities/{id_or_name}", operation_id="get_entity", summary="Everything known about one entity (by id or name)")
+def api_entity(id_or_name: str):
+    """Includes ended and never-true facts, encounters and suspected duplicates."""
+    e = store.entity(id_or_name)
     if not e:
-        hits = retrieve.find(store, key, limit=1)
+        hits = retrieve.find(store, id_or_name, limit=1)
         e = store.entity(hits[0]["id"]) if hits else None
     if not e:
-        raise HTTPException(404, f"nothing found for {key}")
+        raise HTTPException(404, f"nothing found for {id_or_name}")
     evs = [ev for ev in store.d["events"] if e["id"] in ev["participants"] or ev.get("context") == e["id"]]
     dup = [x for x in store.d["identity_links"] if e["id"] in (x["a"], x["b"]) and x["status"] == "suspected"]
     links = []
@@ -245,27 +253,37 @@ def api_entity(key: str):
             "encounters": [_event_row(ev) for ev in evs[-20:]], "suspected_duplicates": dup}
 
 
-@app.post("/api/ask", summary="Answer a question from memory with cited sources")
+@app.post("/api/ask", operation_id="ask", summary="Answer a question from memory with cited sources")
 def api_ask(body: AskIn):
+    """as_of: YYYY-MM-DD to answer as things stood on that date. Relay the cited source ids to the user."""
     if not body.question.strip():
         raise HTTPException(422, "question is empty")
     return _llm(retrieve.ask, store, body.question, body.as_of)
 
 
-@app.get("/api/answers", summary="Recent answers")
+@app.get("/api/answers", operation_id="recent_answers", summary="Recent answers")
 def api_answers(limit: int = 20):
     return sorted(store.d["answers"].values(), key=lambda a: a["created_at"], reverse=True)[:limit]
 
 
-@app.get("/api/sources/{sid}", summary="One original message")
-def api_source(sid: str):
-    s = store.d["sources"].get(sid)
+@app.get("/api/sources/{source_id}", operation_id="get_source", summary="One original message")
+def api_source(source_id: str):
+    """Use for the source ids cited by ask or shown on facts."""
+    s = store.d["sources"].get(source_id)
     if not s:
-        raise HTTPException(404, f"no source {sid}")
+        raise HTTPException(404, f"no source {source_id}")
     return {k: s.get(k) for k in ("id", "title", "channel", "domain_truth", "received_at", "tier", "text",
                                   "proposal_id", "error")}
 
 
-@app.get("/api/stats", summary="Prototype measurements: counts, review rates under both policies, token use")
+@app.get("/api/stats", operation_id="kb_stats", summary="Prototype measurements: counts, review rates under both policies, token use")
 def api_stats():
     return stats(store)
+
+
+# ---------------------------------------------------------------- MCP: the endpoints above become tools at /mcp
+mount_mcp(app, "kb-proto", instructions=(
+    "Prototype personal knowledge base for the user. Use `capture` to store notes, `review_queue` and "
+    "`show_proposal` to review what the system learned, `accept`/`edit`/`reject` to decide, `duplicates`, `merge` "
+    "and `not_duplicate` for suspected duplicates, `ask` to answer questions from memory (always relay the cited "
+    "sources), and `find`/`get_entity`/`get_source` to inspect records. Never invent facts the tools did not return."))

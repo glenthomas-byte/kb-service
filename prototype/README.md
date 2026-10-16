@@ -29,16 +29,15 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 ## Run it
 ```
-./run.sh          # API :8765, MCP :8766, web UI :5190 (logs in logs/)
+./run.sh          # FastAPI :8765 (REST /api + MCP /mcp), web UI :5190 (logs in logs/)
 ./run.sh stop
 ```
-- **REST API** (`server.py`, FastAPI) is the only thing that touches the store. Interactive docs at
-  http://127.0.0.1:8765/docs. Endpoints: capture, review, proposals/{id} (+ /accept /edit /reject),
-  duplicates (+ /dismiss), merge, find, entities, entities/{id or name}, ask, answers, sources/{id}, stats, /health.
-- **MCP server** (`mcp_server.py`) — each tool is an HTTP call to the API. Tools: capture, review_queue,
-  show_proposal, accept, edit, reject, duplicates, merge, not_duplicate, find, get_entity, ask, get_source, kb_stats.
-  Add to Claude Code: `claude mcp add --transport http kb-proto http://127.0.0.1:8766/mcp`
-  (or stdio: `claude mcp add kb-proto -- <abs path>/.venv/bin/python <abs path>/mcp_server.py --stdio`).
+- **One FastAPI app** (`server.py`) is the only thing that touches the store. REST endpoints under `/api`
+  (interactive docs at http://127.0.0.1:8765/docs).
+- **MCP at `/mcp` on the same app** (`mcp_bridge.py`): every `/api` endpoint is published as an MCP tool —
+  tool name = the endpoint's `operation_id`, description = its summary + docstring, inputs = its path, query and
+  body fields. Calls are dispatched in-process to the endpoint, so adding an endpoint adds a tool.
+  Add to Claude Code: `claude mcp add --transport http kb-proto http://127.0.0.1:8765/mcp`
 - **Web UI** (`../web`, Vite + React, proxies /api to :8765): Ask, Capture, Review (accept / accept with
   removals / reject), Duplicates (merge / different), Browse (things, facts incl. ended and never-true, encounters,
   original messages), Stats.

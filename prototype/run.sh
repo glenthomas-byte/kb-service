@@ -14,8 +14,8 @@ fi
 nohup caffeinate -i .venv/bin/uvicorn server:app --host 127.0.0.1 --port 8765 > logs/api.log 2>&1 &
 curl -s --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:8765/health
 (cd ../web && nohup npx vite > ../prototype/logs/web.log 2>&1 &)
-curl -s --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null http://localhost:5190/
+curl -s --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:5190/
 
 echo "API     http://127.0.0.1:8765   (docs: /docs)"
 echo "MCP     http://127.0.0.1:8765/mcp"
-echo "Web UI  http://localhost:5190"
+echo "Web UI  http://127.0.0.1:5190  (or http://localhost:5190)"

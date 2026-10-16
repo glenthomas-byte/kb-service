@@ -16,7 +16,8 @@ export default defineConfig({
     },
   },
   server: {
-    host: 'localhost',
+    // IPv4 loopback: 'localhost' bound only ::1, so http://127.0.0.1:5190 refused connections
+    host: '127.0.0.1',
     port: 5190,
     // Fail loudly instead of drifting onto another port.
     strictPort: true,

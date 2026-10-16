@@ -76,7 +76,7 @@ Episodes in tiers 1–2 are searchable immediately (keyword + a small "hot" vect
 The LLM **never writes directly to the graph**. Extraction produces a **proposal** (entities, links, resolutions, invalidations, evidence, confidence). A proposal becomes true only when:
 
 - the user confirms it (chat, web, or voice), or
-- it meets the auto-confirm policy (no new entities, no invalidations, all confidences above threshold).
+- it meets the auto-confirm policy (D-015: **review by exception**). Everything ordinary is confirmed automatically — new facts, new entities of existing types, ordinary changes that close an old fact. Only risky items wait for the user, each on its own so the rest of the proposal is not held back: a possible duplicate (the entity is stored as new with a suspected identity link; the *merge* waits), a retraction ("never true"), an invalidation that overrides a stronger source, a link below `review_below_confidence`, and **any new entity type** (the entity is stored as `unclassified`; the *type* waits as a schema proposal).
 
 Corrections, merges, splits, and schema changes are also proposals.
 
@@ -302,11 +302,13 @@ resolution:
   vector_candidate_min: 0.80
   auto_merge_ceiling: 0.97         # above this and no new entity → auto (Phase 4)
 
-auto_confirm:
+auto_confirm:                      # D-015: review by exception
   enabled: true
-  min_link_confidence: 0.90
-  allow_new_entities: false
-  allow_invalidations: false
+  review_below_confidence: 0.70    # links below this wait for review
+  hold_retractions: true           # "never true" waits for review
+  hold_overrides_stronger_source: true
+  hold_merges: true                # possible duplicates: stored separately, merge waits
+  hold_new_entity_types: true      # new types wait as schema proposals; entities stored as unclassified meanwhile
 
 retrieval:
   hot_tiers_always: true
@@ -547,7 +549,8 @@ class Proposal(BaseModel):
     links: list[ProposedLink] = []
     invalidations: list[Invalidation] = []
     events: list[Event] = []
-    flags: list[str] = []                     # new_entity, merge_candidate, invalidation, overrides_stronger_source, unclassified
+    flags: list[str] = []                     # new_entity, merge_candidate, invalidation, retraction, overrides_stronger_source,
+                                              # very_low_confidence, new_entity_type (unclassified)
     confidence: float
     auto_confirmable: bool
     status: Literal["open", "confirmed", "rejected", "superseded"]
@@ -682,7 +685,7 @@ class JobRecord(BaseModel):
 - `normalize_type(name, schema) -> str` — applies synonyms and lowercase.
 - `schema_version(merged) -> str` — `"{base_version}+{ext_version}"`.
 
-`unclassified` is a reserved holding type for entities that fit no type (Phase 4). It may appear only as an endpoint of link types whose `from`/`to` include `"*"`; extensions may not add attributes to it or redefine it; any proposal containing an `unclassified` entity is never auto-confirmable. When a schema proposal adds the suggested type, the Phase 9 migration re-types those nodes in place (same id, provenance `recorded_by="job"`).
+`unclassified` is a reserved holding type for entities that fit no type (Phase 4). It may appear only as an endpoint of link types whose `from`/`to` include `"*"`; extensions may not add attributes to it or redefine it; an `unclassified` entity is stored automatically like any other entity, but the new type it suggests is never auto-confirmed: it becomes (or is added to) a pending `Proposal(kind=schema)` for that `suggested_type`, so repeated suggestions of the same type collect into one approval (D-015). When a schema proposal adds the suggested type, the Phase 9 migration re-types those nodes in place (same id, provenance `recorded_by="job"`).
 
 ## 1.3 User directory (`kb/store/layout.py`)
 
@@ -1453,7 +1456,7 @@ These are not yet specified at the level of Phases 1–3. They are included so t
 - **Edge invalidation** (`prompts/invalidate.md`): for each new link, show existing confirmed links between the same pair (any type) and ask which it contradicts; contradicted → `Invalidation(close, at=valid_from)`; "never true" → `retract`. Weighted by `author_weight`: a lower-weight source contradicting a higher-weight confirmed link produces the invalidation but flags `overrides_stronger_source` and disables auto-confirm.
 - **Summary regeneration:** every touched entity gets a new one-paragraph `summary` (small model) and is re-embedded on commit.
 - **Source passages (D-016):** every archived non-noise source is cut into passages (~700 characters on message/line boundaries; `chunking.passage_chars`) whether or not extraction found anything, stored in the archived record under `chunks`, and embedded into `chunks/<year>.lance`. `node_ids` = entities whose evidence sentences fall in the passage (empty if none). This keeps a thread searchable even when extraction misses its facts.
-- **Auto-confirm policy** from config; otherwise proposal waits.
+- **Auto-confirm policy** (D-015, review by exception): `split_held(proposal) -> (confirmed_now, held_items)`; ordinary items commit immediately; each held item (merge, retraction, overriding invalidation, low-confidence link, new entity type) becomes its own pending proposal referencing the same source, shown in review with its reason.
 - `kb reextract <user> <source_id>` writes a new extraction beside the old.
 
 ## A.5 Retrieval

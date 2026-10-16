@@ -163,7 +163,7 @@ export const useKb = create((set, get) => ({
 
   // ---------------------------------------------------------------- review
   queue: null,
-  onlyB: false,
+  onlyB: true,          // D-015: review by exception — show only risky items by default
   showDecided: false,
   setOnlyB: (onlyB) => set({ onlyB }),
   setShowDecided: (showDecided) => { set({ showDecided }); get().loadQueue() },

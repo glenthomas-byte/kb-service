@@ -26,7 +26,7 @@ export default function ReviewPage() {
         )}
         <div className="ml-auto flex items-center gap-2">
           <Checkbox id="onlyb" checked={onlyB} onCheckedChange={(v) => setOnlyB(!!v)} />
-          <Label htmlFor="onlyb" className="text-xs text-muted-foreground">option-B items only</Label>
+          <Label htmlFor="onlyb" className="text-xs text-muted-foreground">risky items only (D-015)</Label>
         </div>
         <div className="flex items-center gap-2">
           <Checkbox id="decided" checked={showDecided} onCheckedChange={(v) => setShowDecided(!!v)} />

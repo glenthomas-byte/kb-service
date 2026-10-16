@@ -363,12 +363,14 @@ def build_proposal(store: Store, s: dict, out: dict, shown_link_ids: set) -> dic
         flags.add("very_low_confidence")
     if any(d.get("why") != "unused new entity" for d in dropped):
         flags.add("dropped_items")
+    if any(e["type"] == "unclassified" and e["decision"] != "match" for e in ents):
+        flags.add("new_entity_type")  # D-015: a new type needs approval; the entity is stored as unclassified meanwhile
     attr_updates = any(e["attributes"] for e in ents if e["existing_id"])
     has_content = bool(links or invs or events or attr_updates or any(e["decision"] != "match" for e in ents))
     would_auto = has_content and not (flags & {"new_entity", "merge_candidate", "invalidation", "retraction",
                                                "low_confidence", "dropped_items"})
     from_user = s["channel"] in ("chat", "api", "voice")
-    needs_review_b = bool(flags & {"merge_candidate", "retraction", "very_low_confidence"}) or (
+    needs_review_b = bool(flags & {"merge_candidate", "retraction", "very_low_confidence", "new_entity_type"}) or (
         "invalidation" in flags and not from_user)
     return {"id": new_id("prop"), "kind": "extraction", "source_id": s["id"], "created_at": now(),
             "status": "open", "entities": ents, "links": links, "invalidations": invs, "events": events,

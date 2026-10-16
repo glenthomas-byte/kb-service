@@ -97,11 +97,19 @@ Interface: no OpenClaw or chat channels in the prototype (Phase 7 as planned). T
 
 The owner chose to keep both domains in v1: personal/contacts (person, organization, place, event, group) and business data (table, column, metric, business_rule, process, step). To keep evaluation tractable, quality is measured **per domain**: test cases carry a `domain` tag, the quality runner (A.11) reports metrics separately, and the prototype sample is split roughly evenly between the two (about 25 messages each). Extraction prompts may be specialised per triage `kind` (fact vs rule/sql/process) if the prototype shows a single prompt underperforms on either domain.
 
-## D-015 — Approval policy decided from prototype measurements
+## D-015 — Approval policy: review by exception; new entity types need approval
 
-**Status:** accepted (deferred decision) · **Date:** 2026-10-11 · **Plan:** 2.5, 6 (`auto_confirm`), A.4
+**Status:** accepted (decided 2026-10-16) · **Date:** 2026-10-11 · **Plan:** 2.5, 1.1.6, 1.2, 6 (`auto_confirm`), A.4
 
-Whether every proposal needs owner approval before it is stored (plan as written) or facts are stored automatically with review-and-undo afterwards (only conflicts and merge candidates wait) will be decided from real numbers. The prototype supports both modes via a config switch and reports, per domain: proposals per message, share that would auto-confirm under the current policy, share needing review, and the reviewer's accept/edit/reject rate. Until decided, Phase 1 builds nothing that assumes either mode: both rely on proposals, provenance and non-destructive retraction, which the plan already has.
+Decided from the prototype measurements (the plan's original policy would have held ~90% of proposals for review; review by exception held ~5%, and that 5% contained the one real error). **Facts are stored automatically; only risky items wait for the owner**, each on its own so the rest of the proposal is not held back:
+
+- possible duplicates — the entity is stored as new with a suspected identity link; the merge waits;
+- retractions ("that was never true");
+- changes that override a more trustworthy source;
+- links below 0.70 confidence;
+- **any new entity type** (owner's addition) — the entity is stored as `unclassified` until the owner approves the type; repeated suggestions of the same type collect into one schema proposal. New relation types already wait as schema proposals.
+
+Everything stored automatically remains reviewable and undoable (provenance, non-destructive retraction). Learned-from-answer proposals (D-021) follow the same policy.
 
 ## D-016 — Search original messages alongside facts when answering
 

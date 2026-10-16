@@ -70,8 +70,13 @@ def commit_content(cs: ContentCommitSet, *, embedder: Embedder) -> ContentCommit
     cp = ContentPaths.for_user(cs.user_id)
     if not cp.manifest.exists():
         raise ValueError(f"user {cs.user_id} is not initialised")
-    with files.UserLock(cp.root):
-        return _commit(cp, cs, embedder)
+    from kb import trace
+    with trace.step("content", f"save to content: {cs.reason}", sources=len(cs.sources_put)) as st, \
+            files.UserLock(cp.root):
+        r = _commit(cp, cs, embedder)
+        st["output"] = {"files": [p.split("/content/")[-1] for p in r.written_paths], "feed": r.feed_seq_range}
+        st["summary"] = f"{len(r.written_paths)} files"
+        return r
 
 
 def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> ContentCommitResult:

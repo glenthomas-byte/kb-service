@@ -145,7 +145,11 @@ def submit(user_id: str, task_id: str, result: dict, model: str | None = None) -
             raise KbError("conflict", f"task {task_id} has failed ({t.error})", "it can no longer be submitted")
         if t.status == "waiting":
             raise KbError("conflict", f"task {task_id} is not claimed", "claim it with next_tasks first")
-        errors = check_result(t, result)
+        from kb import trace
+        with trace.step("tasks", f"check result of {t.kind} task", task_id=t.id, model=model) as st:
+            errors = check_result(t, result)
+            st["output"] = {"errors": errors}
+            st["summary"] = "accepted" if not errors else f"rejected: {len(errors)} problems"
         if errors:
             raise KbError("validation", "result rejected: " + "; ".join(errors),
                           "fix the result to match output_schema and submit again before the lease ends")

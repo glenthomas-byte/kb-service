@@ -38,7 +38,10 @@ Plan acceptance checklist (1.16): all items met; deviations recorded in D-025.
   `reject_merge`, `split`, `schema_propose` (collects repeats, D-015), `correct` (attribute edits); `capture`,
   `feed_read`, `query_schema`, `export`; stubs `ask`, `ask_structured`, `retrieve`, `search`, `delete_node`
   (27 tools; 12 tests)
-- ☐ 7. Tracing + WebSocket
+- ☑ 7. Tracing (`kb/trace.py`: every /api call over REST, MCP or WebSocket, named by tool and channel, saved per
+  user once identified, X-Trace-Id, pruning) with steps in name lookup, meaning search, graph, saves, task checks,
+  apply; `recent_traces` / `get_trace`; WebSocket `/ws` runs any tool with live events, `subscribe` for all
+  requests, token mode (8 tests)
 - ☐ 8. Full tests, evaluation file, switch port 8765 from the prototype to the new server
 
 ## Phase 3 — Ingestion

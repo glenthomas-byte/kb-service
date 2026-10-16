@@ -4,6 +4,7 @@ import os
 from fastapi import Request
 
 from kb import config
+from kb.api.tracing import name_trace
 from kb.services.errors import KbError
 
 
@@ -20,6 +21,7 @@ def current_user(request: Request) -> str:
         if not user:
             raise KbError("internal", "auth.local_user is not set in config.yaml")
         ratelimit.check(f"local:{user}")
+        name_trace(request, user)
         return user
     if mode == "token":
         header = request.headers.get("authorization", "")
@@ -29,6 +31,7 @@ def current_user(request: Request) -> str:
                           "send `Authorization: Bearer <token>`; create one with `kb tokens create <user>`")
         user = tokens.resolve(token.strip())
         ratelimit.check(f"token:{token.strip()[:tokens.PREFIX_LEN]}")
+        name_trace(request, user)
         return user
     raise KbError("internal", f"unknown auth.mode {mode!r}", "use local or token")
 

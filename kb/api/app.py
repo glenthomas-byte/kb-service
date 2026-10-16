@@ -1,11 +1,13 @@
-"""The application (plan 2.1, D-023): REST under /api, MCP at /mcp (generated from REST); WebSocket at /ws in step 7."""
+"""The application (plan 2.1, D-023): REST under /api, MCP at /mcp (generated from REST), WebSocket at /ws."""
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from kb import __version__, config
 from kb.api import mcp_bridge
-from kb.api.routes import read, review, tasks
+from kb.api.tracing import TraceMiddleware
+from kb.api import ws
+from kb.api.routes import read, review, tasks, traces
 from kb.logging import get_logger
 from kb.services.errors import KbError
 
@@ -37,9 +39,12 @@ def create_app() -> FastAPI:
     def health():
         return {"status": "ready", "version": __version__, "auth": config.get("auth", "mode", default="local")}
 
+    app.add_middleware(TraceMiddleware)
     app.include_router(read.router)
     app.include_router(tasks.router)
     app.include_router(review.router)
+    app.include_router(traces.router)
+    ws.mount(app)
     mcp_bridge.mount(app)                       # last: MCP is generated from the routes above
     return app
 

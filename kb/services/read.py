@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from kb import timeutil
+from kb import timeutil, trace
 from kb.schema import registry
 from kb.schema.models import EncounterSummary, Entity, Event, Link, dump
 from kb.services.context import ctx, embedder
@@ -41,11 +41,17 @@ def find(user_id: str, name: str, type: str | None = None, limit: int = 10, use_
     for eid, score, method in names.find_by_name(c.kp, name, type, split):
         found.setdefault(eid, (score, method))
     if use_vectors and len(found) < MIN_HITS_BEFORE_VECTORS:
-        emb = embedder()
-        vec = EntityVectors(c.kp.vectors, emb.model_name, emb.dimensions)
-        for t, eid, score in vec.search(emb.embed([name])[0], k=limit, type_=type):
-            if score >= VECTOR_MIN_SCORE and eid not in found:
-                found[eid] = (round(score * 80, 1), "vector")
+        with trace.step("entity_vectors", "meaning search (fewer than 3 name matches)", query=name, type=type or "any",
+                        min_score=VECTOR_MIN_SCORE) as st:
+            emb = embedder()
+            vec = EntityVectors(c.kp.vectors, emb.model_name, emb.dimensions)
+            hits = vec.search(emb.embed([name])[0], k=limit, type_=type)
+            for t, eid, score in hits:
+                if score >= VECTOR_MIN_SCORE and eid not in found:
+                    found[eid] = (round(score * 80, 1), "vector")
+            st["output"] = [{"id": i, "type": t, "similarity": round(sc, 3), "kept": sc >= VECTOR_MIN_SCORE}
+                            for t, i, sc in hits]
+            st["summary"] = f"{sum(1 for *_, sc in hits if sc >= VECTOR_MIN_SCORE)} of {len(hits)} above {VECTOR_MIN_SCORE}"
     out = []
     for eid, (score, method) in sorted(found.items(), key=lambda kv: (-kv[1][0], kv[0]))[:limit]:
         try:
@@ -92,7 +98,10 @@ def get_node(user_id: str, id: str, include_closed_links: bool = False, include_
         raise not_found(f"entity {id}", "use find(name) to look up ids") from None
     except nodes.MergeCycle as ex:
         raise KbError("conflict", str(ex), "repair the merge chain with an explicit merge") from None
-    kept = [l for l in e.links if _keep(l, include_closed_links, as_of)]
+    with trace.step("graph", "read the entity's facts and filter them", id=e.id,
+                    include_closed=include_closed_links, as_of=as_of) as st:
+        kept = [l for l in e.links if _keep(l, include_closed_links, as_of)]
+        st["summary"] = f"{len(kept)} of {len(e.links)} facts kept"
     provs = [p for l in e.links for p in l.provenance] + list(e.provenance)
     recorded = sorted(p.recorded_at for p in provs)
     ent = dump(e.model_copy(update={"links": sorted(kept, key=lambda l: (l.type, l.id))}))

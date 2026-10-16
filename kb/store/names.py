@@ -123,6 +123,16 @@ def fuzzy(kp: KnowledgePaths, text: str, types: set[str] | None = None, min_sim:
 def find_by_name(kp: KnowledgePaths, name: str, type_: str | None = None, split=()) -> list[tuple[str, float, str]]:
     """(id, score, method): exact 100 → prefix 85 (possible) → fuzzy ×0.9. The type is a preference:
     if nothing of that type matches, other types come back with a lower score."""
+    from kb import trace
+    with trace.step("entity_match", f"look up '{name}'", key=name_key(name), type=type_ or "any",
+                    bucket=bucket_path(kp, name_key(name) or "_", split).name) as st:
+        out = _find_by_name(kp, name, type_, split)
+        st["output"] = [{"id": i, "score": s, "method": m} for i, s, m in out]
+        st["summary"] = f"{len(out)} matches" + (f" ({', '.join(sorted({m for _, _, m in out}))})" if out else "")
+        return out
+
+
+def _find_by_name(kp: KnowledgePaths, name: str, type_: str | None, split) -> list[tuple[str, float, str]]:
     def run(types, penalty):
         out: dict[str, tuple[float, str]] = {}
         for e in lookup(kp, name, types, split):

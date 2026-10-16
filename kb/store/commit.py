@@ -68,8 +68,15 @@ def commit(cs: CommitSet, *, embedder: Embedder, fail_at: str | None = None) -> 
     kp = KnowledgePaths(user_root(cs.user_id) / "knowledge")
     if not kp.manifest.exists():
         raise CommitValidationError(f"user {cs.user_id} is not initialised")
-    with files.UserLock(kp.root):
-        return _commit(kp, cs, embedder, fail_at)
+    from kb import trace
+    with trace.step("store", f"save to knowledge: {cs.reason}", by=cs.by, entities=len(cs.entities_upsert),
+                    links=len(cs.links_upsert), events=len(cs.events_append),
+                    proposals=len(cs.proposals_update)) as st, files.UserLock(kp.root):
+        r = _commit(kp, cs, embedder, fail_at)
+        st["output"] = {"git_sha": r.sha, "files": len(r.written_paths), "feed": r.feed_seq_range,
+                        "derived_updated": r.derived_updated, "warnings": r.warnings}
+        st["summary"] = f"{len(r.written_paths)} files, git {(r.sha or '')[:8]}"
+        return r
 
 
 def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str | None) -> CommitResult:

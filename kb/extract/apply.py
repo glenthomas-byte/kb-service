@@ -85,6 +85,18 @@ def apply_edits(p: Proposal, edits: ProposalEdits | None) -> Proposal:
 
 def apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: registry.MergedSchema,
                    by: str = "user") -> Applied:
+    from kb import trace
+    with trace.step("pipeline", f"apply {p.kind} proposal", proposal_id=p.id) as st:
+        a = _apply_proposal(user_id, kp, p, schema, by)
+        st["output"] = {"created_entities": a.created_entity_ids, "created_links": a.created_link_ids,
+                        "closed_links": a.closed_link_ids, "retracted_links": a.retracted_link_ids, "flags": a.flags}
+        st["summary"] = (f"+{len(a.created_entity_ids)} entities, +{len(a.created_link_ids)} facts, "
+                         f"{len(a.closed_link_ids)} ended, {len(a.retracted_link_ids)} retracted")
+        return a
+
+
+def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: registry.MergedSchema,
+                    by: str = "user") -> Applied:
     now = timeutil.now_utc()
     source = p.source_ids[0] if p.source_ids else uuid7()
     recorded_by = {"extraction": "extract", "correction": "correction", "import": "import"}.get(p.kind, "user")

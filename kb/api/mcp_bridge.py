@@ -86,6 +86,35 @@ def _text(data) -> str:
     return json.dumps(data, ensure_ascii=False, indent=1)
 
 
+async def dispatch(app: FastAPI, tools: dict[str, dict], name: str, args: dict, headers: dict,
+                   client: tuple[str, int]) -> tuple[int, object]:
+    """Run tool `name` by calling its route in-process. Returns (HTTP status, JSON body). Shared by MCP and the
+    WebSocket, so every entry point goes through the same route, auth and tracing."""
+    t = tools.get(name)
+    if not t:
+        return 404, {"error": {"code": "not_found", "message": f"unknown tool {name}"}}
+    url, query, body = t["path"], {}, {}
+    for k, v in (args or {}).items():
+        if v is None:
+            continue
+        w = t["where"].get(k)
+        if w == "path":
+            url = url.replace("{" + k + "}", str(v))
+        elif w == "query":
+            query[k] = v
+        elif w == "body":
+            body[k] = v
+        else:
+            return 422, {"error": {"code": "validation", "message": f"{name} has no input {k!r}"}}
+    transport = httpx.ASGITransport(app=app, client=client)
+    async with httpx.AsyncClient(transport=transport, base_url="http://kb", timeout=600, headers=headers) as c:
+        r = await c.request(t["method"], url, params=query, json=body if "body" in t["where"].values() else None)
+    try:
+        return r.status_code, r.json()
+    except ValueError:
+        return r.status_code, r.text
+
+
 def make_server(app: FastAPI, name: str = "kb", instructions: str | None = None) -> Server:
     tools: dict[str, dict] = {}
 
@@ -100,23 +129,6 @@ def make_server(app: FastAPI, name: str = "kb", instructions: str | None = None)
             for n, t in sorted(get_tools().items())])
 
     async def call_tool(ctx, params):
-        t = get_tools().get(params.name)
-        if not t:
-            return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=f"unknown tool {params.name}")])
-        url, query, body = t["path"], {}, {}
-        for k, v in (params.arguments or {}).items():
-            if v is None:
-                continue
-            w = t["where"].get(k)
-            if w == "path":
-                url = url.replace("{" + k + "}", str(v))
-            elif w == "query":
-                query[k] = v
-            elif w == "body":
-                body[k] = v
-            else:
-                return types.CallToolResult(is_error=True, content=[types.TextContent(
-                    type="text", text=f"validation: {params.name} has no input {k!r}")])
         req = getattr(ctx, "request", None)
         headers = {"X-KB-Channel": "mcp"}
         client = ("127.0.0.1", 0)                      # stdio: a trusted local process
@@ -125,15 +137,9 @@ def make_server(app: FastAPI, name: str = "kb", instructions: str | None = None)
                 headers["Authorization"] = req.headers["authorization"]
             if req.client:
                 client = (req.client.host, req.client.port)
-        transport = httpx.ASGITransport(app=app, client=client)
-        async with httpx.AsyncClient(transport=transport, base_url="http://kb", timeout=600, headers=headers) as c:
-            r = await c.request(t["method"], url, params=query, json=body if "body" in t["where"].values() else None)
-        try:
-            data = r.json()
-        except ValueError:
-            data = r.text
-        if r.status_code >= 400:
-            return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=_error_text(r.status_code, data))])
+        status, data = await dispatch(app, get_tools(), params.name, params.arguments or {}, headers, client)
+        if status >= 400:
+            return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=_error_text(status, data))])
         structured = data if isinstance(data, dict) else {"items": data}
         return types.CallToolResult(content=[types.TextContent(type="text", text=_text(data))], structured_content=structured)
 

@@ -86,7 +86,7 @@ Corrections, merges, splits, and schema changes are also proposals.
 
 | Truth (git-tracked) | Derived (git-ignored, rebuildable) |
 |---|---|
-| `<type>/nodes/<id>.json` | `<type>/index.json` |
+| `<type>/nodes/<id>.json` | `names/<bucket>.json` (name index, D-018) |
 | `<type>/nodes/<id>.md` (sidecar) | `<type>/vectors.lance` |
 | `events/YYYY/MM.jsonl` | `events/YYYY/summary.json` |
 | `archive/**`, `inbox/**`, `staged/**` | `hot.lance`, `source_index.jsonl` |
@@ -135,7 +135,7 @@ All mutations go through `kb.store.commit(CommitSet)`. MCP tools, jobs, scripts,
 │           inbox/ staged/ archive/ · proposals/ ·       │
 │           answers/ tests/ identity_links/ ·            │
 │           schema.json manifest.json feed.jsonl         │
-│  derived: index.json · vectors.lance · hot.lance ·     │
+│  derived: names/ · vectors.lance · hot.lance ·         │
 │           events summaries                             │
 └────────────────────────────────────────────────────────┘
 ```
@@ -208,7 +208,7 @@ kb-service/
 │   │   ├── nodes.py             # load/save node JSON + .md sidecar
 │   │   ├── links.py             # link helpers (close, retract, overlap)
 │   │   ├── events.py            # jsonl partitions, hot window
-│   │   ├── index.py             # index.json build/update/read
+│   │   ├── names.py             # name index (names/<bucket>.json) build/update/lookup
 │   │   ├── vectors.py           # Lance wrapper, hot table
 │   │   ├── feed.py              # feed.jsonl
 │   │   ├── git.py               # init, commit, bundle
@@ -266,6 +266,7 @@ kb-service/
 storage:
   users_root: ./users
   shard_nodes_after: 3000          # files per <type>/nodes before prefix sharding
+  names_bucket_max: 5000           # keys per names/<bucket>.json before splitting to 3-char buckets
   inline_links_max: 2000           # links per node before they move to <id>.links.jsonl
   archive_compression: zstd
   archive_level: 9
@@ -610,6 +611,7 @@ class Manifest(BaseModel):
     cursors: dict[str, str] = {}              # "slack:<channel_id>" → last ts; truth (not rebuildable)
     closed_months: list[str] = []             # "2025-09"
     sharded_types: list[str] = []             # entity types whose nodes/ are prefix-sharded
+    split_name_buckets: list[str] = []        # names/ buckets split to 3-char buckets (D-018)
     derived_dirty: bool = False               # a derived write failed; `rebuild` clears it
     git_pending: bool = False                 # deferred inbox/staged writes not yet committed (2.6)
     last_sweep: Timestamp | None = None
@@ -687,19 +689,19 @@ class JobRecord(BaseModel):
 ```
 users/<user_id>/
 ├── .git/
-├── .gitignore                 # index.json, *.lance, events/*/summary.json, hot.lance, communities/, source_index.jsonl
+├── .gitignore                 # names/, *.lance, events/*/summary.json, hot.lance, communities/, source_index.jsonl
 ├── .lock
 ├── manifest.json
 ├── schema.json                # extension; may be {"base_version": "1.0.0", "version": "0"}
 ├── config.yaml                # optional threshold overrides
 ├── feed.jsonl
 ├── source_index.jsonl         # derived; append-only {id, hash, path} per source write/move; last line per id wins
+├── names/                     # derived name index (D-018): <bucket>.json, bucket = first 2 chars of the normalised name
 ├── inbox/
 ├── staged/
 ├── archive/                   # YYYY/MM/<domain>/<source_id>.json.zst
 ├── person/
 │   ├── nodes/                 # <id>.json + <id>.md ; sharded to nodes/<2-char prefix>/ when large
-│   ├── index.json             # derived
 │   └── vectors.lance          # derived
 ├── organization/ … (one folder per entity type present)
 ├── events/
@@ -721,7 +723,7 @@ Functions:
 
 - `user_dir(user_id) -> Path`
 - `init_user(user_id, *, base_schema_version) -> Manifest` — creates folders, `.gitignore`, empty manifest, empty extension schema, `git init`, initial commit.
-- `node_path(user_dir, type, id) -> Path` — applies sharding if `index.json` count > `shard_nodes_after` (sharding is a one-time migration performed by `rebuild` when the threshold is crossed; `node_path` consults manifest flag `sharded_types`).
+- `node_path(user_dir, type, id) -> Path` — applies sharding if `manifest.counts[type]` > `shard_nodes_after` (sharding is a one-time migration performed by `rebuild` when the threshold is crossed; `node_path` consults manifest flag `sharded_types`).
 - `sidecar_path(...)`, `events_partition(user_dir, partial_date) -> Path`, `archive_path(user_dir, source) -> Path`.
 
 ## 1.4 File primitives (`kb/store/files.py`)
@@ -775,29 +777,55 @@ The sidecar is the text that gets embedded for entity-level vector search and is
 
 **Partial-date ordering** (`kb/timeutil.py`): all comparisons of `PartialDate` go through one helper. `period_start("2026") = 2026-01-01`, `period_end("2026") = 2026-12-31` (same for year-month). For validity checks, `valid_from` is compared via `period_start` and `valid_to` via `period_end`, so `is_current(link, at)` is unambiguous for partial dates. Sorting uses `(period_start, precision)` with less precise dates first.
 
-## 1.7 Index (`kb/store/index.py`)
+## 1.7 Name index (`kb/store/names.py`) — D-018
 
-`<type>/index.json`:
+Finds entities by name or alias with one file read, however large the store. Derived, git-ignored, rebuildable.
+
+**Key:** `name_key(text)` = Unicode NFKC, `casefold()`, whitespace collapsed, trimmed. Every entity is indexed under its
+name and each alias; a dotted name (`main.revenue.agg_x_v1`) is also indexed under its last segment (`agg_x_v1`).
+
+**Files:** `names/<bucket>.json`, bucket = the key's first two characters (file-name-safe: characters outside
+`[a-z0-9]` are hex-encoded; one-character keys use `_` as the second character). Content, keys sorted:
 
 ```json
 {
-  "type": "person",
-  "source_max_updated_at": "2026-10-11T09:58:12Z",
-  "count": 412,
-  "entries": [
-    { "id": "…", "name": "Dev", "aliases": ["Devin"], "summary_head": "Plays in my Tuesday league…", "updated_at": "…" }
-  ]
+  "dev": [
+    {"id": "…", "type": "person",  "domain": "personal", "label": "Dev — plays in my Tuesday league", "via": "name"},
+    {"id": "…", "type": "process", "domain": "business", "label": "dev environment",                  "via": "name"},
+    {"id": "…", "type": "table",   "domain": "business", "label": "dev.core_data.historic_…",        "via": "name"}
+  ],
+  "devin": [ {"id": "…", "type": "person", "domain": "personal", "label": "Devin — …", "via": "alias"} ]
 }
 ```
 
-`source_max_updated_at` is the maximum `updated_at` among indexed nodes (a staleness marker derived from data, never wall-clock). `entries` are sorted by `id`.
+A name shared by several things (a person and a development environment, two Sams) is one key with several
+entries; the question breakdown's type (D-017) picks among them, and several remaining entries of the right type are
+returned together as ambiguous — never silently reduced to one. `label` is the first ~80 characters of the entity
+summary, so "which Dev?" can be asked without opening node files. `domain` is the majority domain of the entity's
+sources (null if unknown). Entries within a key are sorted by `id`.
+
+**Bucket split:** a bucket over `storage.names_bucket_max` (default 5,000 keys) is split into three-character buckets
+by `rebuild` (one-time migration; `manifest.split_name_buckets` lists them); `bucket_path` consults it.
+
+Functions:
+
+- `name_key(text) -> str`; `bucket_path(user_dir, key) -> Path`.
+- `lookup(user_dir, text, types=None) -> list[NameEntry]` — exact key; one bucket read.
+- `prefix(user_dir, text, types=None, limit=20) -> dict[key, list[NameEntry]]` — keys starting with `text` (same
+  bucket when `len(text) ≥ 2`): nicknames and longer names (`dev` → `devin`), returned flagged *possible*.
+- `fuzzy(user_dir, text, types=None, min_sim=0.85) -> list[(NameEntry, score)]` — `rapidfuzz` ratio over the keys of
+  the same bucket only (catches typos after the first two letters; others fall through to vector search).
+- `update(user_dir, before: Entity | None, after: Entity | None)` — remove the keys of `before`, add the keys of
+  `after` (handles create, rename, alias change, merge, tombstone); read-modify-write per touched bucket, called by
+  `commit` under the user lock.
+- `build(user_dir)` — from node files (used by `rebuild`).
+- `find_by_name(user_dir, name, type=None) -> list[(Id, score, method)]` — `lookup` (100) → `prefix` (85, possible) →
+  `fuzzy` (score × 0.9) when nothing exact; the type is a preference: if nothing of that type matches, other types are
+  returned with a lower score. No vectors here.
+
+Listing entities of a type (browse) pages through `<type>/nodes/`; counts come from `manifest.counts`.
 
 **Determinism rule (all derived files):** no wall-clock timestamps, collections sorted by id, JSON with sorted keys. "When rebuild last ran" is recorded only as a `JobRecord` in the manifest.
-
-- `build_index(user_dir, type)` — from node files.
-- `update_index(user_dir, entities: list[Entity])` — upsert entries (called by `commit`).
-- `read_index(user_dir, type) -> Index`.
-- `find_by_name(user_dir, name, type=None, min_sim=0.92) -> list[(Id, score)]` — exact, then alias, then normalized string similarity (`rapidfuzz` token_set_ratio). No vectors here.
 
 ## 1.8 Vectors (`kb/store/vectors.py`)
 
@@ -895,7 +923,7 @@ def commit(cs: CommitSet, *, embedder: Embedder) -> CommitResult
    a. For each link in `links_upsert`: load both endpoint nodes (or take from `entities_upsert`), replace-or-append the link in both `links` lists.
    b. Write every touched entity (`save_node`, which also regenerates the sidecar).
    c. Append events; write sources (move files between tiers via `move_atomic` when `tier` changed; compress on archive); write proposals, identity links, answers, tests; write schema if present.
-3. **Derived writes:** `update_index` for touched types; embed and upsert entity vectors for `reembed_entity_ids` ∪ touched entities whose `summary_hash` changed; embed and upsert chunks; delete chunks/hot entries as requested.
+3. **Derived writes:** `names.update` for every created, renamed, re-aliased, merged or tombstoned entity; embed and upsert entity vectors for `reembed_entity_ids` ∪ touched entities whose `summary_hash` changed; embed and upsert chunks; delete chunks/hot entries as requested.
 4. **Feed:** append entries with the next `seq`.
 5. **Manifest:** update counts and `tiers`, `last_commit` placeholder. Source writes/moves append to `source_index.jsonl` (O(1); see 3.6).
 6. **Git:** if `cs.git == "defer"`, skip and set `manifest.git_pending = true`. Otherwise stage truth paths (all tracked changes if `git_pending`, so deferred writes are swept in), commit with message `"{cs.by}: {cs.reason}"`, clear `git_pending`; write sha into manifest and feed entries (second small write; acceptable).
@@ -910,7 +938,7 @@ Failure handling: if any step in 2 fails, nothing has been renamed into place fo
 1. Remove orphan `.tmp.*` files.
 2. Walk `*/nodes/**/*.json`; validate; check link copies agree across endpoints (repair from `from` side; log each repair).
 3. Regenerate every `.md` sidecar (sidecars are truth-derived but git-tracked for readability; rebuild overwrites them).
-4. Rebuild `ids.json` (id → type) and every `index.json`.
+4. Rebuild `ids.json` (id → type) and the name index (`names.build`), splitting buckets over `names_bucket_max`.
 5. Rebuild `events/YYYY/summary.json` for every year from `MM.jsonl` + `archive/`.
 6. Drop and rebuild Lance tables: entity vectors from sidecars; chunk vectors from archived sources' stored passages (Phase 4 writes these into the archive record as `chunks: [...]`; passages are cut deterministically from the text, so rebuild does not need the LLM); hot table from inbox/staged texts.
 7. Apply sharding migration if a type crosses `shard_nodes_after`; externalize links of any node over `inline_links_max` and verify `link_counts`.
@@ -941,7 +969,7 @@ Unit (`tests/unit/store/`):
 - `test_lock_timeout`.
 - `test_link_both_ends` — commit a link; both node files contain it; close it; both reflect `valid_to`.
 - `test_events_partitioning` — dates land in the right partition; year-only in `00.jsonl`.
-- `test_index_find_by_name` — exact, alias, fuzzy thresholds.
+- `test_names` — exact, alias, dotted last segment, prefix (possible), fuzzy within bucket; shared name with several types; type preference and fallback; rename/merge/tombstone update both buckets; bucket split; odd characters and long names map to safe file names.
 - `test_vectors_roundtrip` — entity, chunk, hot tables; model mismatch raises.
 - `test_feed_seq_monotonic`.
 - `test_git_commit_per_commitset`.
@@ -1016,7 +1044,7 @@ Errors: `not_found`.
 **`find`** — `readOnly`, `idempotent`
 Input: `{ name: str, type: str | None, limit: int = 10, use_vectors: bool = true }`
 Behaviour: exact → alias → fuzzy via `find_by_name`; if fewer than 3 hits and `use_vectors`, embed `name` and `search_entities`; merge, dedupe, sort by score.
-Output: `{ matches: [{id, type, name, score, method: exact|alias|fuzzy|vector, summary_head}] }`.
+Output: `{ matches: [{id, type, name, score, method: exact|alias|prefix|fuzzy|vector, label}] }`.
 
 **`search`** — `readOnly`
 Phase 2 behaviour (stub): run `find` on the question's capitalized tokens and return matched nodes with a `path: "stub"` marker and `answer_text: null`. Phase 5 replaces the body; the signature is final now.
@@ -1221,7 +1249,7 @@ Each thread is written to `inbox/` and enqueued on `bulk`.
 Steps:
 
 1. Load the source from `inbox/`.
-2. **Candidate names:** read every `<type>/index.json`; build a compact alias table `{name_or_alias → (id, type)}`; pre-filter to entries whose name/alias appears in the text (case-insensitive, token match) or whose fuzzy score ≥ 0.9 against capitalized tokens in the text. Cap at 50 candidates. This keeps the prompt small on big worlds.
+2. **Candidate names:** look up the text's phrases in the name index (1–3-word phrases and dotted identifiers → `names.lookup`; capitalized tokens also → `names.prefix`). Cost depends on the text's length, not the store's size. Cap at 50 candidates. This keeps the prompt small on big worlds.
 3. **Prior episodes:** if `context_ref` is set, load up to 3 earlier sources with the same `context_ref` (any tier; text truncated to 1k chars each) for context.
 4. Call the small model with `prompts/triage.md` and structured output `Classification` (minus `prompt_version`/`model`, which the code fills).
 5. Validate: `kind` in enum; `domain` lowercased, ≤ 40 chars, from a soft list in config (`domains: [contacts, reporting, data, process, personal, work, …]`) with free text allowed but normalized; `mentions` must be a subset of the candidate ids (the model cannot invent ids).

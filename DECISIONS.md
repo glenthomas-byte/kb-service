@@ -131,6 +131,12 @@ The prototype matched names by scanning every stored entry and handed the AI eve
 
 Prototype evidence (2026-10-16): all 17 test questions answered correctly via `ask` (one minor embellishment, unchanged from the first run); `ask` and `ask_structured` with the same plan retrieve identical material; `retrieve` through MCP ran with zero server LLM calls. Not yet done: real persistent indexes, a timeline layer for events, storage beyond files + git for lifelog volumes (reopens D-010), client-supplied extraction for captures.
 
+## D-018 — Name index as JSON files keyed by name
+
+**Status:** accepted · **Date:** 2026-10-16 · **Plan:** 1.3, 1.5, 1.7, 1.12, 1.13, 1.15, 2.4 (`find`), 3.5, 6
+
+The plan's per-type `index.json` was a list read end to end on every lookup and rewritten on every change — fine for a few thousand entities, not for a full lifelog. Replaced (owner's design) by a name-keyed index: `names/<bucket>.json`, bucket = first two characters of the normalised name, each key listing every entity with that name or alias as `{id, type, domain, label}`. One file read per lookup; a shared name ("dev" = a person and a development environment) is one key with several entries, chosen by the question breakdown's type (D-017). JSON was chosen over zero-byte files named after entries: far fewer files (important on Hadoop/MapR and in git), room for `label`/`domain` for disambiguation, one read per lookup; entry updates go through `commit` under the existing user lock. Prefix (nickname) lookups read the same bucket; fuzzy matching is limited to the bucket, with vector search as the fallback; buckets over 5,000 keys split to three characters. Triage candidate lookup now looks up the message's phrases instead of reading every index. Entity facts need no new index: each node file already holds its links.
+
 ---
 
 ## Open (from plan Appendix D)

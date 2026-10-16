@@ -1,11 +1,14 @@
 // The exact path a request took: each backend component queried, what it returned, scores, prompts, timing.
-import { useState } from 'react'
+// The waterfall lists the steps; clicking one opens its full detail in a dialog (80% of the screen).
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { ChevronDown, ChevronRight, Copy, Loader2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Copy, Loader2, Maximize2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Separator } from '@/components/ui/separator'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 // one colour per backend component (names match prototype/kbtrace.py COMPONENTS)
@@ -38,14 +41,14 @@ export function ComponentBadge({ name, count }) {
 const short = (v) => (typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v))
 
 function LongText({ text }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(text.length < 2000)
   return (
-    <div>
+    <div className="space-y-1">
       <button onClick={() => setOpen(!open)} className="text-xs text-info hover:underline">
         {open ? 'hide' : 'show'} ({text.length.toLocaleString()} chars)
       </button>
       {open && (
-        <ScrollArea className="mt-1 max-h-96 rounded border bg-background">
+        <ScrollArea className="rounded border bg-background" viewportClassName="max-h-[50vh]">
           <pre className="whitespace-pre-wrap p-3 font-mono text-[11px] leading-relaxed">{text}</pre>
         </ScrollArea>
       )}
@@ -53,32 +56,40 @@ function LongText({ text }) {
   )
 }
 
+// A list of records as a table; scrolls both ways inside the dialog.
 function Rows({ rows }) {
+  // short columns (ids, scores, ranks) first so they stay visible; long text (snippets, facts) last
+  const width = (c) => Math.max(...rows.map((r) => (r[c] == null ? 0 : short(r[c]).length)))
   const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))]
+    .map((c, i) => ({ c, i, long: width(c) > 60 }))
+    .sort((a, b) => a.long - b.long || a.i - b.i)
+    .map((x) => x.c)
   return (
-    <div className="rounded border">
-      <Table>
-        <TableHeader>
-          <TableRow>{cols.map((c) => <TableHead key={c} className="whitespace-nowrap">{c}</TableHead>)}</TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.slice(0, 60).map((r, i) => (
-            <TableRow key={i}>
-              {cols.map((c) => (
-                <TableCell key={c} className="max-w-[420px] truncate font-mono text-[11px]" title={r[c] == null ? '' : short(r[c])}>
-                  {r[c] == null ? <span className="text-muted-foreground">–</span> : short(r[c])}
-                </TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      {rows.length > 60 && <div className="px-2 py-1 text-xs text-muted-foreground">…{rows.length - 60} more</div>}
+    <div className="space-y-1">
+      <ScrollArea horizontal className="rounded border" viewportClassName="max-h-[50vh]">
+        <Table containerClassName="overflow-visible">
+          <TableHeader className="sticky top-0 z-10 bg-card">
+            <TableRow>{cols.map((c) => <TableHead key={c} className="whitespace-nowrap">{c}</TableHead>)}</TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r, i) => (
+              <TableRow key={i}>
+                {cols.map((c) => (
+                  <TableCell key={c} className="max-w-[560px] truncate font-mono text-[11px]" title={r[c] == null ? '' : short(r[c])}>
+                    {r[c] == null ? <span className="text-muted-foreground">–</span> : short(r[c])}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </ScrollArea>
+      <div className="text-[11px] text-muted-foreground">{rows.length} row{rows.length === 1 ? '' : 's'}</div>
     </div>
   )
 }
 
-// Render any JSON value readably: tables for lists of records, collapsible blocks for long text.
+// Render any JSON value readably: tables for lists of records, scrollable blocks for long text.
 function Value({ v }) {
   if (v == null) return <span className="text-muted-foreground">–</span>
   if (typeof v === 'string') return v.length > 240 || v.includes('\n') ? <LongText text={v} /> : <span className="font-mono text-xs">{v}</span>
@@ -86,10 +97,14 @@ function Value({ v }) {
   if (Array.isArray(v)) {
     if (!v.length) return <span className="text-muted-foreground">[]</span>
     if (v.every((x) => x && typeof x === 'object' && !Array.isArray(x))) return <Rows rows={v} />
-    return <ul className="space-y-0.5">{v.map((x, i) => <li key={i} className="font-mono text-xs">{short(x)}</li>)}</ul>
+    return (
+      <ScrollArea className="rounded border" viewportClassName="max-h-[40vh]">
+        <ul className="space-y-0.5 p-2">{v.map((x, i) => <li key={i} className="font-mono text-xs">{short(x)}</li>)}</ul>
+      </ScrollArea>
+    )
   }
   return (
-    <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1.5">
+    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2">
       {Object.entries(v).map(([k, x]) => (
         <div key={k} className="contents">
           <dt className="pt-0.5 font-mono text-[11px] text-muted-foreground">{k}</dt>
@@ -100,21 +115,95 @@ function Value({ v }) {
   )
 }
 
-function StepRow({ s, total, open, toggle }) {
+function Block({ title, children }) {
+  return (
+    <section className="space-y-2">
+      <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</h4>
+      {children}
+    </section>
+  )
+}
+
+// Full detail of one step, with previous/next to walk the path (also ← / → keys).
+function StepDialog({ steps, n, onChange }) {
+  const i = steps.findIndex((s) => s.n === n)
+  const s = steps[i]
+  const go = (d) => { const t = steps[i + d]; if (t) onChange(t.n) }
+  useEffect(() => {
+    if (n == null) return undefined
+    const key = (e) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1) }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  const parent = s?.parent ? steps.find((x) => x.n === s.parent) : null
+  return (
+    <Dialog open={!!s} onOpenChange={(open) => !open && onChange(null)}>
+      <DialogContent className="flex h-[80vh] w-[80vw] max-w-none flex-col gap-0 p-0 sm:max-w-none" data-testid="step-dialog">
+        {s && (
+          <>
+            <DialogHeader className="space-y-2 border-b px-6 py-4 pr-14">
+              <DialogTitle className="flex flex-wrap items-center gap-2 text-base">
+                <span className="font-mono text-sm text-muted-foreground">step {s.n} of {steps.length}</span>
+                <ComponentBadge name={s.component} />
+                <span>{s.action}</span>
+              </DialogTitle>
+              <DialogDescription asChild>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span>{s.summary}</span>
+                  <Badge variant={s.status === 'ok' ? 'success' : s.status === 'error' ? 'destructive' : 'warning'}>{s.status}</Badge>
+                  <span>{s.duration_ms == null ? 'running' : `${Math.round(s.duration_ms)} ms`} · started at {Math.round(s.at_ms)} ms</span>
+                  {parent && (
+                    <Button variant="link" className="h-auto p-0 text-xs" onClick={() => onChange(parent.n)}>
+                      inside step {parent.n}: {parent.action}
+                    </Button>
+                  )}
+                </div>
+              </DialogDescription>
+            </DialogHeader>
+            <ScrollArea className="min-h-0 flex-1">
+              <div className="space-y-6 px-6 py-5">
+                {s.error && <p className="font-mono text-xs text-destructive">{s.error}</p>}
+                {s.notes?.length > 0 && (
+                  <Block title="Notes">
+                    <ul className="space-y-1 text-sm text-warning">{s.notes.map((x, k) => <li key={k}>↳ {x}</li>)}</ul>
+                  </Block>
+                )}
+                {Object.keys(s.inputs || {}).length > 0 && <Block title="Inputs"><Value v={s.inputs} /></Block>}
+                <Separator />
+                <Block title="Output">
+                  {s.output == null
+                    ? <span className="text-xs text-muted-foreground">{s.status === 'running' ? 'running…' : 'none recorded'}</span>
+                    : <Value v={s.output} />}
+                </Block>
+              </div>
+            </ScrollArea>
+            <div className="flex items-center gap-2 border-t px-6 py-3">
+              <Button variant="outline" size="sm" disabled={i <= 0} onClick={() => go(-1)}><ChevronLeft />Previous</Button>
+              <Button variant="outline" size="sm" disabled={i >= steps.length - 1} onClick={() => go(1)}>Next<ChevronRight /></Button>
+              <span className="text-xs text-muted-foreground">← / → keys move between steps</span>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function StepRow({ s, total, onOpen }) {
   const running = s.status === 'running'
   const left = total ? (s.at_ms / total) * 100 : 0
   const width = total ? Math.max(((s.duration_ms ?? total - s.at_ms) / total) * 100, 0.6) : 0
   return (
     <li className="border-b last:border-0">
-      <button onClick={toggle}
-        className="grid w-full grid-cols-[24px_1fr_minmax(80px,180px)_64px] items-center gap-2 px-2 py-1.5 text-left hover:bg-muted/40">
+      <button onClick={onOpen} title="Open step detail"
+        className="group grid w-full grid-cols-[24px_1fr_minmax(80px,180px)_64px] items-center gap-2 px-2 py-1.5 text-left hover:bg-muted/40">
         <span className="font-mono text-[11px] text-muted-foreground">{s.n}</span>
         <span className="flex min-w-0 items-center gap-2" style={{ paddingLeft: s.depth * 16 }}>
-          {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
           <ComponentBadge name={s.component} />
           <span className="truncate text-sm">{s.action}</span>
           <span className="truncate text-xs text-muted-foreground">{s.summary}</span>
           {s.status === 'error' && <Badge variant="destructive">error</Badge>}
+          <Maximize2 className="h-3.5 w-3.5 shrink-0 opacity-0 transition group-hover:opacity-60" />
         </span>
         <span className="relative h-2 rounded bg-muted">
           <span className={cn('absolute top-0 h-2 rounded', BAR_STYLE[s.component], running && 'animate-pulse')}
@@ -126,27 +215,15 @@ function StepRow({ s, total, open, toggle }) {
       </button>
       {s.notes?.length > 0 && (
         <ul className="pb-1.5 pr-2 text-xs text-warning" style={{ paddingLeft: 40 + s.depth * 16 }}>
-          {s.notes.map((n, i) => <li key={i}>↳ {n}</li>)}
+          {s.notes.map((x, i) => <li key={i} className="truncate" title={x}>↳ {x}</li>)}
         </ul>
-      )}
-      {open && (
-        <div className="space-y-3 border-t bg-background/60 px-4 py-3" style={{ paddingLeft: 40 + s.depth * 16 }}>
-          {s.error && <p className="font-mono text-xs text-destructive">{s.error}</p>}
-          {Object.keys(s.inputs || {}).length > 0 && (
-            <div><h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Inputs</h4><Value v={s.inputs} /></div>
-          )}
-          <div>
-            <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Output</h4>
-            {s.output == null ? <span className="text-xs text-muted-foreground">{running ? 'running…' : 'none recorded'}</span> : <Value v={s.output} />}
-          </div>
-        </div>
       )}
     </li>
   )
 }
 
 export default function TraceView({ trace: t }) {
-  const [open, setOpen] = useState(() => new Set())
+  const [openStep, setOpenStep] = useState(null)
   if (!t) return null
   const steps = t.step_list || []
   const total = t.status === 'running'
@@ -154,7 +231,6 @@ export default function TraceView({ trace: t }) {
     : t.duration_ms
   const counts = steps.reduce((m, s) => ({ ...m, [s.component]: (m[s.component] || 0) + 1 }), {})
   const tokens = steps.filter((s) => s.component === 'llm').reduce((n, s) => n + (s.output?.tokens || 0), 0)
-  const toggle = (n) => setOpen((o) => { const x = new Set(o); x.has(n) ? x.delete(n) : x.add(n); return x })
 
   function copy() {
     navigator.clipboard.writeText(JSON.stringify(t, null, 2))
@@ -173,20 +249,18 @@ export default function TraceView({ trace: t }) {
         <span className="text-xs text-muted-foreground">
           {steps.length} steps · {Math.round(total || 0)} ms · {counts.llm || 0} LLM call{counts.llm === 1 ? '' : 's'} · {tokens.toLocaleString()} tokens
         </span>
-        <div className="ml-auto flex gap-1">
-          <Button variant="ghost" size="sm" onClick={() => setOpen(new Set(steps.map((s) => s.n)))}>Expand all</Button>
-          <Button variant="ghost" size="sm" onClick={() => setOpen(new Set())}>Collapse</Button>
-          <Button variant="outline" size="sm" onClick={copy}><Copy />JSON</Button>
-        </div>
+        <Button variant="outline" size="sm" className="ml-auto" onClick={copy}><Copy />JSON</Button>
       </div>
-      <div className="flex flex-wrap gap-1.5 border-b px-3 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2">
         {Object.entries(counts).map(([c, n]) => <ComponentBadge key={c} name={c} count={n} />)}
+        <span className="ml-auto text-[11px] text-muted-foreground">click a step for its full detail</span>
       </div>
       {t.error && <p className="border-b px-3 py-2 font-mono text-xs text-destructive">{t.error}</p>}
       <ul>
-        {steps.map((s) => <StepRow key={s.n} s={s} total={total} open={open.has(s.n)} toggle={() => toggle(s.n)} />)}
+        {steps.map((s) => <StepRow key={s.n} s={s} total={total} onOpen={() => setOpenStep(s.n)} />)}
         {!steps.length && <li className="px-3 py-2 text-xs text-muted-foreground">waiting for the first step…</li>}
       </ul>
+      <StepDialog steps={steps} n={openStep} onChange={setOpenStep} />
     </div>
   )
 }

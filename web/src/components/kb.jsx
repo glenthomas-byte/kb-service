@@ -98,7 +98,7 @@ export function SourceDialog() {
           </DialogDescription>
         </DialogHeader>
         <ErrorAlert error={!src && error} />
-        <ScrollArea className="max-h-[65vh]">
+        <ScrollArea viewportClassName="max-h-[65vh]">
           {src ? <pre className="whitespace-pre-wrap pr-3 font-sans text-sm">{src.text}</pre> : !error && <Loading />}
         </ScrollArea>
       </DialogContent>
@@ -149,7 +149,7 @@ export function ProposalView({ proposal: p }) {
         <div className="mb-2 text-xs text-muted-foreground">
           {p.source.title ? `${p.source.title} · ` : ''}{p.source.domain} · {p.source.channel} · received {p.source.received_at.slice(0, 10)}
         </div>
-        <ScrollArea className="max-h-64">
+        <ScrollArea viewportClassName="max-h-64">
           <pre className="whitespace-pre-wrap pr-3 font-sans text-sm">{p.source.text}</pre>
         </ScrollArea>
       </Section>

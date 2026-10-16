@@ -1,0 +1,286 @@
+"""Extract as an AI task (plan Phase 4.2, D-022, D-030): the caller's AI reads one kept message and proposes facts.
+
+This module builds the task input (the message, its thread, the user, candidate entities with their current facts,
+the schema), turns a submitted result into a Proposal, and registers the task kind. One task per kept message
+(D-030 item 1). The code checks (4.4), resolution (4.5) and review by exception (4.6) are applied to the proposal
+by kb.extract.checks / resolve / review_split as they are built; until then a proposal waits for the owner whole.
+
+Knowledge is read here, in the extraction layer — content never reads it (D-019)."""
+from datetime import timedelta
+
+from kb import timeutil, trace
+from kb.content import sources as src_mod
+from kb.content.layout import ContentPaths
+from kb.ids import uuid7
+from kb.ingest.triage import _me, _thread
+from kb.schema.models import (Invalidation, Proposal, ProposedEntity, ProposedEvent, ProposedLink, Resolution,
+                              Source)
+from kb.services.context import ctx, embedder
+from kb.store import links as links_mod
+from kb.store import names, nodes
+from kb.store.vectors import EntityVectors
+from kb.tasks import kinds as kinds_mod
+from kb.tasks import queue
+from kb.tasks.models import LLMTask
+
+KIND = "extract"
+TEXT_MAX = 12_000
+CANDIDATES_MAX = 30
+FACTS_PER_ENTITY = 20
+ENDED_WITHIN = timedelta(days=365)
+VECTOR_K, VECTOR_MIN = 10, 0.6
+PHRASE_HITS_MAX = 15
+
+_KV = {"type": "array", "maxItems": 30, "items": {
+    "type": "object", "additionalProperties": False, "required": ["key", "value"],
+    "properties": {"key": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
+                   "value": {"type": "string", "maxLength": 500}}}}
+_DATE = {"type": ["string", "null"], "pattern": r"^\d{4}(-\d{2}(-\d{2})?)?$"}
+_WHEN = {"type": ["string", "null"], "maxLength": 80,
+         "description": "the exact words in the message that gave the date, e.g. 'next Monday'"}
+OUTPUT_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "required": ["entities", "links", "invalidations", "events", "no_facts_reason"],
+    "properties": {
+        "entities": {"type": "array", "maxItems": 60, "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["ref", "existing_id", "type", "name", "aliases", "attributes", "possible_same_as",
+                         "same_as_reason"],
+            "properties": {
+                "ref": {"type": "string", "maxLength": 60},
+                "existing_id": {"type": ["string", "null"]},
+                "type": {"type": "string", "maxLength": 40},
+                "name": {"type": "string", "minLength": 1, "maxLength": 300},
+                "aliases": {"type": "array", "items": {"type": "string", "maxLength": 300}, "maxItems": 20},
+                "attributes": _KV,
+                "possible_same_as": {"type": "array", "items": {"type": "string"}, "maxItems": 5},
+                "same_as_reason": {"type": ["string", "null"], "maxLength": 300}}}},
+        "links": {"type": "array", "maxItems": 80, "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["from_ref", "type", "to_ref", "attributes", "valid_from", "valid_to", "when_text",
+                         "evidence", "confidence"],
+            "properties": {
+                "from_ref": {"type": "string"}, "type": {"type": "string", "maxLength": 40},
+                "to_ref": {"type": "string"}, "attributes": _KV, "valid_from": _DATE, "valid_to": _DATE,
+                "when_text": _WHEN,
+                "evidence": {"type": "string", "minLength": 1, "maxLength": 300,
+                             "description": "an exact quote from the message"},
+                "confidence": {"type": "number", "minimum": 0, "maximum": 1}}}},
+        "invalidations": {"type": "array", "maxItems": 20, "items": {
+            "type": "object", "additionalProperties": False, "required": ["link_id", "action", "at", "evidence"],
+            "properties": {
+                "link_id": {"type": "string"}, "action": {"enum": ["close", "retract"]}, "at": _DATE,
+                "evidence": {"type": "string", "minLength": 1, "maxLength": 300}}}},
+        "events": {"type": "array", "maxItems": 20, "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["kind", "occurred_on", "when_text", "participants", "context_ref"],
+            "properties": {
+                "kind": {"enum": ["encounter"]}, "occurred_on": _DATE, "when_text": _WHEN,
+                "participants": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 30},
+                "context_ref": {"type": ["string", "null"]}}}},
+        "no_facts_reason": {"type": ["string", "null"], "maxLength": 300},
+    },
+}
+
+GUIDANCE = {
+    "personal": "Personal notes: family, friends, where people live and work, groups and their schedules, dated "
+                "encounters. 'I', 'me', 'my' in the user's own notes mean the user (input.me).",
+    "business": "Work threads: an answered question is a fact; a table, column, metric, rule or process explained "
+                "in a thread is a fact (prototype finding 2). Skip ticket logistics (who is looking into what, "
+                "thanks, 'on it').",
+}
+
+
+# ---------------------------------------------------------------- task input
+def reference_date(s: Source) -> dict:
+    """The date relative words are measured from: the message's reference_time if it is a full date, else when
+    it was received."""
+    if s.reference_time and len(s.reference_time) == 10:
+        d = timeutil.period_start(s.reference_time)
+    else:
+        d = timeutil.to_utc(s.received_at).date()
+    return {"date": d.isoformat(), "weekday": d.strftime("%A")}
+
+
+def _fact(kp, eid: str, l, names_cache: dict) -> dict:
+    other = l.to_id if l.from_id == eid else l.from_id
+    if other not in names_cache:
+        try:
+            names_cache[other] = nodes.load_node(kp, other, follow_merges=False).name
+        except nodes.NodeNotFound:
+            names_cache[other] = "?"
+    return {"link_id": l.id, "from": names_cache.get(l.from_id, "?"), "type": l.type, "to": names_cache.get(l.to_id, "?"),
+            **({"attributes": l.attributes} if l.attributes else {}),
+            **({"valid_from": l.valid_from} if l.valid_from else {}),
+            **({"valid_to": l.valid_to} if l.valid_to else {}),
+            **({"status": str(l.status.value)} if l.status.value != "confirmed" else {})}
+
+
+def _card(kp, e, names_cache: dict) -> dict:
+    names_cache[e.id] = e.name
+    now = timeutil.now_utc()
+    keep = [l for l in e.links if links_mod.is_current(l) or
+            (l.status.value != "retracted" and l.valid_to and
+             timeutil.period_end(l.valid_to) >= (now - ENDED_WITHIN).date())]
+    keep.sort(key=lambda l: (not links_mod.is_current(l), l.type, l.id))
+    return {"id": e.id, "type": e.type, "name": e.name, "aliases": e.aliases[:10],
+            "attributes": {k: v for k, v in e.attributes.items()}, "summary": e.summary[:300],
+            "facts": [_fact(kp, e.id, l, names_cache) for l in keep[:FACTS_PER_ENTITY]]}
+
+
+def _candidate_ids(c, s: Source) -> list[str]:
+    from kb.ingest.mentions import phrases
+    ids = list(dict.fromkeys(m.entity_id for m in s.mentions))
+    if s.classification:
+        ids += [i for i in s.classification.mentions if i not in ids]
+    hits = names.lookup_many(c.kp, phrases(s.text[:TEXT_MAX]), c.split)
+    for key in sorted(hits, key=len, reverse=True):              # longest phrases first
+        for h in hits[key][:3]:
+            if h.id not in ids and len(ids) < CANDIDATES_MAX + PHRASE_HITS_MAX:
+                ids.append(h.id)
+    emb = embedder()
+    vec = EntityVectors(c.kp.vectors, emb.model_name, emb.dimensions)
+    ids += [eid for _t, eid, score in vec.search(emb.embed([s.text[:2000]])[0], k=VECTOR_K)
+            if score >= VECTOR_MIN and eid not in ids]
+    return ids
+
+
+def build_input(user_id: str, s: Source) -> dict:
+    c = ctx(user_id)
+    names_cache: dict[str, str] = {}
+    cards, seen = [], set()
+    for eid in _candidate_ids(c, s):
+        if len(cards) >= CANDIDATES_MAX:
+            break
+        try:
+            e = nodes.load_node(c.kp, eid)
+        except nodes.NodeNotFound:
+            continue
+        if e.tombstone or e.id in seen:
+            continue
+        seen.add(e.id)
+        cards.append(_card(c.kp, e, names_cache))
+    schema = c.schema
+    return {
+        "source": {"id": s.id, "channel": s.channel, "received_at": timeutil.iso(s.received_at),
+                   "reference_date": reference_date(s),
+                   "author": s.author.model_dump(exclude_none=True) if s.author else None,
+                   "participants": [p.model_dump(exclude_none=True) for p in s.participants[:20]],
+                   "domain": s.classification.domain if s.classification else None,
+                   "text": s.text[:TEXT_MAX], "truncated": len(s.text) > TEXT_MAX},
+        "thread": _thread(c.cp, s),
+        "me": _me(c),
+        "candidates": cards,
+        "schema": {"entity_types": {n: {"attributes": d.get("attributes", {})}
+                                    for n, d in schema.entity_types.items() if not d.get("reserved")},
+                   "link_types": {n: {"from": d.get("from", []), "to": d.get("to", []),
+                                      "attributes": d.get("attributes", {})} for n, d in schema.link_types.items()},
+                   "synonyms": schema.synonyms},
+        "guidance": GUIDANCE,
+    }
+
+
+def create_tasks(user_id: str, sources: list[Source]) -> list[LLMTask]:
+    """One extract task per kept message (D-030 item 1); left waiting — the caller of triage gets them as
+    follow-ups."""
+    if not sources:
+        return []
+    with trace.step("tasks", f"create extract task(s) for {len(sources)} message(s)") as st:
+        made = [queue.create(user_id, KIND, build_input(user_id, s), parent_ref={"source_ids": [s.id]})
+                for s in sources]
+        st["output"] = [{"task_id": t.id, "source": t.parent_ref["source_ids"][0],
+                         "candidates": len(t.input["candidates"])} for t in made]
+        st["summary"] = f"{len(made)} task(s)"
+    return made
+
+
+# ---------------------------------------------------------------- checks run before a result is accepted
+def validate(result: dict, task: LLMTask) -> list[str]:
+    """Rejects the whole result (the caller fixes it and resubmits): ids that were not in the input (injection
+    guard, check 4.4.1) and refs that point nowhere. Item-level checks (4.4.2–9) drop or fix items instead."""
+    errors = []
+    cand = {c["id"] for c in task.input["candidates"]}
+    me = task.input.get("me")
+    known = cand | ({me["id"]} if me else set())
+    shown_links = {f["link_id"] for c in task.input["candidates"] for f in c["facts"]}
+    refs = set()
+    for i, e in enumerate(result["entities"]):
+        if e["existing_id"] is not None and e["existing_id"] not in known:
+            errors.append(f"entities[{i}].existing_id {e['existing_id']} is not a candidate id")
+        bad = [x for x in e["possible_same_as"] if x not in known]
+        if bad:
+            errors.append(f"entities[{i}].possible_same_as {bad} are not candidate ids")
+        if e["ref"] in refs:
+            errors.append(f"entities[{i}].ref {e['ref']!r} is used twice")
+        refs.add(e["ref"])
+    ok = refs | known
+    for i, l in enumerate(result["links"]):
+        for end in ("from_ref", "to_ref"):
+            if l[end] not in ok:
+                errors.append(f"links[{i}].{end} {l[end]!r} is neither an entity ref nor a candidate id")
+    for i, v in enumerate(result["invalidations"]):
+        if v["link_id"] not in shown_links:
+            errors.append(f"invalidations[{i}].link_id {v['link_id']} is not a fact shown in candidates")
+    for i, ev in enumerate(result["events"]):
+        for x in [*ev["participants"], *([ev["context_ref"]] if ev["context_ref"] else [])]:
+            if x not in ok:
+                errors.append(f"events[{i}] refers to {x!r}, which is neither an entity ref nor a candidate id")
+    return errors
+
+
+# ---------------------------------------------------------------- result → proposal
+def to_proposal(task: LLMTask, result: dict) -> Proposal:
+    sid = task.parent_ref["source_ids"][0]
+    me = task.input.get("me")
+    ents = []
+    used = {r for l in result["links"] for r in (l["from_ref"], l["to_ref"])} | \
+        {r for ev in result["events"] for r in [*ev["participants"], ev["context_ref"]] if r}
+    referenced = {e["ref"] for e in result["entities"]}
+    for e in result["entities"]:
+        if e["existing_id"]:
+            res = Resolution(decision="match", matched_id=e["existing_id"])
+        elif e["possible_same_as"]:
+            res = Resolution(decision="merge_candidate", candidates=[(x, 0.0) for x in e["possible_same_as"]],
+                             verdict_reason=e["same_as_reason"])
+        else:
+            res = Resolution(decision="new")
+        ents.append(ProposedEntity(ref=e["ref"], type=e["type"], name=e["name"], aliases=e["aliases"],
+                                   attributes={a["key"]: a["value"] for a in e["attributes"]}, resolution=res))
+    # candidate ids used directly as link ends (without an entities entry) become matches
+    cand = {c["id"]: c for c in task.input["candidates"]}
+    if me:
+        cand.setdefault(me["id"], {"id": me["id"], "type": "person", "name": me["name"]})
+    for r in sorted(used - referenced):
+        if r in cand:
+            ents.append(ProposedEntity(ref=r, type=cand[r]["type"], name=cand[r]["name"],
+                                       resolution=Resolution(decision="match", matched_id=r)))
+    links = [ProposedLink(from_ref=l["from_ref"], type=l["type"], to_ref=l["to_ref"],
+                          attributes={a["key"]: a["value"] for a in l["attributes"]}, valid_from=l["valid_from"],
+                          valid_to=l["valid_to"], when_text=l["when_text"], evidence=l["evidence"],
+                          confidence=l["confidence"]) for l in result["links"]]
+    inv = [Invalidation(link_id=v["link_id"], action=v["action"],
+                        at=v["at"] or task.input["source"]["reference_date"]["date"], reason=v["evidence"])
+           for v in result["invalidations"]]
+    events = [ProposedEvent(occurred_on=ev["occurred_on"], when_text=ev["when_text"], participants=ev["participants"],
+                            context_ref=ev["context_ref"]) for ev in result["events"] if ev["occurred_on"]]
+    conf = min([l.confidence for l in links], default=1.0)
+    return Proposal(id=uuid7(), kind="extraction", origin="message", source_ids=[sid], entities=ents, links=links,
+                    invalidations=inv, proposed_events=events, confidence=conf, created_at=timeutil.now_utc(),
+                    prompt_version=task.prompt_version, model=task.model, executor=task.executor,
+                    flags=["no_facts"] if not links and not events and not inv else [])
+
+
+def on_done(user_id: str, task: LLMTask) -> list[LLMTask]:
+    """Step 1: the proposal is saved and waits for the owner as a whole. Phase 4 steps 2–4 add the checks,
+    resolution and review by exception (ordinary facts stored at once)."""
+    from kb.services.review import save_proposal
+    with trace.step("pipeline", "turn the extract result into a proposal", task_id=task.id) as st:
+        p = to_proposal(task, task.result)
+        save_proposal(user_id, p)
+        st["output"] = {"proposal_id": p.id, "entities": len(p.entities), "links": len(p.links),
+                        "invalidations": len(p.invalidations), "events": len(p.proposed_events)}
+        st["summary"] = f"proposal {p.id}: {len(p.links)} facts, {len(p.entities)} entities"
+    return []
+
+
+kinds_mod.register(kinds_mod.Kind(name=KIND, output_schema=OUTPUT_SCHEMA, validate=validate, on_done=on_done))

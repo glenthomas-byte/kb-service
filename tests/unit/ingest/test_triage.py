@@ -57,7 +57,7 @@ def test_relevant_moves_to_staged_with_classification(user, people):
     t = out.tasks[0]
     r = task_svc.submit_task(user, t.id, _answer(t, mentions=[people["rail"].id, people["dev"].id],
                                                  priority="high", domain="Work Contracts"), model="claude-test")
-    assert r.status == "done" and r.follow_up_tasks == []
+    assert r.status == "done" and [(f.kind, f.status) for f in r.follow_up_tasks] == [("extract", "claimed")]
     s = _src(user, out.source_id)
     assert s.tier == "staged" and s.priority == "high"
     assert s.classification.domain == "work contracts" and s.classification.model == "claude-test"

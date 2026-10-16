@@ -107,6 +107,7 @@ class Entity(Model):
     created_at: Timestamp
     updated_at: Timestamp
     provenance: list[Provenance] = []
+    claims: dict[str, list["AttributeClaim"]] | None = None   # D-030: new values waiting beside the current one
 
     @model_validator(mode="after")
     def _merged_needs_tombstone(self):
@@ -115,6 +116,16 @@ class Entity(Model):
         if self.merged_into == self.id:
             raise ValueError("an entity cannot be merged into itself")
         return self
+
+
+class AttributeClaim(Model):
+    """A different value for an attribute, stored beside the current one until confirmed (D-030 item 5)."""
+    value: Any
+    source_id: Id
+    evidence: str | None = Field(None, max_length=300)
+    confidence: float = Field(1.0, ge=0, le=1)
+    recorded_at: Timestamp
+    proposal_id: Id | None = None
 
 
 # ---------------------------------------------------------------- 1.1.5 source (lives in content/, D-019)
@@ -212,6 +223,7 @@ class ProposedEntity(Model):
     ref: str
     type: str
     name: str
+    aliases: list[str] = []
     attributes: dict[str, Any] = {}
     resolution: Resolution
 
@@ -225,6 +237,24 @@ class ProposedLink(Model):
     valid_to: PartialDate | None = None
     evidence: str
     confidence: float = Field(ge=0, le=1)
+    when_text: str | None = None              # the words that gave the date ("next Monday"), resolved by code
+
+
+class ProposedEvent(Model):
+    """An encounter whose participants may still be proposal refs (n1, n2 …)."""
+    kind: Literal["encounter"] = "encounter"
+    occurred_on: PartialDate
+    when_text: str | None = None
+    participants: list[str]
+    context_ref: str | None = None
+
+
+class CheckNote(Model):
+    """What code changed or dropped in a proposal, and why (Phase 4.4)."""
+    item: str                                 # e.g. "link 2", "entity n1", "invalidation 0"
+    rule: str                                 # e.g. "evidence_not_in_message"
+    action: Literal["dropped", "fixed", "held", "claim", "noted"]
+    detail: str = ""
 
 
 class Invalidation(Model):
@@ -243,10 +273,13 @@ class Proposal(Model):
     links: list[ProposedLink] = []
     invalidations: list[Invalidation] = []
     events: list[Event] = []
+    proposed_events: list[ProposedEvent] = []
     flags: list[str] = []
+    notes: list[CheckNote] = []               # Phase 4.4: what the code checks changed
+    parent_id: Id | None = None               # a held item split from this extraction (D-015, Phase 4.6)
     confidence: float = Field(1.0, ge=0, le=1)
     auto_confirmable: bool = False
-    status: Literal["open", "confirmed", "rejected", "superseded"] = "open"
+    status: Literal["open", "confirmed", "rejected", "superseded", "auto_applied", "undone"] = "open"
     created_at: Timestamp
     decided_at: Timestamp | None = None
     decided_by: str | None = None
@@ -338,3 +371,4 @@ class ContentManifest(Model):
 
 
 Source.model_rebuild()
+Entity.model_rebuild()

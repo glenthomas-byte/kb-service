@@ -86,7 +86,13 @@ agent (needs the owner's Claude account). Tests: 90.
 
 ## Phase 4 — Extraction and review ◐
 - ☑ 0. Specified in full (plan Phase 4, 4.1–4.12); choices for review in D-030
-- ☐ 1. Proposal fields, extract task kind, input builder, prompt
+- ☑ 1. Proposal fields (`notes`, `parent_id`, `proposed_events`, statuses `auto_applied` / `undone`),
+  `Entity.claims`, `ProposedEntity.aliases`, `ProposedLink.when_text`; extract task (`kb/extract/extract.py`,
+  `kb/prompts/extract.md`): input = message + reference date + thread + user + up to 30 candidates with their
+  current / recently ended facts + schema + guidance; whole-result checks (ids only from the input, refs resolve,
+  invalidations only of facts shown); triage hands kept messages on as follow-ups (3 at once, rest wait); result →
+  proposal that waits for the owner (checks and auto-storing come in steps 2–4); apply handles aliases and events
+  (6 tests)
 - ☐ 2. Code checks (4.4)
 - ☐ 3. Resolution + dedupe task (4.5)
 - ☐ 4. Review by exception: split_held, auto commit, undo (4.6)

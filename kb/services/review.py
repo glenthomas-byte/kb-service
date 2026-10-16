@@ -38,6 +38,11 @@ def _all_proposals(c: UserCtx) -> list[Proposal]:
         if d.exists() else []
 
 
+def save_proposal(user_id: str, p: Proposal, by: str = "auto") -> None:
+    """Record a new or updated proposal (one knowledge commit; feed entry proposal.created)."""
+    _commit(ctx(user_id), CommitSet(user_id=user_id, reason=p.id, by=by, proposals_update=[p]))
+
+
 def _identity_links(c: UserCtx) -> list[IdentityLink]:
     d = c.kp.record_dir("identity_links")
     return [files.read_json(p, IdentityLink) for p in d.glob("*.json")] if d.exists() else []

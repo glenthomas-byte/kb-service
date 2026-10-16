@@ -194,7 +194,11 @@ def on_done(user_id: str, task: LLMTask) -> list[LLMTask]:
                         "noise": [s.id for s in put if s.tier == "archive"], "skipped": skipped}
         st["summary"] = (f"{sum(s.tier == 'staged' for s in put)} kept, {sum(s.tier == 'archive' for s in put)} "
                          f"noise, {len(skipped)} skipped")
-    return []                                      # Phase 4 returns the extract task here
+    kept = [s for s in put if s.tier == "staged"]
+    if not kept:
+        return []
+    from kb.extract import extract
+    return extract.create_tasks(user_id, kept)     # follow-ups: find the facts in each kept message
 
 
 def remember_domains(cp: ContentPaths, domains: list[str]) -> None:

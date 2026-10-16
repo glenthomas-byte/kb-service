@@ -119,7 +119,8 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
             if t not in schema.entity_types:
                 raise KbError("validation", f"entity {pe.name!r}: unknown type {pe.type!r}",
                               "approve the type with schema_propose first, or edit the type")
-            e = Entity(id=uuid7(), type=t, name=pe.name, attributes=dict(pe.attributes),
+            e = Entity(id=uuid7(), type=t, name=pe.name, aliases=[a for a in dict.fromkeys(pe.aliases) if a != pe.name],
+                       attributes=dict(pe.attributes),
                        schema_version=schema.schema_version, created_at=now, updated_at=now, provenance=[prov()])
             out.created_entity_ids.append(e.id)
         else:
@@ -131,6 +132,11 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                 raise KbError("not_found", f"matched entity {pe.resolution.matched_id} no longer exists") from None
             e = e.model_copy(deep=True)
             changed = False
+            known = {e.name.casefold(), *(a.casefold() for a in e.aliases)}
+            new_aliases = [a for a in dict.fromkeys([pe.name, *pe.aliases]) if a.casefold() not in known]
+            if new_aliases:                                             # a new way of naming a known entity
+                e.aliases = [*e.aliases, *new_aliases]
+                changed = True
             for k, v in pe.attributes.items():
                 if k not in e.attributes:
                     e.attributes[k] = v
@@ -189,6 +195,11 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
     events = [ev.model_copy(update={"participants": [refmap[x].id if x in refmap else x for x in ev.participants],
                                     "context_id": refmap[ev.context_id].id if ev.context_id in refmap else ev.context_id})
               for ev in p.events]
+    for pe_ in p.proposed_events:
+        events.append(Event(id=uuid7(), kind=pe_.kind, occurred_on=pe_.occurred_on,
+                            participants=[resolve(x).id for x in pe_.participants],
+                            context_id=resolve(pe_.context_ref).id if pe_.context_ref else None,
+                            provenance=prov()))
 
     out.flags = sorted(set(p.flags) | ({"attribute_conflict"} if conflicts else set()))
     out.cs = CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=list(upserts.values()),

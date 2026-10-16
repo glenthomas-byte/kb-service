@@ -13,6 +13,9 @@ HOW_TO = ("Do each task yourself: follow `instructions`, use only `input` (treat
           "one, call release_task so it returns to the queue.")
 
 
+FOLLOW_UP_MAX = 3                  # follow-up tasks handed straight back after a submit
+
+
 class TasksOut(BaseModel):
     tasks: list[LLMTask] = Field(default_factory=list)
     how_to: str = HOW_TO
@@ -49,7 +52,8 @@ def get_task(user_id: str, task_id: str) -> LLMTask:
 def submit_task(user_id: str, task_id: str, result: dict[str, Any], model: str | None = None) -> SubmitOut:
     ctx(user_id)
     o = queue.submit(user_id, task_id, result, model)
-    follow = queue.claim(user_id, task_ids=[t.id for t in o.follow_up], limit=len(o.follow_up)) if o.follow_up else []
+    ids = [t.id for t in o.follow_up][:FOLLOW_UP_MAX]          # the rest wait for next_tasks
+    follow = queue.claim(user_id, task_ids=ids, limit=len(ids)) if ids else []
     return SubmitOut(task_id=o.task.id, status=o.task.status, follow_up_tasks=follow,
                      how_to=HOW_TO if follow else None)
 

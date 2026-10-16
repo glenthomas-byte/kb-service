@@ -79,6 +79,10 @@ auth:
   rate_limit_per_minute: 120
   tokens_file: deployment/tokens.json   # hashed tokens; git-ignored
 
+sweep:
+  every_minutes: 15                # the scheduler runs sweep(user) for every user this often (kb serve)
+  triage_grace_minutes: 2          # an inbox message this old without a triage task gets one
+
 tracing:
   keep_days: 30
 

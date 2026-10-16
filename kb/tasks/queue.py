@@ -171,6 +171,26 @@ def release(user_id: str, task_id: str) -> LLMTask:
     return t
 
 
+def expire(user_id: str) -> int:
+    """Claimed tasks past their lease go back to waiting (or fail after max_attempts). Returns how many."""
+    tp = TaskPaths.for_user(user_id)
+    if not tp.open.exists():
+        return 0
+    with files.UserLock(tp.root):
+        return _expire(tp, timeutil.now_utc())
+
+
+def open_parent_ids(user_id: str, kind: str, key: str) -> set[str]:
+    """Ids listed under parent_ref[key] by open (waiting or claimed) tasks of a kind, e.g. the messages that
+    already have a triage task."""
+    tp = TaskPaths.for_user(user_id)
+    out: set[str] = set()
+    for t in _open_tasks(tp):
+        if t.kind == kind:
+            out.update(t.parent_ref.get(key, []))
+    return out
+
+
 def summary(user_id: str) -> dict:
     """Counts of open tasks by kind and status (e.g. "120 waiting")."""
     tp = TaskPaths.for_user(user_id)

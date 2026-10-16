@@ -103,7 +103,8 @@ def seed(user_id: str, fixture: Path = typer.Option(..., "--fixture"), embedder:
 @app.command("serve")
 def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8765), embedder: str = EmbedOpt,
           stdio: bool = typer.Option(False, "--stdio", help="MCP over stdin/stdout (local mode)"),
-          user: str = typer.Option(None, "--user", help="user for --stdio (default auth.local_user)")):
+          user: str = typer.Option(None, "--user", help="user for --stdio (default auth.local_user)"),
+          no_scheduler: bool = typer.Option(False, "--no-scheduler", help="do not run the sweep on a timer")):
     """Run the server: REST /api, MCP /mcp, WebSocket /ws (D-023); or MCP over stdio for a local client."""
     import os
     from kb.services import context
@@ -125,7 +126,30 @@ def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8765),
         anyio.run(run)
         return
     import uvicorn
+    os.environ["KB_SCHEDULER"] = "0" if no_scheduler else "1"
     uvicorn.run("kb.api.app:app", host=host, port=port, log_level="info")
+
+
+@app.command("sweep")
+def sweep_cmd(user_id: str, embedder: str = EmbedOpt):
+    """Run the sweep once for a user: leases, merges in the mentions index, missing triage tasks, untriaged
+    policy, pruning; prints what it did."""
+    from kb.jobs.sweep import sweep
+    from kb.services import context
+    if embedder:
+        context.set_embedder(_emb(embedder))
+    print(sweep(user_id, channel="cli").model_dump_json(indent=2))
+
+
+ingest_app = typer.Typer(no_args_is_help=True, help="Messages coming in")
+app.add_typer(ingest_app, name="ingest")
+
+
+@ingest_app.command("status")
+def ingest_status_cmd(user_id: str):
+    """Messages per stage, sorting tasks waiting, oldest ages, connector positions, last sweep."""
+    from kb.services.messages import ingest_status
+    print(ingest_status(user_id).model_dump_json(indent=2))
 
 
 tokens_app = typer.Typer(no_args_is_help=True, help="Access tokens (token mode)")

@@ -68,8 +68,11 @@ agent (needs the owner's Claude account). Tests: 90.
   the mentions index; entity only = its messages newest first), `get_source` (full message, mention names, thread),
   `ingest_status`; word index now English-aware (common words dropped, word stems; layout version — `kb rebuild`
   after a change) (9 tests)
-- ☐ 5. Sweep + scheduler (also: create triage tasks for inbox messages that have none — e.g. stored before step 3
-  or whose task failed)
+- ☑ 5. Sweep (`kb/jobs/sweep.py`): expire task leases; follow merges / deletions in the mentions index; triage
+  tasks for inbox messages without one (after a 2-minute grace; also replaces failed tasks); untriaged policy;
+  prune recent-message vectors and old traces; last_sweep + job record; each part independent, traced. Scheduler
+  (`kb/jobs/scheduler.py`, APScheduler) sweeps every user every 15 min inside `kb serve` (`--no-scheduler` to turn
+  off). CLI `kb sweep <user>`, `kb ingest status <user>` (8 tests)
 - ☐ 6. Connector framework; Slack (access method D-028)
 - ☐ 7. Rebuild additions, end-to-end tests, live check through Claude Code
 

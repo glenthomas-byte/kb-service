@@ -1476,6 +1476,8 @@ per user, `sweep(user_id)`:
 
 1. Expire AI-task leases (2.7).
 2. Apply knowledge-feed merges / tombstones to the mentions index (3.3).
+2a. Create triage tasks for inbox messages that have none — stored before triage existed, or whose task failed —
+    once they are older than `sweep.triage_grace_minutes` (2).
 3. Apply `untriaged_policy` to inbox items older than `inbox_max_age_minutes`.
 4. Prune hot vectors of items archived more than `hot_vector_retention_days` ago; prune traces (`tracing.keep_days`).
 5. Record `content/manifest.json → last_sweep` and a JobRecord with counts (waiting triage, waiting extraction,

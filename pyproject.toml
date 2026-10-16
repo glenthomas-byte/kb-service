@@ -11,6 +11,7 @@ dependencies = [
   "rapidfuzz>=3.9",
   "lancedb>=0.13",
   "tantivy>=0.25",
+  "apscheduler>=3.10,<4",
   "pyarrow>=16",
   "numpy>=1.26",
   "structlog>=24.1",

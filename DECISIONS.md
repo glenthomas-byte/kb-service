@@ -260,7 +260,8 @@ in `content/connectors.json`) and a file connector (JSON lines in `imports/<user
 
 ## D-030 — Phase 4 specification: choices beyond D-015 / D-021 / D-022
 
-**Status:** pending review (one at a time with the owner) · **Date:** 2026-10-16 · **Plan:** Phase 4
+**Status:** accepted (all 8 items, reviewed one at a time with the owner; items 4–5 reshaped by the owner into
+claims) · **Date:** 2026-10-16 · **Plan:** Phase 4
 
 1. One extract task per kept message (not grouped like triage): a message, its thread and the facts of the people
    in it fill one prompt. **Accepted 2026-10-16.**
@@ -277,7 +278,7 @@ in `content/connectors.json`) and a file connector (JSON lines in `imports/<user
    #1. **Accepted 2026-10-16.**
 6. `undo_proposal` undoes an automatically stored extraction as a whole (non-destructive). **Accepted 2026-10-16.**
 7. Entity summaries are rebuilt from a template, no AI, until a server executor exists. **Accepted 2026-10-16.**
-8. `propose_facts` lets a client submit facts it found itself, through the same checks.
+8. `propose_facts` lets a client submit facts it found itself, through the same checks. **Accepted 2026-10-16.**
 
 ---
 

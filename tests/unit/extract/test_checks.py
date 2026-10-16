@@ -1,0 +1,137 @@
+"""Phase 4 step 2: the code checks on an extraction (plan 4.4), each with its prototype case."""
+from datetime import date
+
+import pytest
+
+from kb.extract import checks, dates
+from kb.schema import registry
+from kb.schema.models import Invalidation, Proposal, ProposedEntity, ProposedEvent, ProposedLink, Resolution
+from tests.conftest import NOW
+
+DEV, THEO, LEAGUE, RAIL, ME = (f"01a14648-da2e-7255-9722-de4f676ef5{i}0" for i in range(5))
+MEMBER, WORK = "01a14648-da2e-7255-9722-de4f676ef6a0", "01a14648-da2e-7255-9722-de4f676ef6b0"
+
+
+@pytest.fixture
+def schema():
+    base = registry.load_base()
+    return registry.MergedSchema(version=base.version, entity_types=base.entity_types, link_types=base.link_types,
+                                 synonyms=base.synonyms)
+
+
+def _input(text, channel="chat", author=None, ref="2026-10-16"):
+    d = date.fromisoformat(ref)
+    return {"source": {"id": "s", "channel": channel, "author": author, "text": text,
+                       "reference_date": {"date": ref, "weekday": d.strftime("%A")}},
+            "me": {"id": ME, "name": "Glen Thomas"},
+            "candidates": [
+                {"id": THEO, "type": "person", "name": "Theo Brooks", "aliases": ["Theo"], "facts": [
+                    {"link_id": MEMBER, "from": "Theo Brooks", "type": "member_of",
+                     "to": "Tuesday night basketball league"}]},
+                {"id": DEV, "type": "person", "name": "Dev Patel", "aliases": ["Dev"], "facts": [
+                    {"link_id": WORK, "from": "Dev Patel", "type": "works_at", "to": "Rail Company"}]},
+                {"id": LEAGUE, "type": "group", "name": "Tuesday night basketball league", "aliases": [], "facts": []},
+                {"id": RAIL, "type": "organization", "name": "Rail Company", "aliases": [], "facts": []}]}
+
+
+def ent(ref, type_, name, decision="new", matched=None, **kw):
+    return ProposedEntity(ref=ref, type=type_, name=name,
+                          resolution=Resolution(decision=decision, matched_id=matched), **kw)
+
+
+def lk(f, type_, t, evidence, conf=0.95, **kw):
+    return ProposedLink(from_ref=f, type=type_, to_ref=t, evidence=evidence, confidence=conf, **kw)
+
+
+def prop(**kw):
+    return Proposal(id="01a14648-da2e-7255-9722-de4f676ef700", kind="extraction", source_ids=[], created_at=NOW, **kw)
+
+
+def rules(p):
+    return [(n.rule, n.action) for n in p.notes]
+
+
+def test_evidence_must_be_a_quote(schema):
+    text = "Dev's son Arjun starts\nat Lincoln Elementary next Monday."
+    p = checks.run(prop(entities=[ent("n1", "person", "Arjun"), ent("n2", "organization", "Lincoln Elementary")],
+                        links=[lk(DEV, "related_to", "n1", "DEV'S SON  ARJUN"),                  # case / spacing
+                               lk("n1", "member_of", "n2", "Arjun starts at Lincoln Elementary"),  # across a line
+                               lk(DEV, "works_at", RAIL, "Dev works at Rail Company")]),          # invented
+                   _input(text), schema)
+    assert [l.type for l in p.links] == ["related_to", "member_of"]
+    assert ("evidence_not_in_message", "dropped") in rules(p)
+
+
+def test_relative_dates_by_code(schema):
+    text = "Dev starts at Rail Company next Monday."
+    p = checks.run(prop(links=[lk(DEV, "works_at", RAIL, "Dev starts at Rail Company next Monday",
+                                  valid_from="2026-10-18", when_text="next Monday")]), _input(text), schema)
+    assert p.links[0].valid_from == "2026-10-19"                      # prototype: dated to a Sunday
+    assert ("relative_date", "fixed") in rules(p)
+    assert dates.resolve("in July", date(2026, 10, 16)) == "2027-07"
+    assert dates.resolve("last Monday", date(2026, 10, 16)) == "2026-10-12"
+    assert dates.resolve("on Friday", date(2026, 10, 16)) is None     # unknown: the AI's date is kept
+
+
+def test_impossible_and_reversed_dates_are_removed(schema):
+    text = "Dev worked at Rail Company."
+    p = checks.run(prop(links=[lk(DEV, "works_at", RAIL, "Dev worked at Rail Company", valid_from="2026-02-30"),
+                               lk(DEV, "works_at", RAIL, "Dev worked at Rail Company", valid_from="2026-05",
+                                  valid_to="2025")]), _input(text), schema)
+    assert [(l.valid_from, l.valid_to) for l in p.links] == [(None, None), (None, None)]
+    assert rules(p) == [("bad_date", "fixed"), ("dates_reversed", "fixed")]
+
+
+def test_types_synonyms_new_types_and_directions(schema):
+    text = "Theo joined the Tuesday night basketball league. Dev founded Rail Company. Dev's dog Rex likes Theo."
+    p = checks.run(prop(
+        entities=[ent("n1", "pet", "Rex"), ent("n2", "company", "Acme")],
+        links=[lk(LEAGUE, "member_of", THEO, "Theo joined the Tuesday night basketball league"),   # reversed
+               lk(DEV, "founded", RAIL, "Dev founded Rail Company"),                               # unknown type
+               lk("n1", "related_to", THEO, "Rex likes Theo"),                                    # unclassified ok
+               lk(RAIL, "works_at", LEAGUE, "Dev founded Rail Company")]),                         # impossible
+        _input(text), schema)
+    by = {l.evidence: l for l in p.links}
+    assert (by["Theo joined the Tuesday night basketball league"].from_ref, by[
+        "Theo joined the Tuesday night basketball league"].to_ref) == (THEO, LEAGUE)
+    assert by["Dev founded Rail Company"].hold == "new_link_type" and "new_link_type:founded" in p.flags
+    rex = next(e for e in p.entities if e.ref == "n1")
+    assert rex.type == "unclassified" and rex.attributes["suggested_type"] == "pet"
+    assert "new_entity_type:pet" in p.flags
+    assert [e.ref for e in p.entities] == ["n1"]                       # n2 (Acme) used by nothing: dropped
+    assert {("direction", "fixed"), ("direction", "dropped"), ("new_link_type", "held"), ("new_entity_type", "held"),
+            ("unused_entity", "dropped")} <= set(rules(p))
+
+
+def test_wrong_retraction_is_refused(schema):
+    """Prototype error #1: 'Actually Theo moved from Dallas, not Austin' retracted Theo's league membership."""
+    text = "Actually Theo moved from Dallas, not Austin. Dev left Rail Company in September."
+    p = checks.run(prop(invalidations=[
+        Invalidation(link_id=MEMBER, action="retract", at=NOW, reason="Actually Theo moved from Dallas, not Austin"),
+        Invalidation(link_id=WORK, action="close", at="2026-09", reason="Dev left Rail Company in September")]),
+        _input(text), schema)
+    assert [i.link_id for i in p.invalidations] == [WORK]
+    assert ("invalidation_unrelated", "dropped") in rules(p)
+    ok = checks.run(prop(invalidations=[Invalidation(link_id=MEMBER, action="close", at="2026-10",
+                                                     reason="Theo quit the league")]),
+                    _input("Theo quit the league last week."), schema)
+    assert len(ok.invalidations) == 1                                  # one end + words about membership
+
+
+def test_hedged_and_uncertain_facts_become_claims(schema):
+    text = "I think Dev works at Rail Company. Theo is in the Tuesday night basketball league."
+    p = checks.run(prop(links=[lk(DEV, "works_at", RAIL, "Dev works at Rail Company", 0.9),
+                               lk(THEO, "member_of", LEAGUE, "Theo is in the Tuesday night basketball league", 0.5),
+                               lk(THEO, "member_of", LEAGUE, "Theo is in the Tuesday night basketball league", 0.95)]),
+                   _input(text), schema)
+    assert [(l.confidence, l.claim) for l in p.links] == [(0.69, True), (0.5, True), (0.95, False)]
+    assert ("hedged", "fixed") in rules(p) and rules(p).count(("uncertain", "claim")) == 2
+
+
+def test_encounters_include_the_user_in_their_own_notes(schema):
+    text = "Had dinner with Dev yesterday."
+    ev = ProposedEvent(occurred_on="2026-10-14", when_text="yesterday", participants=[DEV])
+    p = checks.run(prop(proposed_events=[ev]), _input(text), schema)
+    assert p.proposed_events[0].occurred_on == "2026-10-15" and p.proposed_events[0].participants == [ME, DEV]
+    other = checks.run(prop(proposed_events=[ev]), _input(text, channel="slack", author={"name": "Ana"}), schema)
+    assert other.proposed_events[0].participants == [DEV]               # someone else's message: unchanged

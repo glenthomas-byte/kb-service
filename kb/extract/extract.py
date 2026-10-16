@@ -274,10 +274,15 @@ def on_done(user_id: str, task: LLMTask) -> list[LLMTask]:
     """Step 1: the proposal is saved and waits for the owner as a whole. Phase 4 steps 2–4 add the checks,
     resolution and review by exception (ordinary facts stored at once)."""
     from kb.services.review import save_proposal
+    from kb.extract import checks
     with trace.step("pipeline", "turn the extract result into a proposal", task_id=task.id) as st:
         p = to_proposal(task, task.result)
+        with trace.step("pipeline", "code checks (dates, quotes, types, directions, invalidations, claims)") as cs:
+            p = checks.run(p, task.input, ctx(user_id).schema)
+            cs["output"] = [n.model_dump() for n in p.notes]
+            cs["summary"] = f"{len(p.notes)} change(s)" if p.notes else "nothing to change"
         save_proposal(user_id, p)
-        st["output"] = {"proposal_id": p.id, "entities": len(p.entities), "links": len(p.links),
+        st["output"] = {"proposal_id": p.id, "entities": len(p.entities), "links": len(p.links), "notes": len(p.notes),
                         "invalidations": len(p.invalidations), "events": len(p.proposed_events)}
         st["summary"] = f"proposal {p.id}: {len(p.links)} facts, {len(p.entities)} entities"
     return []

@@ -127,3 +127,24 @@ def test_no_facts_and_bulk_follow_ups(user, world):
     out = task_svc.submit_task(user, tri.id, res)
     assert len(out.follow_up_tasks) == 3 and all(f.kind == "extract" for f in out.follow_up_tasks)
     assert task_svc.task_summary(user).open["extract"] == {"waiting": 7, "claimed": 3}
+
+
+def test_checks_run_on_submit_and_claims_are_stored_unconfirmed(user, world):
+    e, ls = world
+    sid, t = _extract_task(user, text="I think Dev works at Acme now. Dev starts there next Monday.")
+    result = _result(links=[
+        {"from_ref": e["dev"].id, "type": "works_at", "to_ref": e["acme"].id, "attributes": [],
+         "valid_from": "2026-10-18", "valid_to": None, "when_text": "next Monday",
+         "evidence": "I think Dev works at Acme now", "confidence": 0.9},
+        {"from_ref": e["dev"].id, "type": "works_at", "to_ref": e["acme"].id, "attributes": [], "valid_from": None,
+         "valid_to": None, "when_text": None, "evidence": "Dev is the CEO of Acme", "confidence": 0.99}])
+    task_svc.submit_task(user, t.id, result)
+    [p] = [x for x in review.pending(user).proposals if x.link_count]
+    full = review.get_proposal(user, p.id).proposal
+    assert {(n["rule"], n["action"]) for n in full["notes"]} >= {
+        ("evidence_not_in_message", "dropped"), ("relative_date", "fixed"), ("hedged", "fixed"), ("uncertain", "claim")}
+    assert len(full["links"]) == 1 and full["links"][0]["valid_from"] == "2026-10-19"
+    review.confirm(user, p.id)
+    dev = nodes.load_node(KnowledgePaths.for_user(user), e["dev"].id)
+    acme = [l for l in dev.links if l.to_id == e["acme"].id and l.valid_from == "2026-10-19"]
+    assert len(acme) == 1 and acme[0].status == Status.proposed                     # a claim, not yet confirmed

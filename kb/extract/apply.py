@@ -167,11 +167,14 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
     # 2. links
     new_links: list[Link] = []
     for pl in p.links:
+        if pl.hold:                                   # waits on its own (Phase 4.6), e.g. a new relation type
+            continue
         a, b = resolve(pl.from_ref), resolve(pl.to_ref)
         t = registry.normalize_type(pl.type, schema, "link_types")
         l = Link(id=uuid7(), from_id=a.id, from_type=a.type, type=t, to_id=b.id, to_type=b.type,
                  attributes=dict(pl.attributes), valid_from=pl.valid_from, valid_to=pl.valid_to, recorded_at=now,
-                 status=Status.confirmed, provenance=[prov(pl.evidence, pl.confidence)])
+                 status=Status.proposed if pl.claim else Status.confirmed,       # D-030: a claim until confirmed
+                 provenance=[prov(pl.evidence, pl.confidence)])
         new_links.append(l)
         out.created_link_ids.append(l.id)
 

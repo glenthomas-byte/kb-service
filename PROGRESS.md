@@ -93,7 +93,12 @@ agent (needs the owner's Claude account). Tests: 90.
   invalidations only of facts shown); triage hands kept messages on as follow-ups (3 at once, rest wait); result →
   proposal that waits for the owner (checks and auto-storing come in steps 2–4); apply handles aliases and events
   (6 tests)
-- ☐ 2. Code checks (4.4)
+- ☑ 2. Code checks (`kb/extract/checks.py`, `kb/extract/dates.py`): quotes must be in the message (fuzzy across
+  lines); relative dates by code (today … next Monday … in July … 3 weeks ago); impossible / reversed dates removed;
+  type synonyms; new entity type → unclassified + flag; new relation type → held; wrong direction reversed or
+  dropped; unused new entities dropped; a retraction / ending must name both ends of its fact or one end plus words
+  about that kind of fact (prototype error #1 refused); hedged or < 0.70 facts become claims (stored as `proposed`);
+  the user added to encounters in their own notes; every change recorded as a note on the proposal (8 tests)
 - ☐ 3. Resolution + dedupe task (4.5)
 - ☐ 4. Review by exception: split_held, auto commit, undo (4.6)
 - ☐ 5. After storing: archive with node_ids, mentions, summaries; sweep extract tasks (4.7, 4.8)

@@ -238,6 +238,8 @@ class ProposedLink(Model):
     evidence: str
     confidence: float = Field(ge=0, le=1)
     when_text: str | None = None              # the words that gave the date ("next Monday"), resolved by code
+    claim: bool = False                       # D-030 item 4: stored as an unconfirmed claim (status proposed)
+    hold: str | None = None                   # why it must wait for the owner (e.g. new_link_type), Phase 4.6
 
 
 class ProposedEvent(Model):

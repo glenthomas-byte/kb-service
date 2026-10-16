@@ -1403,7 +1403,7 @@ class Participant(BaseModel):
 
 For each item: (1) **dedupe** — same `(channel, external_id)` or same content hash → returns the existing source;
 (2) **mentions from metadata** — author and participants resolved through the name index (exact name, alias, email
-or handle stored as an alias) → `how=participant|author`; (3) **mentions from text** — the text's 1–3-word phrases and
+or handle stored as an alias) → `how=participant|author`; (3) **mentions from text** — the text's 1–6-word phrases and
 dotted identifiers looked up in the name index (exact keys only; no AI) → `how=text`; (4) **write** to
 `content/inbox/` via `commit_content` (the mentions go on the source); (5) **index** (3.3); (6) **triage task**
 created (3.4). `interactive=True` (a person typed it) → the triage task is claimed for the caller and returned in

@@ -25,10 +25,12 @@ def _index(cp: ContentPaths) -> dict:
     with _cache_lock:
         idx = _cache.get(cp.root)
         if idx is None:
-            idx = {"path": {}, "hash": {}}
+            idx = {"path": {}, "hash": {}, "ext": {}}
             for r in files.read_jsonl(cp.source_index):
                 idx["path"][r["id"]] = r["path"]
                 idx["hash"][r["hash"]] = r["id"]
+                if r.get("ext"):
+                    idx["ext"][r["ext"]] = r["id"]
             _cache[cp.root] = idx
         return idx
 
@@ -44,10 +46,21 @@ def index_append(cp: ContentPaths, rows: list[dict]) -> None:
     for r in rows:
         idx["path"][r["id"]] = r["path"]
         idx["hash"][r["hash"]] = r["id"]
+        if r.get("ext"):
+            idx["ext"][r["ext"]] = r["id"]
 
 
 def by_hash(cp: ContentPaths, h: str) -> str | None:
     return _index(cp)["hash"].get(h)
+
+
+def ext_key(channel: str, external_id: str | None) -> str | None:
+    return f"{channel}:{external_id}" if external_id else None
+
+
+def by_external_id(cp: ContentPaths, channel: str, external_id: str | None) -> str | None:
+    k = ext_key(channel, external_id)
+    return _index(cp)["ext"].get(k) if k else None
 
 
 def locate(cp: ContentPaths, source_id: str) -> Path | None:

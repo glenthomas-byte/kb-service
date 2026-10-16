@@ -157,7 +157,8 @@ def _content(cp: ContentPaths, embedder: Embedder, verify_only: bool, report: Re
     report.removed_temps += [str(p) for p in files.remove_orphan_temps(cp.root)]
     rows, tiers, hot, chunk_rows = [], Counter(), [], []
     for p, s in src_mod.iter_all(cp):
-        rows.append({"id": s.id, "hash": s.hash, "path": cp.rel(p)})
+        rows.append({"id": s.id, "hash": s.hash, "path": cp.rel(p),
+                     **({"ext": src_mod.ext_key(s.channel, s.external_id)} if s.external_id else {})})
         tiers[s.tier] += 1
         if s.tier in ("inbox", "staged"):
             hot.append(s)

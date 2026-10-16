@@ -141,6 +141,25 @@ class Classification(Model):
         return v.strip().lower()[:40]
 
 
+class Participant(Model):
+    """A person on a message (sender, recipient, attendee, thread member). At least one field is set."""
+    name: str | None = None
+    email: str | None = None
+    handle: str | None = None                 # e.g. @dana on Slack
+
+    @model_validator(mode="after")
+    def _one(self):
+        if not (self.name or self.email or self.handle):
+            raise ValueError("a participant needs a name, email or handle")
+        return self
+
+
+class SourceMention(Model):
+    """A known entity involved in a source, and how we know (D-020)."""
+    entity_id: Id
+    how: Literal["participant", "author", "text", "triage", "extracted"]
+
+
 class Source(Model):
     id: Id
     tier: Literal["inbox", "staged", "archive"]
@@ -149,9 +168,11 @@ class Source(Model):
     received_at: Timestamp
     reference_time: PartialDate | None = None
     context_ref: str | None = None
-    author: str | None = None
+    author: Participant | None = None         # who sent / wrote it
     author_weight: float = 1.0
-    participants: list[str] = []              # channel-native ids of people on the message (headers, attendees)
+    participants: list[Participant] = []      # people on the message (headers, attendees, thread members)
+    external_id: str | None = None            # id in the origin system (Slack ts, email Message-ID) for dedupe
+    mentions: list[SourceMention] = []        # known entities involved; truth for the mentions index (D-020)
     text: str
     content_pointers: list[ContentPointer] = []
     hash: str

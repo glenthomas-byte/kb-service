@@ -1,0 +1,21 @@
+"""What arrives from any origin (plan 3.2): a typed note, a pushed item, a connector's pull."""
+from typing import Literal
+
+from pydantic import Field
+
+from kb.schema.models import ContentPointer, Model, PartialDate, Participant, Timestamp
+
+MAX_TEXT = 50_000
+
+
+class RawItem(Model):
+    channel: str = Field("chat", min_length=1, max_length=40, description="chat, slack, email, zoom, calendar, …")
+    text: str = Field(..., min_length=1, max_length=MAX_TEXT)
+    received_at: Timestamp | None = Field(None, description="default: now")
+    reference_time: PartialDate | None = Field(None, description="when the content is about, if known")
+    external_id: str | None = Field(None, max_length=300, description="id in the origin system, for dedupe")
+    context_ref: str | None = Field(None, max_length=300, description="thread / conversation id")
+    author: Participant | None = None
+    participants: list[Participant] = Field(default_factory=list, max_length=200)
+    content_pointers: list[ContentPointer] = Field(default_factory=list)
+    priority: Literal["high", "normal", "low"] = "normal"

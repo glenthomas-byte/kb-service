@@ -87,6 +87,20 @@ def lookup(kp: KnowledgePaths, text: str, types: set[str] | None = None, split=(
     return [e for e in _entries(kp, key, split) if not types or e.type in types]
 
 
+def lookup_many(kp: KnowledgePaths, keys: Iterable[str], split=()) -> dict[str, list[NameEntry]]:
+    """Exact lookups for many keys, reading each bucket file once (cost ∝ number of keys, not store size)."""
+    by_bucket: dict[Path, list[str]] = {}
+    for k in {name_key(x) for x in keys if x and name_key(x)}:
+        by_bucket.setdefault(bucket_path(kp, k, split), []).append(k)
+    out: dict[str, list[NameEntry]] = {}
+    for path, ks in by_bucket.items():
+        data = _read_bucket(path)
+        for k in ks:
+            if k in data:
+                out[k] = [NameEntry.model_validate(x) for x in data[k]]
+    return out
+
+
 def prefix(kp: KnowledgePaths, text: str, types: set[str] | None = None, limit: int = 20,
            split=()) -> dict[str, list[NameEntry]]:
     """Keys that start with `text` (nicknames / longer names), from the same bucket."""

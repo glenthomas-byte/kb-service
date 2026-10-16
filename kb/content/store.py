@@ -107,7 +107,8 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
         if old_path and old_path != new_path:
             old_path.unlink()
         written.append(new_path)
-        index_rows.append({"id": s.id, "hash": s.hash, "path": cp.rel(new_path)})
+        index_rows.append({"id": s.id, "hash": s.hash, "path": cp.rel(new_path),
+                           **({"ext": src_mod.ext_key(s.channel, s.external_id)} if s.external_id else {})})
         if old is not None:
             tiers[old.tier] -= 1
         tiers[s.tier] += 1

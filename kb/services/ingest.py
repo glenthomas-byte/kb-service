@@ -1,0 +1,82 @@
+"""The one ingest path (plan 3.2): capture, ingest_batch and connectors all come through here.
+
+For each item: dedupe (external id, then content hash, also within the batch) → who is involved (name index only)
+→ written to content/inbox in one content commit. Indexing (3.3) and the triage task (3.4) follow in later steps."""
+from pydantic import BaseModel, Field
+
+from kb import timeutil, trace
+from kb.content import sources as src_mod
+from kb.content.store import ContentCommitSet, commit_content
+from kb.ids import uuid7
+from kb.ingest import mentions as mentions_mod
+from kb.ingest.raw import RawItem
+from kb.schema.models import Source
+from kb.services.context import ctx, embedder
+from kb.services.errors import KbError
+from kb.tasks.models import LLMTask
+
+MAX_BATCH = 500
+
+
+class IngestItemOut(BaseModel):
+    source_id: str
+    duplicate: bool = False
+    tier: str
+    mentions: int = 0
+
+
+class IngestOut(BaseModel):
+    items: list[IngestItemOut] = Field(default_factory=list)
+    stored: int = 0
+    duplicates: int = 0
+    tasks: list[LLMTask] = Field(default_factory=list)     # AI tasks for the caller to do now (interactive)
+
+
+def ingest(user_id: str, items: list[RawItem], interactive: bool = False, by: str = "user") -> IngestOut:
+    c = ctx(user_id)
+    if not items:
+        raise KbError("validation", "no items")
+    if len(items) > MAX_BATCH:
+        raise KbError("validation", f"at most {MAX_BATCH} items per call", "send them in several batches")
+    split = c.split
+    out = IngestOut()
+    new: list[Source] = []
+    batch_hash: dict[str, str] = {}
+    batch_ext: dict[str, str] = {}
+    with trace.step("pipeline", f"ingest {len(items)} item(s)", interactive=interactive) as st:
+        with trace.step("entity_match", "who is involved (senders, recipients, names in the text)") as ms:
+            found_total, notes = 0, []
+            for it in items:
+                h = src_mod.source_hash(it.text, it.content_pointers)
+                ext = src_mod.ext_key(it.channel, it.external_id)
+                dup = (batch_ext.get(ext) if ext else None) or batch_hash.get(h) \
+                    or src_mod.by_external_id(c.cp, it.channel, it.external_id) or src_mod.by_hash(c.cp, h)
+                if dup and (dup in batch_hash.values() or src_mod.locate(c.cp, dup)):
+                    tier = next((s.tier for s in new if s.id == dup), None) or src_mod.load(c.cp, dup).tier
+                    out.items.append(IngestItemOut(source_id=dup, duplicate=True, tier=tier))
+                    out.duplicates += 1
+                    continue
+                meta, n = mentions_mod.from_participants(c.kp, it.author, it.participants, split)
+                notes += n
+                text = mentions_mod.from_text(c.kp, it.text, split, skip={m.entity_id for m in meta})
+                s = Source(id=uuid7(), tier="inbox", channel=it.channel, priority=it.priority,
+                           received_at=it.received_at or timeutil.now_utc(), reference_time=it.reference_time,
+                           context_ref=it.context_ref, author=it.author, participants=it.participants, text=it.text,
+                           content_pointers=it.content_pointers, hash=h, external_id=it.external_id,
+                           mentions=meta + text)
+                new.append(s)
+                batch_hash[h] = s.id
+                if ext:
+                    batch_ext[ext] = s.id
+                found_total += len(s.mentions)
+                out.items.append(IngestItemOut(source_id=s.id, tier="inbox", mentions=len(s.mentions)))
+            for n in notes:
+                trace.note(n)
+            ms["output"] = [{"source_id": s.id, "mentions": [m.model_dump() for m in s.mentions]} for s in new]
+            ms["summary"] = f"{found_total} mentions across {len(new)} new item(s)"
+        if new:
+            commit_content(ContentCommitSet(user_id=user_id, reason="ingest", by=by, sources_put=new),
+                           embedder=embedder())
+        out.stored = len(new)
+        st["summary"] = f"{out.stored} stored, {out.duplicates} duplicate(s)"
+    return out

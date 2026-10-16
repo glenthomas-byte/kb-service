@@ -28,19 +28,18 @@ class CaptureOut(BaseModel):
 def capture(user_id: str, text: str, channel: str = "chat", priority: Literal["high", "normal"] = "high",
             reference_time: str | None = None, context_ref: str | None = None, author: str | None = None,
             content_pointers: list[ContentPointer] | None = None) -> CaptureOut:
-    c = ctx(user_id)
+    """A note typed by the user: the ingest path, interactive (its AI tasks come back in the reply)."""
+    from kb.ingest.raw import RawItem
+    from kb.schema.models import Participant
+    from kb.services.ingest import ingest
     if not text.strip():
         raise KbError("validation", "text is empty")
-    h = src_mod.source_hash(text, content_pointers)
-    existing = src_mod.by_hash(c.cp, h)
-    if existing and src_mod.locate(c.cp, existing):
-        s = src_mod.load(c.cp, existing)
-        return CaptureOut(source_id=s.id, tier=s.tier, duplicate=True)
-    s = Source(id=uuid7(), tier="inbox", channel=channel, priority=priority, received_at=timeutil.now_utc(),
-               reference_time=reference_time, context_ref=context_ref, author=author, text=text,
-               content_pointers=content_pointers or [], hash=h)
-    commit_content(ContentCommitSet(user_id=user_id, reason="capture", by="user", sources_put=[s]), embedder=embedder())
-    return CaptureOut(source_id=s.id, tier="inbox")
+    item = RawItem(channel=channel, text=text, priority=priority, reference_time=reference_time,
+                   context_ref=context_ref, author=Participant(name=author) if author else None,
+                   content_pointers=content_pointers or [])
+    r = ingest(user_id, [item], interactive=True)
+    one = r.items[0]
+    return CaptureOut(source_id=one.source_id, tier=one.tier, duplicate=one.duplicate, tasks=r.tasks)
 
 
 class FeedOut(BaseModel):

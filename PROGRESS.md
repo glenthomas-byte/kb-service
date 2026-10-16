@@ -50,8 +50,10 @@ Plan acceptance checklist (1.16): all items met; deviations recorded in D-025.
 Plan acceptance checklist (2.12): all items met, except the evaluation runner has not yet been run with a real
 agent (needs the owner's Claude account). Tests: 90.
 
-## Phase 3 — Ingestion ☐ (specified in the plan)
-- ☐ 1. Source fields (`mentions`, `external_id`); the one ingest path (`capture`, `ingest_batch`); dedupe
+## Phase 3 — Ingestion ◐
+- ☑ 1. Source fields (`mentions`, `external_id`, structured `author` / `participants`); one ingest path
+  (`capture`, `ingest_batch`); dedupe by external id, hash and within a batch; who is involved from senders /
+  recipients (exact, ambiguous names skipped) and 1–6-word phrases of the text — name index only, no scans (7 tests)
 - ☐ 2. Word index (tantivy) and meaning index for every tier; mentions index (D-020) with feed-driven merges
 - ☐ 3. Triage as an AI task (prompt, checks, staged / noise moves); `untriaged_policy`
 - ☐ 4. `search_messages`, `get_source`, `ingest_status`

@@ -21,7 +21,7 @@ from kb.store.users import init_user
 from tests.conftest import NOW, cs, ent, link
 
 EXPECTED_TOOLS = {"ask", "ask_structured", "capture", "confirm", "correct", "create_test_task", "delete_node",
-                  "export", "feed_read", "find", "get_node", "get_proposal", "get_task", "get_trace", "merge",
+                  "export", "feed_read", "find", "get_node", "get_proposal", "get_task", "get_trace", "ingest_batch", "merge",
                   "next_tasks", "pending", "query_schema", "recent_traces", "reject", "reject_merge", "release_task",
                   "retrieve", "schema_get", "schema_propose", "search", "split", "submit_task", "task_summary"}
 

@@ -8,6 +8,8 @@ from kb.api.deps import current_user, mcp
 from kb.extract.apply import ProposalEdits
 from kb.retrieve.query_plan import QueryPlan
 from kb.schema.models import ContentPointer
+from kb.ingest.raw import RawItem
+from kb.services import ingest as ingest_svc
 from kb.services import misc, review
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -104,6 +106,17 @@ def capture(text: str = Body(..., embed=True, min_length=1, max_length=20000),
     """Stored immediately in the content area; the same text twice is recognised. From Phase 3 the reply includes AI
     tasks (triage) for you to do."""
     return misc.capture(user, text, channel, priority, reference_time, context_ref, author, content_pointers)
+
+
+@router.post("/ingest/batch", operation_id="ingest_batch", response_model=ingest_svc.IngestOut,
+             openapi_extra=WRITE, summary="Store many messages at once, from any origin (Slack, email, a script…)")
+def ingest_batch(items: list[RawItem] = Body(..., embed=True, min_length=1, max_length=ingest_svc.MAX_BATCH,
+                 description="each: channel, text, and optionally received_at, external_id (for dedupe), "
+                             "context_ref (thread), author and participants {name, email, handle}"),
+                 user: str = Depends(current_user)):
+    """Each item is stored in the content area and indexed; resending the same item (same external_id or the same
+    text) is recognised. People named as author or participants are matched to known entries."""
+    return ingest_svc.ingest(user, items, interactive=False)
 
 
 @router.get("/feed", operation_id="feed_read", response_model=misc.FeedOut, openapi_extra=RO,

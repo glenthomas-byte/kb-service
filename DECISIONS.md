@@ -253,6 +253,8 @@ in `content/connectors.json`) and a file connector (JSON lines in `imports/<user
    messages of a thread for the triage input come from that.
 4. **Domains learned:** `content/manifest.json → domains` lists domains triage has used (derived; rebuilt from the
    classifications) and is offered to the next triage task so labels stay consistent.
+6. **Triage results that break a rule are rejected, not fixed** (e.g. `kind: noise` with `relevant: true`); the
+   caller corrects and resubmits within the lease. Only kept (relevant) messages add to the learned domains.
 5. **Indexes (3.3):** noise is left out of the word index and passage vectors; each derived index is updated
    independently; a passage is embedded once and not again when its message changes tier.
 

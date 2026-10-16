@@ -1,61 +1,22 @@
 """Phase 2 end-to-end (plan 2.11 E2E): a real server, the MCP SDK client, REST and WebSocket side by side."""
-import socket
-import threading
 import time
 
 import anyio
-import pytest
-import uvicorn
-from fastapi.testclient import TestClient
 
 from kb import timeutil
-from kb.embed.fake import FakeEmbedder
 from kb.ids import uuid7
 from kb.schema.models import Entity, Proposal, ProposedEntity, ProposedLink, Resolution
-from kb.services import context
 from kb.store import feed as feed_mod
 from kb.store import git, nodes
 from kb.store.commit import commit
 from kb.store.layout import KnowledgePaths
-from kb.store.users import init_user
 from tests.conftest import NOW, cs, ent, link
+from tests.e2e.conftest import mcp_session
 
 EXPECTED_TOOLS = {"ask", "ask_structured", "capture", "confirm", "correct", "create_test_task", "delete_node",
                   "export", "feed_read", "find", "get_node", "get_proposal", "get_source", "get_task", "get_trace", "ingest_batch", "ingest_slack", "ingest_status", "merge",
                   "next_tasks", "pending", "query_schema", "recent_traces", "reject", "reject_merge", "release_task",
                   "retrieve", "run_connector", "schema_get", "schema_propose", "search", "search_messages", "split", "submit_task", "task_summary"}
-
-
-@pytest.fixture
-def server(monkeypatch, tmp_path):
-    emb = FakeEmbedder(384)
-    context.set_embedder(emb)
-    monkeypatch.setenv("KB_AUTH_MODE", "local")
-    monkeypatch.setenv("KB_LOCAL_USER", "u1")
-    monkeypatch.setenv("KB_EXPORTS_DIR", str(tmp_path / "exports"))
-    init_user("u1", embedder=emb)
-    from kb.api.app import create_app
-    app = create_app()
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
-    th = threading.Thread(target=srv.run, daemon=True)
-    th.start()
-    while not srv.started:
-        time.sleep(0.05)
-    yield f"http://127.0.0.1:{port}/mcp", TestClient(app), emb
-    srv.should_exit = True
-    th.join(5)
-
-
-async def _mcp(url, fn):
-    from mcp import ClientSession
-    from mcp.client.streamable_http import streamable_http_client
-    async with streamable_http_client(url) as (r, w):
-        async with ClientSession(r, w) as s:
-            await s.initialize()
-            return await fn(s)
 
 
 def test_phase2_end_to_end(server):
@@ -85,7 +46,7 @@ def test_phase2_end_to_end(server):
         done = await s.call_tool("submit_task", {"task_id": task["id"], "result": {"reversed": "bk"}})
         traces = await s.call_tool("recent_traces", {"limit": 3})
         return tools, found, node, pend, conf, merged, done, traces
-    tools, found, node, pend, conf, merged, done, traces = anyio.run(_mcp, url, flow)
+    tools, found, node, pend, conf, merged, done, traces = anyio.run(mcp_session, url, flow)
 
     # 1. tools, schemas, annotations
     assert set(tools) == EXPECTED_TOOLS
@@ -114,7 +75,7 @@ def test_phase2_end_to_end(server):
 
     async def mcp_find(s):
         return (await s.call_tool("find", {"name": "dev"})).structured_content
-    mcp_out = anyio.run(_mcp, url, mcp_find)
+    mcp_out = anyio.run(mcp_session, url, mcp_find)
     with rest.websocket_connect("/ws") as ws:
         ws.receive_json()
         ws.send_json({"id": "x", "op": "find", "args": {"name": "dev"}})

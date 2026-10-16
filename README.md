@@ -54,6 +54,21 @@ claude mcp add --transport http kb https://<host>/mcp --header "Authorization: B
 kb tokens list | kb tokens revoke <prefix>
 ```
 
+## Messages coming in (Phase 3)
+Every message — a typed note (`capture`), a batch (`ingest_batch`), Slack, a file — takes one path: stored in
+`content/inbox/`, indexed at once (words, meaning, who is involved), then sorted by the caller's AI as a `triage`
+task (kept → `staged/`, junk → `archive/…/noise/`). A typed note's task comes back in the reply; batches wait for
+`next_tasks`. `kb serve` sweeps every user every 15 minutes (`--no-scheduler` to turn off).
+```
+kb ingest status <user>                     # what is waiting
+kb sweep <user>                             # run the sweep once
+kb ingest file <user> <file.jsonl>          # store JSON-lines items
+kb connectors run <user> file --scope x.jsonl   # pull from imports/<user>/x.jsonl, resuming where it stopped
+```
+Slack (D-028): ask Claude Code to read a channel with its Slack tools and send the threads to `ingest_slack`;
+where to resume is in `ingest_status` → `cursors["slack:<channel_id>"]`. Search raw messages with
+`search_messages` (words + meaning, optionally only those involving one entry), read one with `get_source`.
+
 ## Evaluation (plan 2.10)
 `tests/mcp/evaluation.xml` — 10 questions answerable only by combining tools; `tests/e2e/test_evaluation.py` checks
 the answers are reachable. To test a real agent (uses your Claude account):

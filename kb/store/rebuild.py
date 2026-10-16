@@ -175,7 +175,7 @@ def _content(cp: ContentPaths, embedder: Embedder, verify_only: bool, report: Re
         if s.tier in ("inbox", "staged"):
             hot.append(s)
         chunk_rows += [(r, s.id, r.year) for r in content_store.passage_rows(s)]
-        if s.classification and s.classification.domain not in domains:
+        if s.classification and s.classification.relevant and s.classification.domain not in domains:
             domains.append(s.classification.domain)
         for eid, line in mentions_mod.lines_for(s).items():
             mention_lines.setdefault(eid, []).append(line)

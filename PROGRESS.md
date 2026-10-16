@@ -50,7 +50,7 @@ Plan acceptance checklist (1.16): all items met; deviations recorded in D-025.
 Plan acceptance checklist (2.12): all items met, except the evaluation runner has not yet been run with a real
 agent (needs the owner's Claude account). Tests: 90.
 
-## Phase 3 — Ingestion ◐
+## Phase 3 — Ingestion ☑
 - ☑ 1. Source fields (`mentions`, `external_id`, structured `author` / `participants`); one ingest path
   (`capture`, `ingest_batch`); dedupe by external id, hash and within a batch; who is involved from senders /
   recipients (exact, ambiguous names skipped) and 1–6-word phrases of the text — name index only, no scans (7 tests)
@@ -78,7 +78,11 @@ agent (needs the owner's Claude account). Tests: 90.
   only); Slack option B (D-028): `ingest_slack` — the caller's AI reads Slack and sends threads; formatting, bot
   messages skipped, re-sends recognised, cursor per channel; CLI `kb connectors run`, `kb ingest file`; live:
   2 real #cdm_support threads stored (8 tests)
-- ☐ 7. Rebuild additions, end-to-end tests, live check through Claude Code
+- ☑ 7. End-to-end over MCP (`tests/e2e/test_phase3.py`): capture → triage → staged; injection fixture refused
+  then noise; 200 Slack-shaped items stored, re-send all duplicates, 20 triage tasks; `search_messages` by word,
+  meaning and entity; `ingest_slack`; every step traced; rebuild gives identical word / mentions / vector / source
+  indexes after merges, noise and archiving; sweep run by the scheduler. Fix found: only kept messages teach
+  domains. Live MCP walkthrough on the demo user (3 tests; 143 total)
 
 ## Later phases (summaries in the plan, Appendix A)
 4 Extraction and review · 5 Answering questions · 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·

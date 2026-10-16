@@ -184,7 +184,8 @@ def on_done(user_id: str, task: LLMTask) -> list[LLMTask]:
             upd = {"classification": cl, "priority": r["priority"], "mentions": mentions}
             upd.update({"tier": "staged"} if r["relevant"] else {"tier": "archive", "noise": True})
             put.append(s.model_copy(update=upd))
-            new_domains.append(cl.domain)
+            if cl.relevant:                        # only kept messages teach domains
+                new_domains.append(cl.domain)
         if put:
             commit_content(ContentCommitSet(user_id=user_id, reason=f"triage {task.id}", by="auto",
                                             sources_put=put), embedder=embedder())

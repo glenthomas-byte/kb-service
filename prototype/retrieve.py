@@ -44,21 +44,22 @@ def find(store: Store, name: str, limit: int = 10) -> list[dict]:
 
 
 # ---------------------------------------------------------------- routes
-def ask(store: Store, question: str, as_of: str | None = None) -> dict:
+# search_messages (D-016, default on): also search the original messages (stage 4) as a backup to stored facts.
+def ask(store: Store, question: str, as_of: str | None = None, search_messages: bool = True) -> dict:
     plan, warnings = decompose(store, question, as_of)
-    return _answer(store, plan, warnings, "server")
+    return _answer(store, plan, warnings, "server", search_messages)
 
 
-def ask_structured(store: Store, raw_plan: dict) -> dict:
+def ask_structured(store: Store, raw_plan: dict, search_messages: bool = True) -> dict:
     plan, warnings = _client_plan(raw_plan)
-    return _answer(store, plan, warnings, "client")
+    return _answer(store, plan, warnings, "client", search_messages)
 
 
-def retrieve(store: Store, raw_plan: dict) -> dict:
+def retrieve(store: Store, raw_plan: dict, search_messages: bool = True) -> dict:
     """Stages 2–4 only: the material an answer would be written from. No LLM call."""
     plan, warnings = _client_plan(raw_plan)
-    m = _material(store, plan, wide=False, passages=6)
-    out = {"plan": qp.to_dict(plan), "plan_warnings": warnings, **m["public"]}
+    m = _material(store, plan, wide=False, passages=6 if search_messages else 0)
+    out = {"plan": qp.to_dict(plan), "plan_warnings": warnings, "search_messages": search_messages, **m["public"]}
     kbtrace.set_result(retrieved=len(out["facts"]) + len(out["passages"]))
     return out
 
@@ -291,11 +292,16 @@ def _material(store: Store, plan: qp.QueryPlan, wide: bool, passages: int) -> di
     lo, hi = qp.window_bounds(c.message_time)
     expansions = plan.expansions + [n for r in resolved for x in r["matches"] if x["id"] != "me"
                                     for n in [x["name"]]]
-    with kbtrace.step("pipeline", "4 · search original messages", sources=c.sources or "all", domain=c.domain,
-                      received_from=lo, received_to=hi) as st:
-        hits = source_search.search(store, plan.question, expansions, k=passages,
-                                    filters={"sources": c.sources, "domain": c.domain, "from": lo, "to": hi})
-        st["summary"] = f"{len(hits)} passages"
+    if passages:
+        with kbtrace.step("pipeline", "4 · search original messages", sources=c.sources or "all", domain=c.domain,
+                          received_from=lo, received_to=hi) as st:
+            hits = source_search.search(store, plan.question, expansions, k=passages,
+                                        filters={"sources": c.sources, "domain": c.domain, "from": lo, "to": hi})
+            st["summary"] = f"{len(hits)} passages"
+    else:
+        hits = []
+        with kbtrace.step("pipeline", "4 · search original messages — skipped (search_messages=false)") as st:
+            st["summary"] = "stored facts only"
     public = {
         "resolved": resolved,
         "things": [{"id": e["id"], "name": e["name"], "type": e["type"], "aliases": e["aliases"],
@@ -310,7 +316,7 @@ def _material(store: Store, plan: qp.QueryPlan, wide: bool, passages: int) -> di
     }
     public["source_ids"] = sorted({x["source_id"] for k in ("facts", "encounters", "excerpts", "passages")
                                    for x in public[k]})
-    return {"public": public, "things": g["things"], "facts": g["facts"], "hits": hits}
+    return {"public": public, "things": g["things"], "facts": g["facts"], "hits": hits, "searched": bool(passages)}
 
 
 # ---------------------------------------------------------------- 5–7
@@ -326,7 +332,8 @@ def _compose(store: Store, plan: qp.QueryPlan, m: dict) -> dict:
             "events": "\n".join(f"{e['occurred_on']}: {', '.join(e['people'])} @ {e['context'] or '-'} (src {e['source_id']})"
                                 for e in p["encounters"]) or "(none)",
             "sources": "\n\n".join(f"[{x['source_id']}] received {x['received_at']}: {x['text']}" for x in p["excerpts"]) or "(none)",
-            "originals": "\n\n".join(f"[{h['source_id']}] {h['head']}:\n{h['text']}" for h in m["hits"]) or "(none)",
+            "originals": "\n\n".join(f"[{h['source_id']}] {h['head']}:\n{h['text']}" for h in m["hits"])
+                         or ("(none)" if m.get("searched", True) else "(not searched for this question)"),
         }
         prompt = render(body, me_name=config.ME_NAME, today=as_of or date.today().isoformat(),
                         as_of_note=f" Answer as of {as_of}." if as_of else "", question=plan.question, **sections)
@@ -340,12 +347,13 @@ def _compose(store: Store, plan: qp.QueryPlan, m: dict) -> dict:
             "created_at": now(), "model": meta2["model"], "prompt_version": meta2["prompt_version"], **out}
 
 
-def _answer(store: Store, plan: qp.QueryPlan, warnings: list[str], plan_source: str) -> dict:
-    rec = _compose(store, plan, _material(store, plan, wide=False, passages=6))
+def _answer(store: Store, plan: qp.QueryPlan, warnings: list[str], plan_source: str, search_messages: bool) -> dict:
+    rec = _compose(store, plan, _material(store, plan, wide=False, passages=6 if search_messages else 0))
     if rec["confidence"] < 0.5 or not rec["cited_source_ids"]:
-        with kbtrace.step("pipeline", "7 · check & retry: wider search (no relation/period/status filter, 12 passages)",
+        with kbtrace.step("pipeline", "7 · check & retry: wider search (no relation/period/status filter"
+                          + (", 12 passages)" if search_messages else ")"),
                           reason=f"confidence {rec['confidence']} < 0.5 or nothing cited") as st:
-            retry = _compose(store, plan, _material(store, plan, wide=True, passages=12))
+            retry = _compose(store, plan, _material(store, plan, wide=True, passages=12 if search_messages else 0))
             retry["first_attempt"] = {k: rec[k] for k in ("answer", "confidence")}
             keep = retry["confidence"] >= rec["confidence"]
             st["summary"] = f"confidence {retry['confidence']} → {'kept' if keep else 'first attempt kept'}"
@@ -353,7 +361,7 @@ def _answer(store: Store, plan: qp.QueryPlan, warnings: list[str], plan_source: 
             rec = retry
     else:
         kbtrace.note("7 · check: confident and cites sources — no retry")
-    rec.update(plan=qp.to_dict(plan), plan_source=plan_source, plan_warnings=warnings,
+    rec.update(plan=qp.to_dict(plan), plan_source=plan_source, plan_warnings=warnings, search_messages=search_messages,
                trace_id=kbtrace.current().id if kbtrace.current() else None)
     kbtrace.set_result(answer_id=rec["id"])
     with LOCK:

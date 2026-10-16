@@ -109,6 +109,8 @@ export const useKb = create((set, get) => ({
   // ---------------------------------------------------------------- ask
   // modes: 'question' (server breaks it down) | 'structured' (your breakdown → answer) | 'retrieve' (material only)
   askMode: 'question',
+  searchMessages: true,   // D-016: also search original messages (default on)
+  setSearchMessages: (searchMessages) => set({ searchMessages }),
   setAskMode: (askMode) => set({ askMode }),
   planText: '',
   setPlanText: (planText) => set({ planText }),
@@ -127,14 +129,15 @@ export const useKb = create((set, get) => ({
       return
     }
     const mode = get().askMode
+    const sm = get().searchMessages
     set({ answer: null, retrieved: null })
     if (mode === 'retrieve') {
       const retrieved = await run(set, 'ask', () =>
-        get().runTraced('ask', { plan }, () => api.retrieve(plan), 'retrieve'))
+        get().runTraced('ask', { plan, search_messages: sm }, () => api.retrieve(plan, sm), 'retrieve'))
       if (retrieved) set({ retrieved })
     } else {
       const answer = await run(set, 'ask', () =>
-        get().runTraced('ask', { plan }, () => api.askStructured(plan), 'ask_structured'))
+        get().runTraced('ask', { plan, search_messages: sm }, () => api.askStructured(plan, sm), 'ask_structured'))
       if (answer) { set({ answer }); get().loadAnswers() }
     }
   },
@@ -147,7 +150,8 @@ export const useKb = create((set, get) => ({
   ask: async (question, asOf) => {
     set({ answer: null, retrieved: null })
     const answer = await run(set, 'ask', () =>
-      get().runTraced('ask', { question, as_of: asOf || null }, () => api.ask(question, asOf)))
+      get().runTraced('ask', { question, as_of: asOf || null, search_messages: get().searchMessages },
+        () => api.ask(question, asOf, get().searchMessages)))
     if (answer) { set({ answer }); get().loadAnswers() }
   },
 

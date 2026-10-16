@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useKb } from '@/store/kb'
 import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -118,7 +119,7 @@ function Material({ m }) {
 
 export default function AskPage() {
   const { answer, answers, ask, loadAnswers, askMode, setAskMode, planText, setPlanText, runPlan, retrieved,
-          querySchema, loadQuerySchema } = useKb()
+          querySchema, loadQuerySchema, searchMessages, setSearchMessages } = useKb()
   const busy = useKb((s) => s.busy.ask)
   const error = useKb((s) => s.errors.ask)
   const trace = useKb((s) => s.traces[s.traceFor.ask])
@@ -138,6 +139,13 @@ export default function AskPage() {
           </Tabs>
         </div>
         <p className="text-sm text-muted-foreground">{mode.help}</p>
+        <div className="flex items-center gap-2">
+          <Checkbox id="searchmsgs" checked={searchMessages} onCheckedChange={(v) => setSearchMessages(!!v)} />
+          <Label htmlFor="searchmsgs" className="text-xs text-muted-foreground"
+            title="Backup search of your original messages for things never stored as facts. No extra AI call.">
+            Also search original messages (backup for facts not yet stored)
+          </Label>
+        </div>
 
         {askMode === 'question' ? (
           <div className="flex flex-wrap items-center gap-2">

@@ -113,7 +113,7 @@ Everything stored automatically remains reviewable and undoable (provenance, non
 
 ## D-016 — Search original messages alongside facts when answering
 
-**Status:** pending review · **Date:** 2026-10-15 · **Plan:** 3.1, 1.8, 1.12, 1.13, A.4, A.5
+**Status:** accepted (2026-10-16, amended: optional per request, default on) · **Date:** 2026-10-15 · **Plan:** 3.1, 1.8, 1.12, 1.13, A.4, A.5
 
 Prompted by the owner's review of a published catalogue of RAG strategies (coleam00/ottomator-agents `all-rag-strategies`). The prototype showed extraction sometimes misses facts entirely (3 business threads produced nothing), and better search over facts cannot find a fact that was never stored. Adopted:
 
@@ -124,6 +124,8 @@ Prompted by the owner's review of a published catalogue of RAG strategies (colea
 5. **Answers that came only from messages are logged** as likely extraction misses.
 
 Not adopted (built for long documents; inputs here are short messages and threads): context-aware/late/hierarchical chunking, contextual retrieval (per-chunk LLM context), fine-tuned embeddings. Full agentic retrieval is unnecessary while the second pass suffices.
+
+**Amendment (owner, 2026-10-16):** the message search is optional per request — `search_messages` on `ask`, `ask_structured` and `retrieve` (REST, MCP and WebSocket), **default on**. Off = stored facts only (the trace shows stage 4 as skipped). The search itself uses no LLM (indexes plus small local models); its passages go into the answer call every question already makes, so it adds prompt text, not AI calls. Measured: the `reward_metadata_v1` question is answered correctly with it on and "I don't know" with it off.
 
 Prototype evidence (2026-10-15, `prototype/FINDINGS.md`): the 3 business questions whose threads produced no facts were all answered correctly from original messages; the 15 earlier questions showed no regressions (one personal answer lost an unsupported detail).
 

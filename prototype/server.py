@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import anyio
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import config
 import kbtrace
@@ -100,10 +100,12 @@ class CaptureIn(BaseModel):
 class AskIn(BaseModel):
     question: str
     as_of: str | None = None
+    search_messages: bool = Field(True, description="also search the original messages as a backup to stored facts (D-016); false = stored facts only")
 
 
 class PlanIn(BaseModel):
     plan: qp.QueryPlan
+    search_messages: bool = Field(True, description="also search the original messages as a backup to stored facts (D-016); false = stored facts only")
 
 
 class NoteIn(BaseModel):
@@ -276,14 +278,14 @@ def api_ask(body: AskIn, x_kb_channel: str | None = Header(None, include_in_sche
     """The server breaks the question down (one small LLM call), retrieves, and writes the answer.
     as_of: YYYY-MM-DD to answer as things stood on that date. Relay the cited source ids to the user.
     To save server tokens, build the breakdown yourself (see query_schema) and use ask_structured or retrieve."""
-    return do_ask(body.question, body.as_of, x_kb_channel or "rest")
+    return do_ask(body.question, body.as_of, x_kb_channel or "rest", search_messages=body.search_messages)
 
 
-def do_ask(question: str, as_of: str | None, channel: str, listener=None) -> dict:
+def do_ask(question: str, as_of: str | None, channel: str, listener=None, search_messages: bool = True) -> dict:
     if not question.strip():
         raise HTTPException(422, "question is empty")
-    with kbtrace.start("ask", {"question": question, "as_of": as_of}, channel, listener):
-        return _llm(retrieve.ask, store, question, as_of)
+    with kbtrace.start("ask", {"question": question, "as_of": as_of, "search_messages": search_messages}, channel, listener):
+        return _llm(retrieve.ask, store, question, as_of, search_messages)
 
 
 @app.post("/api/ask_structured", operation_id="ask_structured",
@@ -292,12 +294,14 @@ def api_ask_structured(body: PlanIn, x_kb_channel: str | None = Header(None, inc
     """plan: the question broken down into mentions, what is asked and constraints — see query_schema for the
     format, vocabulary and examples. The server validates it (problems come back as plan_warnings), retrieves,
     and writes the answer with one LLM call."""
-    return do_ask_structured(body.plan.model_dump(by_alias=True), x_kb_channel or "rest")
+    return do_ask_structured(body.plan.model_dump(by_alias=True), x_kb_channel or "rest",
+                             search_messages=body.search_messages)
 
 
-def do_ask_structured(plan: dict, channel: str, listener=None) -> dict:
-    with kbtrace.start("ask_structured", {"question": plan.get("question", "")}, channel, listener):
-        return _llm(retrieve.ask_structured, store, plan)
+def do_ask_structured(plan: dict, channel: str, listener=None, search_messages: bool = True) -> dict:
+    with kbtrace.start("ask_structured", {"question": plan.get("question", ""), "search_messages": search_messages},
+                       channel, listener):
+        return _llm(retrieve.ask_structured, store, plan, search_messages)
 
 
 @app.post("/api/retrieve", operation_id="retrieve",
@@ -306,12 +310,13 @@ def api_retrieve(body: PlanIn, x_kb_channel: str | None = Header(None, include_i
     """plan: see query_schema. Returns resolved mentions (what each name matched and why), the facts kept (and how
     many were excluded and why), encounters, source excerpts and original-message passages, each with source ids.
     Write the answer yourself from this material and cite the source ids."""
-    return do_retrieve(body.plan.model_dump(by_alias=True), x_kb_channel or "rest")
+    return do_retrieve(body.plan.model_dump(by_alias=True), x_kb_channel or "rest", search_messages=body.search_messages)
 
 
-def do_retrieve(plan: dict, channel: str, listener=None) -> dict:
-    with kbtrace.start("retrieve", {"question": plan.get("question", "")}, channel, listener):
-        return retrieve.retrieve(store, plan)
+def do_retrieve(plan: dict, channel: str, listener=None, search_messages: bool = True) -> dict:
+    with kbtrace.start("retrieve", {"question": plan.get("question", ""), "search_messages": search_messages},
+                       channel, listener):
+        return retrieve.retrieve(store, plan, search_messages)
 
 
 @app.get("/api/query_schema", operation_id="query_schema",
@@ -392,12 +397,13 @@ async def ws(websocket: WebSocket):
     async def run_op(rid, op, args):
         listener = lambda ev: push({"id": rid, "type": "event", "event": ev})
         try:
+            sm = bool(args.get("search_messages", True))
             if op == "ask":
-                fn = lambda: do_ask(args.get("question", ""), args.get("as_of"), "web-ws", listener)
+                fn = lambda: do_ask(args.get("question", ""), args.get("as_of"), "web-ws", listener, sm)
             elif op in ("ask_structured", "retrieve"):
                 plan = qp.QueryPlan.model_validate(args.get("plan") or {}).model_dump(by_alias=True)
-                fn = (lambda: do_ask_structured(plan, "web-ws", listener)) if op == "ask_structured" \
-                    else (lambda: do_retrieve(plan, "web-ws", listener))
+                fn = (lambda: do_ask_structured(plan, "web-ws", listener, sm)) if op == "ask_structured" \
+                    else (lambda: do_retrieve(plan, "web-ws", listener, sm))
             else:
                 fn = lambda: do_capture(args.get("text", ""), args.get("domain", "personal"), "web-ws", listener)
             push({"id": rid, "type": "result", "data": await anyio.to_thread.run_sync(fn)})

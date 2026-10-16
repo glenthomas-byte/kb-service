@@ -84,7 +84,17 @@ agent (needs the owner's Claude account). Tests: 90.
   indexes after merges, noise and archiving; sweep run by the scheduler. Fix found: only kept messages teach
   domains. Live MCP walkthrough on the demo user (3 tests; 143 total)
 
+## Phase 4 — Extraction and review ◐
+- ☑ 0. Specified in full (plan Phase 4, 4.1–4.12); choices for review in D-030
+- ☐ 1. Proposal fields, extract task kind, input builder, prompt
+- ☐ 2. Code checks (4.4)
+- ☐ 3. Resolution + dedupe task (4.5)
+- ☐ 4. Review by exception: split_held, auto commit, undo (4.6)
+- ☐ 5. After storing: archive with node_ids, mentions, summaries; sweep extract tasks (4.7, 4.8)
+- ☐ 6. propose_facts, reextract, learn kind; tools and CLI (4.9, 4.10)
+- ☐ 7. End-to-end, prototype samples re-run, live check
+
 ## Later phases (summaries in the plan, Appendix A)
-4 Extraction and review · 5 Answering questions · 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·
+5 Answering questions · 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·
 10 Background jobs and schema governance · 11 Web app · 12 Server AI executor (optional) · 13 Scale and operations.
 Deferred: chat channels, voice client.

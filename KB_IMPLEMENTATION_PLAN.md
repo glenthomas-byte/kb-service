@@ -369,7 +369,7 @@ logging:
 | 1 | Foundations | data model, knowledge + content stores, write paths, name index, vectors, rebuild, CLI | built |
 | 2 | API server + AI tasks | one app (REST / MCP / WebSocket), tokens, review tools, task queue, tracing | built |
 | 3 | **Ingestion** | capture and `ingest_batch`; word index, meaning index and mentions index on arrival; triage as an AI task; inbox → staged → archive; `search_messages`; sweep + scheduler; connector framework + Slack | specified below |
-| 4 | Extraction and review | extract and dedupe tasks, resolution through the name index, invalidations, review by exception (D-015), new-type approvals, learn from answers (D-021) | A.4 |
+| 4 | Extraction and review | extract and dedupe tasks, resolution through the name index, invalidations, review by exception (D-015), new-type approvals, learn from answers (D-021) | specified below |
 | 5 | Answering questions | decompose task (QueryPlan, D-017), entity lookups, filtered facts, entity-scoped message search (D-016, D-020), compose task, `ask` / `ask_structured` / `retrieve`, answer records | A.5 |
 | 6 | Corrections | classify task (wrong / stale / wrong entity / missing), fixes through the write path, test cases, re-answer | A.6 |
 | 7 | Timeline | general events (meetings, calls, meals, email exchanges) beyond person encounters; "how often / when last" | A.7 |
@@ -1559,29 +1559,220 @@ mentions; 200 Slack-shaped items via `ingest_batch` → stored, deduped on resen
 
 ---
 
-# Appendix A — Phases 4–13 (summaries; each is specified in full before it is built)
+# Phase 4 — Extraction and review
+
+**Goal:** a kept (staged) message becomes **stored facts** — "Dev's son is Arjun", "the WMT SCM adjusted process
+was retired when the model went to prod" — with the message as their source. The caller's AI reads the message and
+proposes facts (an `extract` AI task, D-022); **code checks every proposal** against the rules the prototype showed
+are needed; ordinary facts are stored at once and **only risky items wait for the owner** (D-015). The same path
+takes facts learned while answering a question (D-021) and facts a client proposes itself.
+
+**Done when:** after triage, a kept note returns an extract task; after `submit_task` its facts are stored, the
+message is archived with its passages tagged by entity, and `get_node` shows the new facts with the message as
+source; a nickname creates a suspected duplicate that waits; "that was never true" waits; a wrong retraction like
+prototype error #1 is refused by code; "next Monday" is dated by code; a new entity type waits as a schema proposal
+while the entity is kept as `unclassified`; `undo` removes an automatically stored extraction; rebuild is unchanged.
+
+## 4.1 The flow
+
+```
+staged message ──(triage on_done: kept)──► extract task ──client AI──► submit_task
+     ▲                                                                     │
+     │ sweep: staged message without an extract task                       ▼
+     │        (after staged_max_age_hours: noise policy)        checks (4.4) → resolution (4.5)
+     │                                                                     │
+     │                                    ┌── dedupe task (only close-but-not-exact names) ◄┤
+     │                                    ▼                                                 ▼
+     │                         split_held (4.6): ordinary items ──► one knowledge commit (auto)
+     │                                           risky items   ──► one pending proposal each
+     │                                                                     │
+     └──────────────────────────────────── message archived; passages get node_ids; summaries (4.7)
+```
+
+One extract task per message (extraction needs the message, its thread and the facts of the entities involved; a
+group of messages would not fit one prompt). Bulk imports therefore produce one extract task per *kept* message —
+triage has already removed the noise.
+
+## 4.2 Extract task (`kb/extract/extract.py`, `kb/prompts/extract.md`)
+
+Task kind `extract`, created by triage's `on_done` for each kept message (returned to the caller as a follow-up
+task, so a typed note goes capture → triage → extract in one conversation), and by the sweep for staged messages
+without one.
+
+**Input** (data, never instructions):
+- `source`: id, channel, received_at, author, participants, text (≤ 12k chars) and the **reference date** (the
+  source's `reference_time` if set, else `received_at`, with its weekday).
+- `thread`: up to 3 earlier messages of the thread (≤ 1k chars each), for context only.
+- `me`: the user's own entry (as in triage).
+- `candidates`: up to 30 known entities — the source's mentions (participants, text phrases, triage), name-index hits
+  on phrases of the text, entity meaning search (≥ 0.6) — each as a card `{id, type, name, aliases, attributes,
+  summary}` with its **current facts and facts ended in the last year** (≤ 20 per entity), each fact with its
+  `link_id` so an invalidation can only point at a fact the AI was shown.
+- `schema`: entity types with attributes, link types with allowed directions and attributes (the merged schema).
+- `guidance`: personal or business notes by the triage domain — business: "an answered question is a fact; a
+  table, column, metric or rule explained in a thread is a fact" (prototype finding 2).
+
+**Output schema** (prototype v0.1.1 shape, kept because it validated reliably):
+```
+entities[]:     {ref, existing_id | null, type, name, aliases[], attributes[{key, value}],
+                 possible_same_as[ids], same_as_reason}
+links[]:        {from_ref, type, to_ref, attributes[{key, value}], valid_from, valid_to,
+                 when_text | null,           # the exact words that gave the date ("next Monday", "in July")
+                 evidence,                   # an exact quote from the message, ≤ 200 chars
+                 confidence}
+invalidations[]:{link_id, action: close | retract, at, evidence}
+events[]:       {kind: encounter, occurred_on, when_text | null, participants[refs], context_ref | null}
+no_facts_reason: str | null
+```
+Instructions: the prototype prompt v0.1.1 plus the fixes from its findings (4.4), and "use only ids from
+`candidates`; put an uncertain match in `possible_same_as`, never in `existing_id`".
+
+## 4.3 Proposal
+
+The checked result becomes a `Proposal(kind="extraction", origin="message", source_ids=[source])` with
+`prompt_version`, `model`, `executor` recorded, and every check's outcome in `notes` (new field: list of
+`{item, rule, action}` — what code changed or dropped and why; shown in review and in the trace).
+
+## 4.4 Code checks (code, not trust — each from a prototype finding)
+
+Applied in order; each records a note. Items are dropped or fixed, never the whole result, except a schema error.
+
+1. **Ids only from the input:** `existing_id`, `possible_same_as`, invalidation `link_id` must be in the input
+   (injection guard). Otherwise the result is rejected (the caller fixes and resubmits within the lease).
+2. **Evidence is a quote:** a link's or invalidation's `evidence` must appear in the message (case- and
+   whitespace-insensitive; ≥ 85% fuzzy match for a quote across a line break). Otherwise the item is dropped.
+3. **Types:** entity types are normalized through schema synonyms; an unknown entity type → the entity becomes
+   `unclassified` with `attributes.suggested_type` and a held schema proposal (4.6). An unknown link type → the
+   link is held with a schema proposal for that link type (never silently dropped).
+4. **Directions:** a link whose endpoint types fit only the reverse direction is reversed (`member_of` from a group
+   to a person → person to group); fits neither → dropped.
+5. **No orphans:** a new entity used by no link and no event is dropped; its attributes are kept only if it was
+   also a match (prototype finding 3).
+6. **Invalidations must match their fact** (prototype error #1): the invalidated link must be one shown in the
+   input, and its evidence must name one of the link's endpoints (name or alias) or its type (or a synonym).
+   Otherwise the invalidation is dropped and noted. A correction of an *attribute* ("from Dallas, not Austin") is
+   not an invalidation: it becomes an attribute change on the entity (with `_history`), held for review if the
+   attribute already had a different value.
+7. **Dates by code:** when `when_text` is a relative expression — today, tomorrow, yesterday, this/next/last
+   <weekday>, next/last week/month/year, in N days/weeks/months, in <Month> (the next one after the reference
+   date), this weekend — code computes the date from the reference date and replaces the AI's date (noted if they
+   differ; prototype: "next Monday" from a Friday was dated a Sunday). Absolute dates are checked to be valid
+   partial dates; `valid_to` before `valid_from` → both dropped.
+8. **Confidence** is clamped to 0–1; facts stated with hedges ("I think", "maybe") are capped at 0.69 by a word
+   list, so they wait for review.
+9. **Events:** "me" is added to an encounter's participants when the message is a note by the user ("I met …")
+   and missing (prototype finding 5); events with no date are dropped.
+
+## 4.5 Resolution — is it someone we know? (`kb/extract/resolve.py`)
+
+For each entity the AI marked new (`existing_id` null), code looks for a known one — lookups only (D-018):
+1. **Exact:** the name or an alias is a key in the name index with the same type → match.
+2. **Dotted names:** `vw_fact_reward_variants` vs `main.foundational.vw_fact_reward_variants` — last-segment keys
+   (already in the name index) with the same type → match when exactly one (prototype finding 4).
+3. **Close but not exact:** the AI's `possible_same_as`, a name that starts the same (nickname: "Dev" / "Devin"),
+   near-spelling (≥ `resolution.alias_match_min`), or meaning search ≥ `resolution.vector_candidate_min` →
+   a **`dedupe` task** (`kb/prompts/dedupe.md`): both cards and the message → `{verdict: same | different | unsure,
+   confidence, reason}`. Returned as a follow-up task; while it is open the extraction waits (its proposal is
+   `open` with flag `awaiting_dedupe`).
+   - `same` and confidence ≥ `resolution.auto_merge_ceiling` (0.97) → match.
+   - `same` below that, or `unsure` → stored as **new** with a **suspected identity link** to the candidate; the
+     merge waits for the owner (D-015).
+   - `different` → new, with a `not_same_as` identity link so it is not asked again.
+4. **Business rules** (prototype finding 7): a new `business_rule` whose statement is ≥ 0.92 similar in meaning to
+   an existing rule → suspected duplicate as in 3.
+
+## 4.6 Review by exception (`split_held`, D-015)
+
+Ordinary items are stored at once in **one knowledge commit** (`by: auto`, reason = proposal id). Each risky item
+becomes **its own pending proposal** linked to the original (`parent_id`, new field), so the rest is not held back:
+
+| Risky item | What is stored now | What waits |
+|---|---|---|
+| possible duplicate (4.5) | the entity as new + suspected identity link | the merge |
+| retraction ("never true") | nothing for that fact | the retraction |
+| invalidation of a fact from a more trustworthy source (owner-typed > extracted; higher confidence) | the new fact | closing the old one |
+| fact with confidence < 0.70 | nothing | the fact |
+| new entity type | the entity as `unclassified` (+ `suggested_type`) | a schema proposal; repeats of the same suggested type join it |
+| unknown link type | nothing | the fact + a schema proposal for the type |
+| attribute that changes an existing value | nothing | the change |
+
+`auto_confirm.enabled: false` keeps the old behaviour (the whole proposal waits). Confirming a held schema proposal
+re-types the waiting `unclassified` entities and stores the held facts that depended on it.
+
+**Undo** (`undo_proposal(id)`): an automatically stored extraction can be undone as a whole — its links are retracted
+(reason "undone"), entities it created and nothing else uses are tombstoned, attributes it added are removed —
+in one commit; the proposal is marked `undone`. Nothing is deleted (provenance and git keep the history).
+
+## 4.7 After storing
+
+- The message moves to the archive (D-019); its passages get `node_ids` of the entities whose evidence quotes fall
+  in them (word index and passage vectors updated through the content commit).
+- The mentions index gains `how=extracted` lines for entities the extraction used.
+- **Summaries:** each touched entity's `summary` is rebuilt from a template (type, top current facts, counts) —
+  no AI. An AI-written summary is a later option (server executor, Phase 12).
+- Feed entries as in Phase 2 (`proposal.auto_applied` new op, with the held proposal ids).
+
+## 4.8 No AI available; old messages
+
+The sweep (3.6) creates extract tasks for staged messages without one, like triage. Staged messages older than
+`tiers.staged_max_age_hours` with no AI to extract them stay staged and searchable (`search_messages` finds them);
+nothing is discarded. `ingest_status` reports `extract_tasks` and the oldest staged age.
+
+## 4.9 Learning from answers and client-proposed facts (D-021)
+
+- **`propose_facts(source_id, result)`** (tool): a client that found facts in a message itself (e.g. after
+  `search_messages`) submits them in the extract output format; same checks, resolution and review rules,
+  `origin=user`. No server AI, no task.
+- **`learn` task** (kind registered now; started by `ask` in Phase 5): input = the cited passages + the question's
+  entities; output = the extract format; `origin=answer`; each passage learned from once (`content` records it).
+
+## 4.10 Tools and CLI
+
+| Tool | Purpose |
+|---|---|
+| `submit_task` (extract, dedupe) | as for triage; returns follow-up tasks (dedupe) |
+| `propose_facts` | submit facts found in a message yourself |
+| `pending` / `get_proposal` / `confirm` / `reject` (existing) | now mostly single risky items, each with its notes |
+| `undo_proposal` | undo an automatically stored extraction |
+| `reextract` | extract a message again with the current prompt (new proposal beside the old; archive unchanged) |
+| `ingest_status` (extended) | extract and dedupe tasks waiting |
+
+CLI: `kb reextract <user> <source_id>`, `kb undo <user> <proposal_id>`.
+
+## 4.11 Build steps
+
+1. Proposal fields (`notes`, `parent_id`, status `undone`), extract task kind, input builder, prompt.
+2. Code checks 4.4 (each with a unit test from the prototype findings).
+3. Resolution 4.5 + dedupe task.
+4. `split_held` + auto commit + undo (4.6).
+5. After storing (4.7): archive with node_ids, mentions, summaries; sweep extract tasks (4.8).
+6. `propose_facts`, `reextract`, `learn` kind (4.9), tools and CLI.
+7. End-to-end over MCP; re-run the prototype's 54 samples through the client executor and compare with
+   `prototype/FINDINGS.md` (facts found, items held, the known errors); live check.
+
+## 4.12 Tests and acceptance
+
+Unit: each check in 4.4 with its prototype case (wrong retraction refused; "next Monday" from Friday 2026-10-16 →
+2026-10-19; orphan dropped; reversed direction fixed; invented id rejected; unquoted evidence dropped; hedged fact
+held); resolution exact / dotted / nickname → dedupe → suspected link / not_same_as; split_held per risky kind;
+schema approval releases held entities and facts; undo; reextract keeps the old proposal; rebuild unchanged.
+E2E: capture over MCP → triage → extract → facts on `get_node` with the message as source; the 54 prototype
+samples: no fewer facts than the prototype on the 10 personal questions, the three known errors not repeated.
+
+- [ ] Extract is an AI task, follow-up of triage, with code-enforced checks from every prototype finding.
+- [ ] Resolution by lookups; dedupe task only for close names; suspected duplicates wait.
+- [ ] Review by exception: ordinary facts stored at once; each risky item waits on its own; undo works.
+- [ ] Messages archived with passages tagged by entity; summaries rebuilt; mentions extended.
+- [ ] Client-proposed facts and the `learn` kind use the same path.
+- [ ] Every step traced; tests above pass.
+
+---
+
+# Appendix A — Phases 5–13 (summaries; each is specified in full before it is built)
 
 ## A.4 Extraction and review (Phase 4)
 
-- **Extract task** (`kb/prompts/extract.md`, adapted from Graphiti and the prototype prompt v0.1.1): input = staged
-  source + up to 3 earlier sources in its thread + candidate entities (triage mentions, name-index phrase hits,
-  entity meaning search) with their current facts + the merged schema as type definitions + the reference date.
-  Output = `ProposedEntity[]`, `ProposedLink[]` with evidence sentences and stated dates, invalidations, events.
-  Unknown type → `unclassified` + `suggested_type`. Returned as a follow-up of triage (D-022).
-- **Code checks after the task** (from the prototype findings): links of unknown types dropped; reversed directions
-  fixed; new entities used by no link dropped; invalidations must target a link shown in the input and the evidence
-  must name that link's endpoints or type (prototype error #1: a wrong retraction); relative dates ("next Monday")
-  resolved in code from the reference date, not by the AI; dotted table names matched by their last segment.
-- **Resolution:** candidates from the name index (D-018) + entity meaning search; a **dedupe task**
-  (`prompts/dedupe.md`) only when a candidate is close but not exact → `same | different | unsure`; `same` above
-  `resolution.auto_merge_ceiling` → match, otherwise stored as new with a suspected identity link (D-015).
-- **Review by exception** (D-015): `split_held(proposal)` → ordinary items committed at once; each risky item
-  (merge, retraction, overriding invalidation, link < 0.70, new entity type) becomes its own pending proposal.
-- **Summaries** regenerated for touched entities (small task, or kept as a template until a server executor exists).
-- **Passages** of the archived source get `node_ids` of the entities whose evidence they contain.
-- **Learn from answers** (D-021): `learn` task over cited passages, focused on the question's entities; same checks
-  and review rules; `origin=answer`; each passage once.
-- `kb reextract <user> <source_id>` writes a new extraction beside the old (archive stays append-only).
+Specified in full in Phase 4 above.
 
 ## A.5 Answering questions (Phase 5)
 

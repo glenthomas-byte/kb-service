@@ -258,6 +258,22 @@ in `content/connectors.json`) and a file connector (JSON lines in `imports/<user
 5. **Indexes (3.3):** noise is left out of the word index and passage vectors; each derived index is updated
    independently; a passage is embedded once and not again when its message changes tier.
 
+## D-030 — Phase 4 specification: choices beyond D-015 / D-021 / D-022
+
+**Status:** pending review (one at a time with the owner) · **Date:** 2026-10-16 · **Plan:** Phase 4
+
+1. One extract task per kept message (not grouped like triage): a message, its thread and the facts of the people
+   in it fill one prompt.
+2. A fact's evidence must be a quote found in the message, otherwise the fact is dropped (guards against invented
+   facts).
+3. Relative dates ("next Monday") are worked out by code from the message date, overriding the AI's date.
+4. Hedged facts ("I think", "maybe") are held for review like low-confidence ones.
+5. An attribute that would change an existing value waits for review; corrections of attributes are not treated as
+   retractions of facts (prototype error #1).
+6. `undo_proposal` undoes an automatically stored extraction as a whole (non-destructive).
+7. Entity summaries are rebuilt from a template, no AI, until a server executor exists.
+8. `propose_facts` lets a client submit facts it found itself, through the same checks.
+
 ---
 
 ## Open (from plan Appendix D)

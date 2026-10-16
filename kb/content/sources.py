@@ -1,6 +1,7 @@
 """Sources in the content area: tier files and the source index (plan 3.6, D-019).
 
-source_index.jsonl (derived, append-only): one {id, hash, path} line per write or move; the last line per id wins.
+source_index.jsonl (derived, append-only): one {id, hash, path, ext?, ctx?} line per write or move; the last line per
+id wins. ctx = channel + context_ref (the thread), so earlier messages of a thread are found without scanning.
 Loaded into memory once per process; compacted by rebuild."""
 import hashlib
 import threading
@@ -25,14 +26,28 @@ def _index(cp: ContentPaths) -> dict:
     with _cache_lock:
         idx = _cache.get(cp.root)
         if idx is None:
-            idx = {"path": {}, "hash": {}, "ext": {}}
+            idx = {"path": {}, "hash": {}, "ext": {}, "ctx": {}}
             for r in files.read_jsonl(cp.source_index):
-                idx["path"][r["id"]] = r["path"]
-                idx["hash"][r["hash"]] = r["id"]
-                if r.get("ext"):
-                    idx["ext"][r["ext"]] = r["id"]
+                _add(idx, r)
             _cache[cp.root] = idx
         return idx
+
+
+def _add(idx: dict, r: dict) -> None:
+    idx["path"][r["id"]] = r["path"]
+    idx["hash"][r["hash"]] = r["id"]
+    if r.get("ext"):
+        idx["ext"][r["ext"]] = r["id"]
+    if r.get("ctx"):
+        ids = idx["ctx"].setdefault(r["ctx"], [])
+        if r["id"] not in ids:
+            ids.append(r["id"])
+
+
+def index_row(cp: ContentPaths, s: Source, path: Path) -> dict:
+    return {"id": s.id, "hash": s.hash, "path": cp.rel(path),
+            **({"ext": ext_key(s.channel, s.external_id)} if s.external_id else {}),
+            **({"ctx": ctx_key(s.channel, s.context_ref)} if s.context_ref else {})}
 
 
 def forget_cache(cp: ContentPaths) -> None:
@@ -44,10 +59,7 @@ def index_append(cp: ContentPaths, rows: list[dict]) -> None:
     files.append_jsonl_many(cp.source_index, rows)
     idx = _index(cp)
     for r in rows:
-        idx["path"][r["id"]] = r["path"]
-        idx["hash"][r["hash"]] = r["id"]
-        if r.get("ext"):
-            idx["ext"][r["ext"]] = r["id"]
+        _add(idx, r)
 
 
 def by_hash(cp: ContentPaths, h: str) -> str | None:
@@ -56,6 +68,16 @@ def by_hash(cp: ContentPaths, h: str) -> str | None:
 
 def ext_key(channel: str, external_id: str | None) -> str | None:
     return f"{channel}:{external_id}" if external_id else None
+
+
+def ctx_key(channel: str, context_ref: str | None) -> str | None:
+    return f"{channel}:{context_ref}" if context_ref else None
+
+
+def thread(cp: ContentPaths, channel: str, context_ref: str | None) -> list[str]:
+    """Ids of the sources in the same thread, in the order they were stored."""
+    k = ctx_key(channel, context_ref)
+    return list(_index(cp)["ctx"].get(k, [])) if k else []
 
 
 def by_external_id(cp: ContentPaths, channel: str, external_id: str | None) -> str | None:

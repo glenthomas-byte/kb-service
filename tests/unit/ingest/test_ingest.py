@@ -3,6 +3,7 @@ import pytest
 
 from kb.content import sources as src_mod
 from kb.content.layout import ContentPaths
+from kb.ingest import triage
 from kb.ingest.raw import RawItem
 from kb.schema.models import Participant
 from kb.services import context
@@ -70,6 +71,7 @@ def test_no_scans_of_stored_entities(user, people, monkeypatch):
     reads = []
     real = names._read_bucket
     monkeypatch.setattr(names, "_read_bucket", lambda p: reads.append(p.name) or real(p))
+    monkeypatch.setattr(triage, "_me", lambda c: None)   # triage's own lookup of "me" is a separate step
     ingest(user, [RawItem(text="Priya Raman met Dana at Acme.")])
     assert len(reads) == len(set(reads))                  # each bucket file read at most once per item
 

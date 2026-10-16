@@ -9,7 +9,8 @@ storage:
   archive_level: 9
 
 tiers:
-  inbox_max_age_minutes: 120       # sweep forces triage after this
+  inbox_max_age_minutes: 120       # after this the sweep applies untriaged_policy
+  untriaged_policy: wait           # wait (stay in the inbox until an AI sorts it) | stage (move on unsorted)
   staged_max_age_hours: 24         # sweep forces extraction or archive-as-noise
   hot_vector_retention_days: 3
 
@@ -38,6 +39,7 @@ embedding:
 llm_tasks:                         # D-022: who does each thinking step, in order of preference
   lease_seconds: 600
   max_attempts: 3
+  triage_batch_size: 10            # messages per triage task for bulk imports (a typed note gets its own task)
   executors:
     triage: [client]
     extract: [client]

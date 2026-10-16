@@ -29,17 +29,30 @@ class Kind:
 
 
 _REGISTRY: dict[str, Kind] = {}
+_PIPELINES = ("kb.ingest.triage",)          # modules that register kinds when imported
+_loaded = False
 
 
 def register(kind: Kind) -> None:
     _REGISTRY[kind.name] = kind
 
 
+def _load() -> None:
+    global _loaded
+    if not _loaded:
+        _loaded = True
+        import importlib
+        for m in _PIPELINES:
+            importlib.import_module(m)
+
+
 def get(name: str) -> Kind | None:
+    _load()
     return _REGISTRY.get(name)
 
 
 def names() -> list[str]:
+    _load()
     return sorted(_REGISTRY)
 
 

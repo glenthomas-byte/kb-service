@@ -34,7 +34,7 @@ def test_rest_call_is_traced(api, emb, user):
 def test_save_path_traced(api, emb):
     r = api.post("/api/capture", json={"text": "hello"})
     t = api.get(f"/api/traces/{r.headers['x-trace-id']}").json()
-    assert [s["component"] for s in t["step_list"]] == ["pipeline", "entity_match", "content"]
+    assert [s["component"] for s in t["step_list"]] == ["pipeline", "entity_match", "content", "tasks"]
 
 
 def test_refused_requests_leave_no_trace(api, emb, monkeypatch, tmp_path, users_root):

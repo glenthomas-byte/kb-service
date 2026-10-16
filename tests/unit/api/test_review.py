@@ -42,9 +42,10 @@ def _proposal(api, emb, user="u1"):
 # ---------------------------------------------------------------- capture
 def test_capture_and_duplicate(api, user):
     a = api.post("/api/capture", json={"text": "hello world", "channel": "chat"}).json()
-    assert a["tier"] == "inbox" and not a["duplicate"] and a["tasks"] == []
+    assert a["tier"] == "inbox" and not a["duplicate"]
+    assert [(t["kind"], t["status"]) for t in a["tasks"]] == [("triage", "claimed")] and a["how_to"]
     b = api.post("/api/capture", json={"text": "hello world"}).json()
-    assert b["duplicate"] and b["source_id"] == a["source_id"]
+    assert b["duplicate"] and b["source_id"] == a["source_id"] and b["tasks"] == []     # no second task
     assert (ContentPaths.for_user(user).inbox / f"{a['source_id']}.json").exists()
     assert api.post("/api/capture", json={"text": ""}).status_code == 422
 

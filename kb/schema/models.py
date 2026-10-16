@@ -172,6 +172,7 @@ class Source(Model):
     author_weight: float = 1.0
     participants: list[Participant] = []      # people on the message (headers, attendees, thread members)
     external_id: str | None = None            # id in the origin system (Slack ts, email Message-ID) for dedupe
+    ingested_at: Timestamp | None = None      # when it reached the inbox (received_at can be years earlier)
     mentions: list[SourceMention] = []        # known entities involved; truth for the mentions index (D-020)
     text: str
     content_pointers: list[ContentPointer] = []
@@ -332,6 +333,7 @@ class ContentManifest(Model):
     cursors: dict[str, str] = {}              # "slack:<channel_id>" → last ts; truth
     derived_dirty: bool = False
     last_sweep: Timestamp | None = None
+    domains: list[str] = []                   # (derived) domains triage has used, offered to the next triage
     jobs: list[JobRecord] = []
 
 

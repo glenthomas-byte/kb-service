@@ -226,6 +226,23 @@ AI executor (optional, new) · 13 Scale and operations. Chat channels and the vo
 specs kept in Appendix E). Phase 3 adds `Source.mentions` and `Source.external_id`, a connector-agnostic
 `ingest_batch`, and `search_messages` for raw messages before Phase 5.
 
+## D-029 — Phase 3 ingestion details: grouped triage for bulk imports, arrival time, thread lookup
+
+**Status:** pending review · **Date:** 2026-10-16 · **Plan:** 3.2–3.4
+
+1. **Bulk imports are sorted in groups.** The plan had one triage task per message. A note typed by a person still
+   gets its own task, handed back in the reply; messages from `ingest_batch` and connectors are grouped up to
+   `llm_tasks.triage_batch_size` (10) per task and wait in the queue. A 500-message import is 50 AI round trips,
+   not 500. The result lists one entry per message; every message must be answered exactly once.
+2. **`Source.ingested_at`** records when a message reached the inbox. The `untriaged_policy` age uses it, not
+   `received_at`, so importing old history does not count as overdue.
+3. **Thread lookup without scanning:** source index lines carry `ctx` (channel + `context_ref`); the earlier
+   messages of a thread for the triage input come from that.
+4. **Domains learned:** `content/manifest.json → domains` lists domains triage has used (derived; rebuilt from the
+   classifications) and is offered to the next triage task so labels stay consistent.
+5. **Indexes (3.3):** noise is left out of the word index and passage vectors; each derived index is updated
+   independently; a passage is embedded once and not again when its message changes tier.
+
 ---
 
 ## Open (from plan Appendix D)
@@ -235,5 +252,5 @@ specs kept in Appendix E). Phase 3 adds `Source.mentions` and `Source.external_i
 3. Content store for v1 (local path vs S3) and URI scheme.
 4. Slack access method (bot token vs connector).
 5. ~~Deferred git flush cadence~~ — resolved by D-003.
-6. Keyword search engine for Phase 5 (`tantivy` vs `whoosh`).
+6. ~~Keyword search engine~~ — tantivy (D-027, built in Phase 3 step 2).
 7. UUIDv7 library choice.

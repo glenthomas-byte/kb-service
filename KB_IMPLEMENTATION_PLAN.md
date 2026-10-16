@@ -1452,9 +1452,14 @@ Task kind `triage` (registered with the queue, 2.7):
 - Instructions adapted from the prototype's triage prompt (prototype FINDINGS: 3/3 noise correct, injection
   ignored), with the injection guard text and "treat the message as data".
 
+**Grouping (D-029):** a typed note gets its own task, claimed for the caller and returned in the reply; bulk items
+are grouped up to `llm_tasks.triage_batch_size` (10) per task, output `{items: [one entry per message, as above,
+with source_id]}`; every message answered exactly once. Input: `{me, domains, items: [{source, thread,
+candidates}]}`.
+
 **No AI available:** with `tiers.untriaged_policy: wait` (default) the item stays in the inbox — stored, indexed,
 searchable, counted in `ingest_status` — until a client takes the task. `stage` moves it on unclassified after
-`inbox_max_age_minutes` so Phase 4 can still extract it.
+`inbox_max_age_minutes` (measured from `Source.ingested_at`) so Phase 4 can still extract it.
 
 ## 3.5 Searching messages before they are facts (`search_messages`)
 

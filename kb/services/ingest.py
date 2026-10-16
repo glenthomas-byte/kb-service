@@ -1,7 +1,8 @@
 """The one ingest path (plan 3.2): capture, ingest_batch and connectors all come through here.
 
 For each item: dedupe (external id, then content hash, also within the batch) → who is involved (name index only)
-→ written to content/inbox in one content commit. Indexing (3.3) and the triage task (3.4) follow in later steps."""
+→ written to content/inbox in one content commit, which also indexes it (3.3) → triage task(s) (3.4): handed back
+to the caller when a person typed it (interactive), otherwise left waiting in the queue."""
 from pydantic import BaseModel, Field
 
 from kb import timeutil, trace
@@ -9,10 +10,12 @@ from kb.content import sources as src_mod
 from kb.content.store import ContentCommitSet, commit_content
 from kb.ids import uuid7
 from kb.ingest import mentions as mentions_mod
+from kb.ingest import triage
 from kb.ingest.raw import RawItem
 from kb.schema.models import Source
 from kb.services.context import ctx, embedder
 from kb.services.errors import KbError
+from kb.services.tasks import HOW_TO
 from kb.tasks.models import LLMTask
 
 MAX_BATCH = 500
@@ -30,6 +33,8 @@ class IngestOut(BaseModel):
     stored: int = 0
     duplicates: int = 0
     tasks: list[LLMTask] = Field(default_factory=list)     # AI tasks for the caller to do now (interactive)
+    how_to: str | None = None
+    triage_tasks_waiting: int = 0                           # bulk: sorting tasks queued (next_tasks hands them out)
 
 
 def ingest(user_id: str, items: list[RawItem], interactive: bool = False, by: str = "user") -> IngestOut:
@@ -40,6 +45,7 @@ def ingest(user_id: str, items: list[RawItem], interactive: bool = False, by: st
         raise KbError("validation", f"at most {MAX_BATCH} items per call", "send them in several batches")
     split = c.split
     out = IngestOut()
+    now = timeutil.now_utc()
     new: list[Source] = []
     batch_hash: dict[str, str] = {}
     batch_ext: dict[str, str] = {}
@@ -60,7 +66,7 @@ def ingest(user_id: str, items: list[RawItem], interactive: bool = False, by: st
                 notes += n
                 text = mentions_mod.from_text(c.kp, it.text, split, skip={m.entity_id for m in meta})
                 s = Source(id=uuid7(), tier="inbox", channel=it.channel, priority=it.priority,
-                           received_at=it.received_at or timeutil.now_utc(), reference_time=it.reference_time,
+                           received_at=it.received_at or now, ingested_at=now, reference_time=it.reference_time,
                            context_ref=it.context_ref, author=it.author, participants=it.participants, text=it.text,
                            content_pointers=it.content_pointers, hash=h, external_id=it.external_id,
                            mentions=meta + text)
@@ -77,6 +83,11 @@ def ingest(user_id: str, items: list[RawItem], interactive: bool = False, by: st
         if new:
             commit_content(ContentCommitSet(user_id=user_id, reason="ingest", by=by, sources_put=new),
                            embedder=embedder())
+            tasks = triage.create_tasks(user_id, new, interactive)
+            if interactive:
+                out.tasks, out.how_to = tasks, HOW_TO
+            else:
+                out.triage_tasks_waiting = len(tasks)
         out.stored = len(new)
         st["summary"] = f"{out.stored} stored, {out.duplicates} duplicate(s)"
     return out

@@ -59,9 +59,14 @@ agent (needs the owner's Claude account). Tests: 90.
   index (D-020) with merges / deletions applied from the knowledge feed (`apply_knowledge_feed`, cursor in the
   content manifest; called by the sweep in step 5); noise left out of search; rebuild regenerates both and replays
   merges (7 tests)
-- ☐ 3. Triage as an AI task (prompt, checks, staged / noise moves); `untriaged_policy`
+- ☑ 3. Triage as an AI task: `kb/ingest/triage.py` + `kb/prompts/triage.md`; input = message, earlier thread
+  messages, candidates (mentions + meaning search ≥ 0.6), the user's own entry, known domains; checks (ids only from
+  candidates, noise ⇒ not relevant, every message answered once); relevant → staged, otherwise archived as noise;
+  typed notes get their task back at once, bulk imports grouped 10 per task (D-029); `stage_overdue` for
+  `untriaged_policy: stage` (11 tests)
 - ☐ 4. `search_messages`, `get_source`, `ingest_status`
-- ☐ 5. Sweep + scheduler
+- ☐ 5. Sweep + scheduler (also: create triage tasks for inbox messages that have none — e.g. stored before step 3
+  or whose task failed)
 - ☐ 6. Connector framework; Slack (access method D-028)
 - ☐ 7. Rebuild additions, end-to-end tests, live check through Claude Code
 

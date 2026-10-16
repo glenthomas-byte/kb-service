@@ -164,17 +164,19 @@ def _content(cp: ContentPaths, embedder: Embedder, verify_only: bool, report: Re
     report.removed_temps += [str(p) for p in files.remove_orphan_temps(cp.root)]
     rows, tiers, hot, chunk_rows = [], Counter(), [], []
     mention_lines: dict[str, list[dict]] = {}
+    domains: list[str] = []
     if not verify_only:
         text_mod.reset(cp.text_index)
         mentions_mod.reset(cp)
     words, batch = None if verify_only else content_store.text_index(cp), []
     for p, s in src_mod.iter_all(cp):
-        rows.append({"id": s.id, "hash": s.hash, "path": cp.rel(p),
-                     **({"ext": src_mod.ext_key(s.channel, s.external_id)} if s.external_id else {})})
+        rows.append(src_mod.index_row(cp, s, p))
         tiers[s.tier] += 1
         if s.tier in ("inbox", "staged"):
             hot.append(s)
         chunk_rows += [(r, s.id, r.year) for r in content_store.passage_rows(s)]
+        if s.classification and s.classification.domain not in domains:
+            domains.append(s.classification.domain)
         for eid, line in mentions_mod.lines_for(s).items():
             mention_lines.setdefault(eid, []).append(line)
         if words is not None:
@@ -188,6 +190,7 @@ def _content(cp: ContentPaths, embedder: Embedder, verify_only: bool, report: Re
     manifest = content_store.load_manifest(cp)
     if not verify_only:
         report.mention_entities = mentions_mod.build(cp, mention_lines)
+        manifest.domains = [d for d in domains if d not in ("personal", "business")][:100]
         files.write_atomic(cp.source_index, "".join(
             json.dumps(r, sort_keys=True) + "\n" for r in sorted(rows, key=lambda r: r["id"])).encode())
         src_mod.forget_cache(cp)

@@ -131,7 +131,7 @@ Prototype evidence (2026-10-15, `prototype/FINDINGS.md`): the 3 business questio
 
 ## D-017 — Questions are broken down first; clients may supply the breakdown
 
-**Status:** pending review · **Date:** 2026-10-16 · **Plan:** A.5
+**Status:** accepted (owner's design, 2026-10-16) · **Date:** 2026-10-16 · **Plan:** A.5
 
 The prototype matched names by scanning every stored entry and handed the AI every fact about the matches; traces showed type errors ("Dev" matched a `dev.` table) and it cannot scale to a full lifelog (email, calls, calendar) or many users. Decided with the owner:
 
@@ -164,6 +164,31 @@ Per user, `knowledge/` holds what is known (entities and their facts, events, pr
 **Status:** accepted · **Date:** 2026-10-16 · **Plan:** A.5, 6 (`retrieval.learn_min_confidence`)
 
 When an answer had to come from raw messages (no stored fact covered it), the cited passages are extracted, focused on the question's entities, into an ordinary proposal whose provenance is the message, never the AI's answer, so the next question is answered from the entity's facts. Defaults recommended and accepted: it runs in the background right after the answer is returned, so answers are not slowed; approval follows whatever D-015 decides, and such proposals are marked "learned from a question" in review. Each passage is learned from once; skipped when the answer cites nothing or is not confident. A client using `retrieve` may submit its own extraction via `propose_facts`, so the server spends no tokens.
+
+## D-022 — Thinking steps are AI tasks; the client's AI does them by default
+
+**Status:** accepted · **Date:** 2026-10-16 · **Plan:** 2.8, 4, 5, 6 (`llm_tasks`), 7
+
+Owner's design. Every pipeline splits into mechanical steps (server code) and thinking steps (triage, extract, dedupe, decompose, compose, learn). Each thinking step is an `LLMTask` with instructions, input and an output schema. Executors do tasks: the connected client's AI by default (inline, or `next_tasks` / `submit_task` for queued work), a server LLM when configured, or MCP sampling. All entry points (REST, MCP, WebSocket, scheduler) call the same service functions. Results are validated identically whoever produced them and record executor, model and prompt version. Switching to a server AI later is a configuration change. Unattended bulk work (email, Slack, Zoom) is stored and indexed immediately and searchable; its thinking tasks wait for a client session or a configured server executor.
+
+## D-023 — One FastAPI app serves REST, MCP and WebSocket
+
+**Status:** accepted · **Date:** 2026-10-16 · **Plan:** 3, 5, 7 (Phase 2)
+
+From the prototype, at the owner's request: a single FastAPI application exposes the REST API under `/api`, MCP at `/mcp` (every REST endpoint published as an MCP tool by a bridge, so each action is defined once) and a WebSocket at `/ws` for live progress and traces. Replaces the plan's standalone FastMCP server. Every request is traced.
+
+## D-024 — Build defaults for the open technical choices
+
+**Status:** pending review · **Date:** 2026-10-16 · **Plan:** Appendix D, 6
+
+Chosen so building can start; each can be changed later behind its interface.
+1. **Embeddings:** local `fastembed`, `BAAI/bge-small-en-v1.5` (384 dimensions) — no key, no cost; API provider later.
+2. **Server LLM:** none required (D-022); Groq and Anthropic executors in Phase 4.
+3. **Content store:** local path under `users/<id>/content/` for v1.
+4. **Slack access:** decided in Phase 3.
+5. **Word index:** tantivy (file-based, rebuildable).
+6. **UUIDv7:** a small in-house function (RFC 9562 layout), no dependency.
+7. **Environment:** Python 3.12, `venv` + `pyproject.toml` (uv-compatible).
 
 ---
 

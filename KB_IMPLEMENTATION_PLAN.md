@@ -97,6 +97,33 @@ Content is not versioned in git: archived files are immutable (never edited, onl
 
 All mutations go through `kb.store.commit(CommitSet)`. MCP tools, jobs, scripts, importers, UI: no exceptions. The commit function owns locking, atomic writes, derived-file updates, the change feed, and the git commit.
 
+### 2.8 Thinking steps are tasks; any AI can do them (D-022)
+
+Every pipeline is a sequence of **mechanical steps** (server code, no AI: store, index, look up names, resolve,
+filter, search, re-rank, validate, apply review rules, commit) and **thinking steps** (triage, extract, compare
+duplicates, break a question down, write an answer, learn from cited passages). A thinking step is an **AI task**
+with a fixed contract:
+
+```
+LLMTask {id, user_id, kind, instructions (prompt text + version), input (context JSON),
+         output_schema (JSON Schema), status: waiting|claimed|done|failed|expired,
+         lease_until, attempts, executor, model, result, error, created_at, done_at, parent_ref}
+```
+
+**Executors** do tasks and return JSON matching `output_schema`; the server validates every result the same way
+whoever produced it, records `executor` + `model` + prompt version, then continues the pipeline:
+
+| Executor | How it gets tasks | Available |
+|---|---|---|
+| `client` (default) | the connected client's AI, via MCP/REST: inline in the response of the call that needs it, or `next_tasks` / `submit_task` for queued work | while a client is connected |
+| `server` | a worker calls a configured LLM provider (Groq, Anthropic…) with the same instructions and schema | when configured (Phase 4) |
+| `sampling` | the server asks the connected client to run the prompt (MCP sampling) | if the client supports it |
+
+`llm_tasks.executors.<kind>` lists executors in order of preference; switching from client to server AI is a
+configuration change. All entry points — REST, MCP, WebSocket, scheduler — call the same service functions
+(`kb.services`); none contains pipeline logic. Claimed tasks have a lease (`llm_tasks.lease_seconds`); expired
+leases return the task to `waiting`. Server executors are subject to the per-user cost cap.
+
 ---
 
 ## 3. Architecture overview
@@ -165,9 +192,9 @@ External (out of scope, pointed to): content store for documents/images/SQL; obj
 
 ## 4. Conventions (apply to every phase)
 
-1. **Package layout:** single package `kb/` with sub-packages `store`, `schema`, `mcp`, `ingest`, `extract`, `retrieve`, `correct`, `jobs`, `channels`, `ui`, `voice`, `cli`.
+1. **Package layout:** single package `kb/` with sub-packages `store`, `schema`, `services`, `tasks`, `api`, `ingest`, `extract`, `retrieve`, `correct`, `jobs`, `channels`, `ui`, `voice`, `cli`.
 2. **Prompts are files:** `kb/prompts/<name>.md` with a YAML front-matter header `{name, version, model_hint, adapted_from}`. The `version` and model used are recorded on every artifact the prompt produces.
-3. **LLM out of the core:** `kb.store` and `kb.schema` know nothing about prompts or models. They accept validated Pydantic objects.
+3. **LLM out of the core:** `kb.store` and `kb.schema` know nothing about prompts or models. They accept validated Pydantic objects. Thinking steps are `LLMTask`s (D-022, `kb.tasks`); only executors talk to LLM providers.
 4. **Fakes for tests:** `FakeLLM` (returns canned structured outputs keyed by prompt name + fixture ID) and `FakeEmbedder` (deterministic hash-based vectors). Unit tests never call the network.
 5. **IDs:** UUIDv7 strings for all records (time-ordered, globally unique). Never reuse or renumber.
 6. **Time:** all timestamps ISO-8601 with timezone, UTC in storage. Dates known only to day precision are stored as `YYYY-MM-DD`; partial dates (year only) as `YYYY` with a `precision` field where relevant.
@@ -229,10 +256,16 @@ kb-service/
 │   │   ├── decompose.md
 │   │   ├── compose.md
 │   │   └── classify_correction.md
-│   ├── mcp/
-│   │   ├── server.py            # FastMCP app, transport, auth
-│   │   ├── tools/               # one module per tool
-│   │   └── io.py                # input/output Pydantic models
+│   ├── services/                # the only pipeline logic; called by api, cli, jobs (D-022)
+│   ├── tasks/
+│   │   ├── models.py            # LLMTask, TaskKind, output schemas
+│   │   ├── queue.py             # create / claim (lease) / submit / expire
+│   │   └── executors/           # client.py, server.py (providers), sampling.py
+│   ├── api/
+│   │   ├── app.py               # FastAPI app: REST /api, MCP /mcp, WebSocket /ws (D-023)
+│   │   ├── mcp_bridge.py        # REST endpoints published as MCP tools
+│   │   ├── routes/              # one module per area
+│   │   └── io.py                # request/response Pydantic models
 │   ├── ingest/
 │   │   ├── episodes.py          # Source/Episode construction
 │   │   ├── capture.py           # chat capture path
@@ -293,9 +326,20 @@ llm:
   daily_cost_cap_usd_per_user: 1.00 # placeholder; set from the Phase 3 estimate (Appendix D #2)
 
 embedding:
-  provider: api
-  model: voyage-3                  # recorded in manifest; change triggers rebuild
-  dimensions: 1024
+  provider: local                  # D-024: fastembed, no API key; `api` later
+  model: BAAI/bge-small-en-v1.5    # recorded in manifest; change triggers rebuild
+  dimensions: 384
+
+llm_tasks:                         # D-022: who does each thinking step, in order of preference
+  lease_seconds: 600
+  executors:
+    triage: [client]
+    extract: [client]
+    dedupe: [client]
+    decompose: [client]
+    compose: [client]
+    learn: [client]
+  server_provider: null            # e.g. groq / anthropic, with per-kind models (Phase 4)
 
 resolution:
   alias_match_min: 0.92            # normalized string similarity
@@ -337,9 +381,9 @@ logging:
 | # | Phase | Produces | Depends on |
 |---|---|---|---|
 | 1 | Foundations: data model and raw-file store | models, user directory, `commit`, `rebuild`, git, Lance wrapper, CLI | — |
-| 2 | MCP server | FastMCP server, all tool signatures, read tools live, write tools wired to `commit` | 1 |
+| 2 | API server + tasks | one FastAPI app: REST, MCP (generated from REST), WebSocket (D-023); service layer; LLM task queue with the client executor (D-022); read tools live, write tools wired to `commit` | 1 |
 | 3 | Ingestion | episodes, inbox/staged/archive tiers, chat capture, Slack puller, triage, hot table, sweep | 1, 2 |
-| 4 | Extraction, resolution, invalidation, commit | extractor, dedupe, invalidation prompts; proposals; auto-confirm; full commit | 3 |
+| 4 | Extraction, resolution, invalidation, commit | extract / dedupe / invalidation tasks; proposals; review by exception (D-015); full commit; server executor (optional) | 3 |
 | 5 | Retrieval | decompose, graph walk, bitemporal filter, scoped vector search, RRF fuzzy path, compose, answer records | 4 |
 | 6 | Correction | classify, echo, apply via commit, test cases, re-answer | 5 |
 | 7 | Chat channels | OpenClaw agent per user, identity mapping, conversation contracts | 2, 5, 6 |

@@ -100,6 +100,16 @@ def seed(user_id: str, fixture: Path = typer.Option(..., "--fixture"), embedder:
     typer.echo(f"committed {r.sha} ({len(r.written_paths)} files)")
 
 
+@app.command("serve")
+def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8765), embedder: str = EmbedOpt):
+    """Run the server: REST /api, MCP /mcp, WebSocket /ws (D-023)."""
+    import uvicorn
+    from kb.services import context
+    if embedder:
+        context.set_embedder(_emb(embedder))
+    uvicorn.run("kb.api.app:app", host=host, port=port, log_level="info")
+
+
 def main():
     app()
 

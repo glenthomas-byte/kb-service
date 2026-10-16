@@ -1,0 +1,129 @@
+"""Read services (plan 2.5): find, get_node, schema_get. Live on Phase 1 data."""
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from kb import timeutil
+from kb.schema import registry
+from kb.schema.models import EncounterSummary, Entity, Event, Link, dump
+from kb.services.context import ctx, embedder
+from kb.services.errors import KbError, not_found
+from kb.store import events as events_mod
+from kb.store import links as links_mod
+from kb.store import names, nodes
+from kb.store.vectors import EntityVectors
+
+MIN_HITS_BEFORE_VECTORS = 3
+VECTOR_MIN_SCORE = 0.6
+
+
+# ---------------------------------------------------------------- find
+class FindMatch(BaseModel):
+    id: str
+    type: str
+    name: str
+    score: float
+    method: Literal["exact", "alias", "segment", "prefix", "fuzzy", "vector"]
+    label: str
+
+
+class FindOut(BaseModel):
+    matches: list[FindMatch] = Field(default_factory=list)
+
+
+def find(user_id: str, name: str, type: str | None = None, limit: int = 10, use_vectors: bool = True) -> FindOut:
+    c = ctx(user_id)
+    if type is not None and type not in c.schema.entity_types:
+        raise KbError("validation", f"unknown entity type {type!r}", "call schema_get for the list of types")
+    split = c.split
+    found: dict[str, tuple[float, str]] = {}
+    for eid, score, method in names.find_by_name(c.kp, name, type, split):
+        found.setdefault(eid, (score, method))
+    if use_vectors and len(found) < MIN_HITS_BEFORE_VECTORS:
+        emb = embedder()
+        vec = EntityVectors(c.kp.vectors, emb.model_name, emb.dimensions)
+        for t, eid, score in vec.search(emb.embed([name])[0], k=limit, type_=type):
+            if score >= VECTOR_MIN_SCORE and eid not in found:
+                found[eid] = (round(score * 80, 1), "vector")
+    out = []
+    for eid, (score, method) in sorted(found.items(), key=lambda kv: (-kv[1][0], kv[0]))[:limit]:
+        try:
+            e = nodes.load_node(c.kp, eid, follow_merges=False)
+        except nodes.NodeNotFound:
+            continue
+        if e.tombstone:
+            continue
+        out.append(FindMatch(id=e.id, type=e.type, name=e.name, score=score, method=method,
+                             label=(e.summary or e.name)[:80]))
+    return FindOut(matches=out)
+
+
+# ---------------------------------------------------------------- get_node
+class ProvenanceSummary(BaseModel):
+    source_count: int
+    first_recorded: datetime | None = None
+    last_recorded: datetime | None = None
+
+
+class NodeOut(BaseModel):
+    entity: dict                                    # Entity JSON with links filtered as requested
+    redirected_from: str | None = None              # the id asked for, when it had been merged into this one
+    encounter_summary: list[EncounterSummary] = Field(default_factory=list)
+    recent_events: list[Event] = Field(default_factory=list)
+    provenance_summary: ProvenanceSummary
+    links_hidden: int = 0                           # closed / retracted / not-believed links left out
+
+
+def _keep(l: Link, include_closed: bool, as_of: datetime | None) -> bool:
+    if as_of is not None:
+        return links_mod.is_believed(l, as_of) and (include_closed or links_mod.is_current(l, as_of))
+    return include_closed or links_mod.is_current(l)
+
+
+def get_node(user_id: str, id: str, include_closed_links: bool = False, include_encounters: bool = True,
+             as_of: datetime | None = None) -> NodeOut:
+    c = ctx(user_id)
+    if as_of is not None and as_of.tzinfo is None:
+        raise KbError("validation", "as_of must include a timezone, e.g. 2026-06-01T00:00:00Z")
+    try:
+        e = nodes.load_node(c.kp, id)
+    except nodes.NodeNotFound:
+        raise not_found(f"entity {id}", "use find(name) to look up ids") from None
+    except nodes.MergeCycle as ex:
+        raise KbError("conflict", str(ex), "repair the merge chain with an explicit merge") from None
+    kept = [l for l in e.links if _keep(l, include_closed_links, as_of)]
+    provs = [p for l in e.links for p in l.provenance] + list(e.provenance)
+    recorded = sorted(p.recorded_at for p in provs)
+    ent = dump(e.model_copy(update={"links": sorted(kept, key=lambda l: (l.type, l.id))}))
+    recent = []
+    if include_encounters:
+        recent = [ev for ev in events_mod.read_hot(c.kp) if e.id in ev.participants or ev.context_id == e.id]
+        recent = sorted(recent, key=lambda ev: timeutil.sort_key(ev.occurred_on), reverse=True)[:50]
+    return NodeOut(entity=ent, redirected_from=id if e.id != id else None,
+                   encounter_summary=e.encounter_summary if include_encounters else [],
+                   recent_events=recent,
+                   provenance_summary=ProvenanceSummary(source_count=len({p.source_id for p in provs}),
+                                                        first_recorded=recorded[0] if recorded else None,
+                                                        last_recorded=recorded[-1] if recorded else None),
+                   links_hidden=len(e.links) - len(kept))
+
+
+# ---------------------------------------------------------------- schema_get
+class SchemaOut(BaseModel):
+    schema_version: str
+    entity_types: dict[str, dict]
+    link_types: dict[str, dict]
+    synonyms: dict[str, dict[str, str]]
+
+
+def schema_get(user_id: str) -> SchemaOut:
+    """Merged schema with every type tagged base | user (| pending from Phase 4)."""
+    c = ctx(user_id)
+    base = registry.load_base()
+    merged = c.schema
+    tag = lambda kind, name: "base" if name in getattr(base, kind) else "user"
+    return SchemaOut(schema_version=merged.schema_version,
+                     entity_types={n: {**d, "origin": tag("entity_types", n)} for n, d in merged.entity_types.items()},
+                     link_types={n: {**d, "origin": tag("link_types", n)} for n, d in merged.link_types.items()},
+                     synonyms=merged.synonyms)

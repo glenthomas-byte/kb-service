@@ -1,0 +1,40 @@
+"""The application (plan 2.1, D-023): REST under /api; MCP at /mcp and WebSocket at /ws are added in later steps."""
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from kb import __version__, config
+from kb.api.routes import read
+from kb.logging import get_logger
+from kb.services.errors import KbError
+
+log = get_logger(__name__)
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="kb-service", version=__version__,
+                  description="Personal knowledge base: REST /api, MCP /mcp, WebSocket /ws")
+
+    @app.exception_handler(KbError)
+    async def kb_error(_: Request, e: KbError):
+        return JSONResponse(status_code=e.status, content={"error": e.to_dict()})
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_: Request, e: RequestValidationError):
+        reasons = "; ".join(f"{'.'.join(str(x) for x in err['loc'][1:])}: {err['msg']}" for err in e.errors())
+        return JSONResponse(status_code=422, content={"error": {"code": "validation", "message": reasons}})
+
+    @app.exception_handler(Exception)
+    async def internal_error(_: Request, e: Exception):
+        log.error("unhandled error", error=f"{type(e).__name__}: {e}")
+        return JSONResponse(status_code=500, content={"error": {"code": "internal", "message": f"{type(e).__name__}"}})
+
+    @app.get("/health", include_in_schema=False)
+    def health():
+        return {"status": "ready", "version": __version__, "auth": config.get("auth", "mode", default="local")}
+
+    app.include_router(read.router)
+    return app
+
+
+app = create_app()

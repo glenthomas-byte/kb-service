@@ -23,11 +23,17 @@ Status: ☐ not started · ◐ in progress · ☑ done (tests passing)
 
 Plan acceptance checklist (1.16): all items met; deviations recorded in D-025.
 
-## Phase 2 — API server and AI tasks
-- ☐ Service layer (`kb/services`) — the only pipeline logic
-- ☐ FastAPI app: REST `/api`, MCP `/mcp` (bridge), WebSocket `/ws`, tracing (D-023)
-- ☐ LLM task model, queue with leases, client executor (`next_tasks` / `submit_task`, inline tasks) (D-022)
-- ☐ Read tools live; write tools wired to `commit`; tests
+## Phase 2 — API server and AI tasks ◐
+- ☑ 1. Plan section rewritten for D-022 / D-023 (`540a551`)
+- ☑ 2. Server skeleton (`kb/api`), service layer (`kb/services`), read tools `find`, `get_node`, `schema_get`;
+  error format; local-mode user resolution; `kb serve` (9 API tests)
+- ☐ 3. MCP at `/mcp` generated from REST; Claude Code connected
+- ☐ 4. Access tokens (token mode), rate limits, isolation
+- ☐ 5. AI task queue (D-022): model, leases, `next_tasks` / `submit_task` / `release_task`, `test.echo`
+- ☐ 6. Review tools: `pending`, `get_proposal`, `confirm`, `reject`, `merge`, `reject_merge`, `split`,
+  `schema_propose`, `capture`, `feed_read`, `query_schema`, stubs
+- ☐ 7. Tracing + WebSocket
+- ☐ 8. Full tests, evaluation file, switch port 8765 from the prototype to the new server
 
 ## Phase 3 — Ingestion
 - ☐ Sources in `content/` (inbox → staged → archive by channel), source index (D-019)

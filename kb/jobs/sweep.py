@@ -6,8 +6,8 @@
   3. triage tasks for inbox messages that have none (stored before triage existed, or their task failed)
   4. untriaged_policy (move on unsorted after inbox_max_age_minutes, when set to `stage`)
   5. prune the recent-messages vectors (hot table) and old traces
-  6. record last_sweep and a job record with counts
-(Connectors that are due run here from step 6 of Phase 3.)"""
+  6. run connectors that are due (content/connectors.json)
+  7. record last_sweep and a job record with counts"""
 from datetime import timedelta
 
 from pydantic import BaseModel, Field
@@ -33,6 +33,8 @@ class SweepReport(BaseModel):
     messages_given_triage: int = 0
     moved_on_unsorted: int = 0
     traces_pruned: int = 0
+    connector_runs: int = 0
+    connector_stored: int = 0
     inbox: int = 0
     staged: int = 0
     triage_waiting: int = 0
@@ -91,9 +93,18 @@ def sweep(user_id: str, now=None, channel: str = "scheduler") -> SweepReport:
             r.traces_pruned = trace.prune(user_id)
             return f"recent-message vectors older than {days} days dropped; {r.traces_pruned} old traces removed"
 
+        def connectors():
+            from kb.connectors import base
+            runs = base.run_due(user_id, now)
+            r.connector_runs, r.connector_stored = len(runs), sum(x.stored for x in runs)
+            failed = [f"{x.connector}:{x.scope}: {x.error}" for x in runs if x.error]
+            if failed:
+                raise RuntimeError("; ".join(failed))
+            return f"{len(runs)} run(s), {r.connector_stored} stored"
+
         for name, fn in (("expire task leases", leases), ("follow merges in the mentions index", mentions),
                          ("triage tasks for messages without one", missing_triage),
-                         ("untriaged policy", untriaged), ("prune", prune)):
+                         ("untriaged policy", untriaged), ("prune", prune), ("connectors", connectors)):
             _part(r, name, fn)
 
         with trace.step("content", "sweep: record") as st:

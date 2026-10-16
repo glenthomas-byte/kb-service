@@ -73,7 +73,11 @@ agent (needs the owner's Claude account). Tests: 90.
   prune recent-message vectors and old traces; last_sweep + job record; each part independent, traced. Scheduler
   (`kb/jobs/scheduler.py`, APScheduler) sweeps every user every 15 min inside `kb serve` (`--no-scheduler` to turn
   off). CLI `kb sweep <user>`, `kb ingest status <user>` (8 tests)
-- ☐ 6. Connector framework; Slack (access method D-028)
+- ☑ 6. Connector framework (`kb/connectors/base.py`: pull with cursors advanced only after storing, push,
+  schedules in `content/connectors.json` run by the sweep, failures recorded); file connector (`imports/<user>/`
+  only); Slack option B (D-028): `ingest_slack` — the caller's AI reads Slack and sends threads; formatting, bot
+  messages skipped, re-sends recognised, cursor per channel; CLI `kb connectors run`, `kb ingest file`; live:
+  2 real #cdm_support threads stored (8 tests)
 - ☐ 7. Rebuild additions, end-to-end tests, live check through Claude Code
 
 ## Later phases (summaries in the plan, Appendix A)

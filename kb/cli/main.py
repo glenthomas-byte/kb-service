@@ -152,6 +152,43 @@ def ingest_status_cmd(user_id: str):
     print(ingest_status(user_id).model_dump_json(indent=2))
 
 
+@ingest_app.command("file")
+def ingest_file_cmd(user_id: str, path: Path, channel: str = typer.Option(None, help="set every item's channel"),
+                    embedder: str = EmbedOpt):
+    """Store a JSON-lines file of items ({channel, text, received_at, external_id, author, …} per line)."""
+    from kb.ingest.raw import RawItem
+    from kb.services import context
+    from kb.services.ingest import MAX_BATCH, ingest
+    if embedder:
+        context.set_embedder(_emb(embedder))
+    items = []
+    for n, line in enumerate(path.read_text().splitlines(), 1):
+        if line.strip():
+            d = json.loads(line)
+            if channel:
+                d["channel"] = channel
+            items.append(RawItem.model_validate(d))
+    stored = dup = waiting = 0
+    for i in range(0, len(items), MAX_BATCH):
+        o = ingest(user_id, items[i:i + MAX_BATCH], interactive=False, by="import")
+        stored, dup, waiting = stored + o.stored, dup + o.duplicates, waiting + o.triage_tasks_waiting
+    print(json.dumps({"items": len(items), "stored": stored, "duplicates": dup, "triage_tasks_waiting": waiting}))
+
+
+connectors_app = typer.Typer(no_args_is_help=True, help="Connectors (pull new items from a source)")
+app.add_typer(connectors_app, name="connectors")
+
+
+@connectors_app.command("run")
+def connectors_run_cmd(user_id: str, name: str, scope: str = typer.Option(..., "--scope"), embedder: str = EmbedOpt):
+    """Pull now, continuing from the saved position."""
+    from kb.connectors import base
+    from kb.services import context
+    if embedder:
+        context.set_embedder(_emb(embedder))
+    print(base.run(user_id, name, scope).model_dump_json(indent=2))
+
+
 tokens_app = typer.Typer(no_args_is_help=True, help="Access tokens (token mode)")
 app.add_typer(tokens_app, name="tokens")
 

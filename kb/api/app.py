@@ -7,7 +7,7 @@ from kb import __version__, config
 from kb.api import mcp_bridge
 from kb.api.tracing import TraceMiddleware
 from kb.api import ws
-from kb.api.routes import messages, read, review, tasks, traces
+from kb.api.routes import connectors, messages, read, review, tasks, traces
 from kb.jobs import scheduler
 from kb.logging import get_logger
 from kb.services.errors import KbError
@@ -45,6 +45,7 @@ def create_app() -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(review.router)
     app.include_router(messages.router)
+    app.include_router(connectors.router)
     app.include_router(traces.router)
     ws.mount(app)
     mcp_bridge.mount(app)                       # last: MCP is generated from the routes above

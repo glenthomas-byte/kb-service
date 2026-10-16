@@ -226,6 +226,19 @@ AI executor (optional, new) · 13 Scale and operations. Chat channels and the vo
 specs kept in Appendix E). Phase 3 adds `Source.mentions` and `Source.external_id`, a connector-agnostic
 `ingest_batch`, and `search_messages` for raw messages before Phase 5.
 
+## D-028 — Slack access: the client reads Slack (option B) now; bot key (option A) later
+
+**Status:** accepted · **Date:** 2026-10-16 · **Plan:** 3.7, 3.8
+
+The owner chose the recommendation: no Slack key on the server for now. The caller's AI reads Slack through its
+own Slack connection and sends threads to `ingest_slack` (one call per channel, grouped by thread); the server
+formats them (header, `@Name: text`, links → label + [link], bot messages skipped), recognises re-sends
+(external id = channel / thread / last message) and keeps where to resume in `cursors["slack:<channel_id>"]`
+(only moves forward). Replies sent later become a new message in the same thread. Nothing arrives unless the
+owner asks their AI to bring Slack in. Option A (a bot key, pulled on schedule by the sweep) can register a
+connector later and reuse the same formatting. A general connector framework (pull with cursors, push, schedules
+in `content/connectors.json`) and a file connector (JSON lines in `imports/<user>/` only) were built with it.
+
 ## D-029 — Phase 3 ingestion details: grouped triage for bulk imports, arrival time, thread lookup
 
 **Status:** pending review · **Date:** 2026-10-16 · **Plan:** 3.2–3.4
@@ -250,7 +263,7 @@ specs kept in Appendix E). Phase 3 adds `Source.mentions` and `Source.external_i
 1. Embedding provider and model for v1.
 2. Small vs large model per prompt and per-user daily cost budget.
 3. Content store for v1 (local path vs S3) and URI scheme.
-4. Slack access method (bot token vs connector).
+4. ~~Slack access method~~ — D-028 (client reads Slack now; bot key later).
 5. ~~Deferred git flush cadence~~ — resolved by D-003.
 6. ~~Keyword search engine~~ — tantivy (D-027, built in Phase 3 step 2).
 7. UUIDv7 library choice.

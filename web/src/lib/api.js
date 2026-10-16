@@ -41,5 +41,8 @@ export const api = {
   answers:      (limit = 20)          => request('/api/answers' + qs({ limit })),
   source:       (id)                  => request(`/api/sources/${id}`),
   traces:       (limit = 40)          => request('/api/traces' + qs({ limit })),
+  querySchema:  ()                    => request('/api/query_schema'),
+  askStructured: (plan)               => request('/api/ask_structured', { method: 'POST', headers: WEB, body: JSON.stringify({ plan }) }),
+  retrieve:     (plan)                => request('/api/retrieve', { method: 'POST', headers: WEB, body: JSON.stringify({ plan }) }),
   trace:        (id)                  => request(`/api/traces/${id}`),
 }

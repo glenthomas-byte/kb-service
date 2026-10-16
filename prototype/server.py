@@ -17,6 +17,8 @@ import config
 import kbtrace
 from mcp_bridge import mount_mcp
 import pipeline
+import query_plan as qp
+import schema
 import retrieve
 from llm import LLMError
 from report import stats
@@ -98,6 +100,10 @@ class CaptureIn(BaseModel):
 class AskIn(BaseModel):
     question: str
     as_of: str | None = None
+
+
+class PlanIn(BaseModel):
+    plan: qp.QueryPlan
 
 
 class NoteIn(BaseModel):
@@ -267,8 +273,9 @@ def api_entity(id_or_name: str):
 
 @app.post("/api/ask", operation_id="ask", summary="Answer a question from memory with cited sources")
 def api_ask(body: AskIn, x_kb_channel: str | None = Header(None, include_in_schema=False)):
-    """as_of: YYYY-MM-DD to answer as things stood on that date. Relay the cited source ids to the user.
-    The answer carries a trace_id (see get_trace for the exact path taken)."""
+    """The server breaks the question down (one small LLM call), retrieves, and writes the answer.
+    as_of: YYYY-MM-DD to answer as things stood on that date. Relay the cited source ids to the user.
+    To save server tokens, build the breakdown yourself (see query_schema) and use ask_structured or retrieve."""
     return do_ask(body.question, body.as_of, x_kb_channel or "rest")
 
 
@@ -277,6 +284,51 @@ def do_ask(question: str, as_of: str | None, channel: str, listener=None) -> dic
         raise HTTPException(422, "question is empty")
     with kbtrace.start("ask", {"question": question, "as_of": as_of}, channel, listener):
         return _llm(retrieve.ask, store, question, as_of)
+
+
+@app.post("/api/ask_structured", operation_id="ask_structured",
+          summary="Answer from a breakdown you supply (skips the server's breakdown LLM call)")
+def api_ask_structured(body: PlanIn, x_kb_channel: str | None = Header(None, include_in_schema=False)):
+    """plan: the question broken down into mentions, what is asked and constraints — see query_schema for the
+    format, vocabulary and examples. The server validates it (problems come back as plan_warnings), retrieves,
+    and writes the answer with one LLM call."""
+    return do_ask_structured(body.plan.model_dump(by_alias=True), x_kb_channel or "rest")
+
+
+def do_ask_structured(plan: dict, channel: str, listener=None) -> dict:
+    with kbtrace.start("ask_structured", {"question": plan.get("question", "")}, channel, listener):
+        return _llm(retrieve.ask_structured, store, plan)
+
+
+@app.post("/api/retrieve", operation_id="retrieve",
+          summary="Return the material an answer would be built from, for a breakdown you supply — no server LLM")
+def api_retrieve(body: PlanIn, x_kb_channel: str | None = Header(None, include_in_schema=False)):
+    """plan: see query_schema. Returns resolved mentions (what each name matched and why), the facts kept (and how
+    many were excluded and why), encounters, source excerpts and original-message passages, each with source ids.
+    Write the answer yourself from this material and cite the source ids."""
+    return do_retrieve(body.plan.model_dump(by_alias=True), x_kb_channel or "rest")
+
+
+def do_retrieve(plan: dict, channel: str, listener=None) -> dict:
+    with kbtrace.start("retrieve", {"question": plan.get("question", "")}, channel, listener):
+        return retrieve.retrieve(store, plan)
+
+
+@app.get("/api/query_schema", operation_id="query_schema",
+         summary="How to break a question down for ask_structured / retrieve: format, vocabulary, examples")
+def api_query_schema():
+    return {
+        "version": qp.PLAN_VERSION,
+        "how_to": ("Fill mentions with the things named in the question (type from entity_types when clear), ask with "
+                   "what is being asked (relation from link_types if one fits), and constraints: time = when the "
+                   "answer was TRUE or HAPPENED; message_time = only when asking what was SAID/WRITTEN at a time. "
+                   "Dates are ISO and may be partial (2026-06). Use 'me' for the user."),
+        "json_schema": qp.QueryPlan.model_json_schema(by_alias=True),
+        "entity_types": schema.ENTITY_TYPES,
+        "link_types": {k: {"from": f, "to": t, "meaning": d} for k, (f, t, d) in schema.LINK_TYPES.items()},
+        "channels": qp.CHANNELS, "answer_shapes": qp.ANSWER_SHAPES, "statuses": qp.STATUSES,
+        "examples": qp.EXAMPLES,
+    }
 
 
 @app.get("/api/traces", operation_id="recent_traces", summary="Recent request traces (ask / capture), newest first")
@@ -323,7 +375,7 @@ def api_stats():
 # ---------------------------------------------------------------- WebSocket: run ask/capture with live trace events
 @app.websocket("/ws")
 async def ws(websocket: WebSocket):
-    """Client → {"id", "op": "ask"|"capture", "args"} | {"op": "subscribe"|"unsubscribe"|"ping"}.
+    """Client → {"id", "op": "ask"|"ask_structured"|"retrieve"|"capture", "args"} | {"op": "subscribe"|"unsubscribe"|"ping"}.
     Server → {"id", "type": "event", "event"} while a request runs, then {"id", "type": "result"|"error"};
     after subscribe, {"type": "live", "event"} for every traced request from any channel (REST, MCP, web)."""
     await websocket.accept()
@@ -342,6 +394,10 @@ async def ws(websocket: WebSocket):
         try:
             if op == "ask":
                 fn = lambda: do_ask(args.get("question", ""), args.get("as_of"), "web-ws", listener)
+            elif op in ("ask_structured", "retrieve"):
+                plan = qp.QueryPlan.model_validate(args.get("plan") or {}).model_dump(by_alias=True)
+                fn = (lambda: do_ask_structured(plan, "web-ws", listener)) if op == "ask_structured" \
+                    else (lambda: do_retrieve(plan, "web-ws", listener))
             else:
                 fn = lambda: do_capture(args.get("text", ""), args.get("domain", "personal"), "web-ws", listener)
             push({"id": rid, "type": "result", "data": await anyio.to_thread.run_sync(fn)})
@@ -364,7 +420,7 @@ async def ws(websocket: WebSocket):
                 kbtrace.unsubscribe(live)
             elif op == "ping":
                 push({"type": "pong"})
-            elif op in ("ask", "capture"):
+            elif op in ("ask", "capture", "ask_structured", "retrieve"):
                 t = asyncio.create_task(run_op(req.get("id"), op, req.get("args") or {}))
                 tasks.add(t)
                 t.add_done_callback(tasks.discard)

@@ -41,14 +41,15 @@ def _passages(store: Store) -> list[dict]:
         if s.get("tier") == "archive_noise" or s.get("error"):
             continue
         head = f"{s.get('title') or sid} ({s['received_at'][:10]})"
+        meta = {"received_at": s["received_at"][:10], "channel": s["channel"], "domain": s["domain_truth"]}
         buf = ""
         for line in s["text"].splitlines():
             if buf and len(buf) + len(line) > PASSAGE_CHARS:
-                out.append({"source_id": sid, "head": head, "text": buf.strip()})
+                out.append({"source_id": sid, "head": head, "text": buf.strip(), **meta})
                 buf = ""
             buf += line + "\n"
         if buf.strip():
-            out.append({"source_id": sid, "head": head, "text": buf.strip()})
+            out.append({"source_id": sid, "head": head, "text": buf.strip(), **meta})
     return out
 
 
@@ -95,25 +96,45 @@ def _hit(ix: dict, i: int, **scores) -> dict:
     return {"passage": i, "source_id": p["source_id"], "source": p["head"], "snippet": p["text"][:160], **scores}
 
 
-def search(store: Store, question: str, expansions: list[str] = (), k: int = 6, pool: int = 30) -> list[dict]:
-    """Keyword + vector over passages, reciprocal-rank fused, top `pool` re-ranked by a cross-encoder."""
+def _eligible(ix: dict, filters: dict | None) -> np.ndarray:
+    """Passages allowed by the breakdown's constraints: sources, domain, received between from/to."""
+    f = filters or {}
+    ok = np.ones(len(ix["passages"]), dtype=bool)
+    for i, p in enumerate(ix["passages"]):
+        if (f.get("sources") and p["channel"] not in f["sources"]) or (f.get("domain") and p["domain"] != f["domain"]) \
+                or (f.get("from") and p["received_at"] < f["from"]) or (f.get("to") and p["received_at"] > f["to"]):
+            ok[i] = False
+    return ok
+
+
+def search(store: Store, question: str, expansions: list[str] = (), k: int = 6, pool: int = 30,
+           filters: dict | None = None) -> list[dict]:
+    """Keyword + vector over the eligible passages, reciprocal-rank fused, top `pool` re-ranked by a cross-encoder."""
     global _reranker
     from embed import embed
-    with kbtrace.step("pipeline", "search original messages", k=k, pool=pool, expansions=list(expansions)) as top:
+    with kbtrace.step("pipeline", "rank passages: keyword + meaning → combine → re-rank", k=k, pool=pool,
+                      expansions=list(expansions)) as top:
         ix = _index(store)
         if not ix["passages"]:
             top["summary"] = "no passages"
             return []
+        ok = _eligible(ix, filters)
+        if filters and any(filters.values()):
+            kbtrace.note(f"filters {{{', '.join(f'{k}={v}' for k, v in filters.items() if v)}}}: "
+                         f"{int(ok.sum())} of {len(ok)} passages eligible")
+        if not ok.any():
+            top["summary"] = "no passages match the filters"
+            return []
         q_tokens = tokens(question + " " + " ".join(expansions))
         with kbtrace.step("keyword_index", "BM25 over passages", query_tokens=q_tokens,
                           passages=len(ix["passages"])) as st:
-            kw = _bm25(ix, q_tokens)
+            kw = np.where(ok, _bm25(ix, q_tokens), 0.0)
             order = [int(i) for i in np.argsort(-kw)[:pool] if kw[i] > 0]
             st["output"] = [_hit(ix, i, rank=r + 1, bm25=round(float(kw[i]), 3)) for r, i in enumerate(order[:15])]
             st["summary"] = f"{len(order)} passages matched; top {kw[order[0]]:.2f}" if order else "no keyword matches"
         with kbtrace.step("passage_vectors", "nearest passages by meaning", model="BAAI/bge-small-en-v1.5") as st:
-            vs = ix["vecs"] @ embed([question])[0]
-            vorder = [int(i) for i in np.argsort(-vs)[:pool]]
+            vs = np.where(ok, ix["vecs"] @ embed([question])[0], -np.inf)
+            vorder = [int(i) for i in np.argsort(-vs)[:pool] if ok[i]]
             st["output"] = [_hit(ix, i, rank=r + 1, similarity=round(float(vs[i]), 3)) for r, i in enumerate(vorder[:15])]
             st["summary"] = f"top similarity {vs[vorder[0]]:.2f}"
         with kbtrace.step("fusion", "reciprocal rank fusion", k=RRF_K) as st:

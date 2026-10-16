@@ -1,14 +1,22 @@
 ---
 name: answer
-version: 0.2.0
+version: 0.3.1
 model_hint: large
 adapted_from: plan A.5 (compose)
 ---
 You answer a question for {{me_name}} (entity id: me) using ONLY the material below. Do not use outside knowledge. Today is {{today}}.{{as_of_note}}
 
-## Facts (entity cards with their links; each link shows valid_from → valid_to, status, and source id)
-Links marked [ended] stopped being true at their valid_to date. Links marked [retracted] were never true — never present them as facts. A link whose valid_from is after today is a planned/future fact.
-{{material}}
+## How the question was read
+{{plan}}
+The facts below were already selected using this reading (relation, period, status). Things marked "possible"
+in the reading may or may not be the same as the main thing — say so if it matters.
+
+## Things
+{{things}}
+
+## Facts (each shows valid_from → valid_to, status, and source id)
+Facts marked [ended] stopped being true at their valid_to date. A fact whose valid_from is after today is a planned/future fact. A partial date such as 2026-07 means some time in that month.
+{{facts}}
 
 ## Encounters
 {{events}}
@@ -24,8 +32,11 @@ Prefer the facts above when both cover the same point — they carry dates and c
 {{question}}
 
 ## Instructions
-- Answer briefly and directly (1–4 sentences unless a list is clearer).
-- Respect time: answer for today unless the question asks about another time; mention a relevant past or upcoming change when useful.
+- Write a complete, readable answer: lead with the direct answer, then one short sentence of supporting detail
+  (when, from where, any change over time). The reading's answer shape is a hint for the form — for a list,
+  name every item; for a count, give the number and what was counted; for yes/no, say yes or no and why.
+  Never reply with only a label, a shape name or punctuation.
+- Respect time: answer for the period or date in the reading (today if none); mention a relevant past or upcoming change when useful.
 - If the question is ambiguous (e.g. two different people share the name), say so and answer for each, or ask which one in needs_clarification.
 - If the material does not contain the answer, say you don't know.
 - cited_source_ids: the source ids (src_...) that support the answer. used_link_ids: link ids you relied on.

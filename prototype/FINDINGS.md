@@ -85,3 +85,15 @@ First traces exposed a candidate-matching flaw: for "Where did Dev work…", ent
 `dev.core_data.historic_concurrent_offer_group_clusters` (a table) and one of its columns as candidates, because
 the first-name prefix rule matches "Dev" against the "dev." catalog prefix. Name rules should apply only to
 person-like types (or ignore dotted table/column names).
+
+## Follow-up 2026-10-16 — question breakdown first (D-017)
+First version regressed 3 of 17 answers; causes and fixes:
+- answer-shape wording made the model reply with a bare label (`list`, `:[`) → prompt now requires a readable answer,
+  shape is only a hint;
+- a wrong type guess ("SCM" as organization) excluded the right thing → mention types are preferences, falling back
+  to other types when nothing of the guessed type matches;
+- "which table…" answers are unnamed things → `ask.target_type` adds a meaning search for things of that type.
+After fixes: 17/17 correct in substance via `ask`; "Where did Dev work in June?" now gets only the freight-job fact
+(rail job excluded as outside the period, `dev.` table excluded as wrong type). Remaining: the Claire answer still adds
+Jonah (same as the first run); some "value" answers are terse ("Globex"). The decompose examples include 3 of the
+test questions, so those breakdowns are not a fair test of the decomposer.

@@ -38,6 +38,13 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
   tool name = the endpoint's `operation_id`, description = its summary + docstring, inputs = its path, query and
   body fields. Calls are dispatched in-process to the endpoint, so adding an endpoint adds a tool.
   Add to Claude Code: `claude mcp add --transport http kb-proto http://127.0.0.1:8765/mcp`
+- **Asking (D-017)**: every question is broken down into a `QueryPlan` (`query_plan.py`): mentions with type guesses,
+  what is asked, constraints (period, message dates, as-of, status, sources, domain), answer shape. Routes:
+  `ask` (server breaks it down — `prompts/decompose.md`, small model), `ask_structured` (you supply the plan),
+  `retrieve` (you supply the plan; returns matched things, filtered facts, encounters and passages with source ids —
+  no server LLM), `query_schema` (format, vocabulary, examples). Retrieval stages in `retrieve.py`:
+  understand → resolve (name index, type-preferred) → gather facts (relation/period/status filters) → search messages
+  (source/domain/date filters) → build prompt → write answer → check & retry.
 - **Tracing** (`kbtrace.py`): every ask and capture records the exact path — each component queried
   (entity_match, entity_vectors, graph, keyword_index, passage_vectors, fusion, reranker, llm, store, pipeline),
   its inputs, what it returned (entities, scores, passages, full prompts and responses), notes (thresholds, retries,

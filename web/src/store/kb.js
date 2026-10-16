@@ -84,10 +84,11 @@ export const useKb = create((set, get) => ({
   closeTraceDialog: () => set({ traceDialogId: null }),
 
   // Run ask/capture over the WebSocket (live trace) or REST (trace fetched afterwards).
-  runTraced: async (op, args, rest) => {
+  // `op` names the trace slot (ask | capture); `wsOp` the WebSocket operation when it differs
+  runTraced: async (op, args, rest, wsOp = op) => {
     set((s) => ({ traceFor: { ...s.traceFor, [op]: null } }))
     if (isOpen()) {
-      return request(op, args, (ev) => {
+      return request(wsOp, args, (ev) => {
         get().applyEvent(ev)
         if (ev.type === 'trace_start') set((s) => ({ traceFor: { ...s.traceFor, [op]: ev.trace_id } }))
       })
@@ -106,6 +107,37 @@ export const useKb = create((set, get) => ({
   },
 
   // ---------------------------------------------------------------- ask
+  // modes: 'question' (server breaks it down) | 'structured' (your breakdown → answer) | 'retrieve' (material only)
+  askMode: 'question',
+  setAskMode: (askMode) => set({ askMode }),
+  planText: '',
+  setPlanText: (planText) => set({ planText }),
+  editPlan: (plan) => set({ askMode: 'structured', planText: JSON.stringify(plan, null, 2) }),
+  querySchema: null,
+  loadQuerySchema: async () => {
+    if (get().querySchema) return
+    const querySchema = await run(set, 'querySchema', () => api.querySchema())
+    if (querySchema) set({ querySchema })
+  },
+  retrieved: null,
+  runPlan: async () => {
+    let plan
+    try { plan = JSON.parse(get().planText) } catch (e) {
+      set((s) => ({ errors: { ...s.errors, ask: `Breakdown is not valid JSON: ${e.message}` } }))
+      return
+    }
+    const mode = get().askMode
+    set({ answer: null, retrieved: null })
+    if (mode === 'retrieve') {
+      const retrieved = await run(set, 'ask', () =>
+        get().runTraced('ask', { plan }, () => api.retrieve(plan), 'retrieve'))
+      if (retrieved) set({ retrieved })
+    } else {
+      const answer = await run(set, 'ask', () =>
+        get().runTraced('ask', { plan }, () => api.askStructured(plan), 'ask_structured'))
+      if (answer) { set({ answer }); get().loadAnswers() }
+    }
+  },
   answer: null,
   answers: [],
   loadAnswers: async () => {
@@ -113,7 +145,7 @@ export const useKb = create((set, get) => ({
     if (answers) set({ answers })
   },
   ask: async (question, asOf) => {
-    set({ answer: null })
+    set({ answer: null, retrieved: null })
     const answer = await run(set, 'ask', () =>
       get().runTraced('ask', { question, as_of: asOf || null }, () => api.ask(question, asOf)))
     if (answer) { set({ answer }); get().loadAnswers() }

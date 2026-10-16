@@ -19,8 +19,9 @@ MODELS = {
     "triage": ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
     "extract": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
     "answer": ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"],
+    "decompose": ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
 }
-REASONING_EFFORT = {"triage": "low", "extract": "medium", "answer": "low"}
+REASONING_EFFORT = {"triage": "low", "extract": "medium", "answer": "low", "decompose": "low"}
 
 # "auto": proposals are applied immediately and flagged ones queued for review.
 # "approve": proposals wait for accept() before touching the graph.

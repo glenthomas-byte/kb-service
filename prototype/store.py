@@ -28,6 +28,9 @@ class Store:
         self.dir = config.DATA_DIR / user
         self.dir.mkdir(parents=True, exist_ok=True)
         self.path = self.dir / "store.json"
+        self.version = 0
+        self._names: dict | None = None
+        self._names_version = -1
         self.vec_path = self.dir / "vectors.npz"
         if self.path.exists():
             self.d = json.loads(self.path.read_text())
@@ -51,6 +54,7 @@ class Store:
     # ---- persistence -------------------------------------------------
     def save(self) -> None:
         with LOCK:
+            self.version += 1  # derived lookups (name index) rebuild lazily after a write
             tmp = self.path.with_suffix(f".tmp.{os.getpid()}")
             tmp.write_text(json.dumps(self.d, indent=1, sort_keys=True, ensure_ascii=False))
             os.replace(tmp, self.path)
@@ -108,6 +112,39 @@ class Store:
         return (f"{l['id']}: {f['name']} ({f['type']}) -[{l['type']}{' ' + attrs if attrs else ''}]-> "
                 f"{t['name']} ({t['type']}) | {when}{state} | src {l['source_id']}")
 
+    # ---- name index (D-017) -------------------------------------------
+    # normalised name/alias → entity ids, plus a sorted key list for prefix lookups. Rebuilt lazily after
+    # writes; lookups are dict gets / binary searches, independent of store size (the real system keeps a
+    # persistent index instead of rebuilding).
+    @staticmethod
+    def norm_name(text: str) -> str:
+        return " ".join(text.lower().strip().split())
+
+    def name_index(self) -> dict:
+        with LOCK:
+            if self._names is None or self._names_version != self.version:
+                exact: dict[str, set] = {}
+                for e in self.entities():
+                    keys = {self.norm_name(n) for n in [e["name"], *e["aliases"]] if n and n.strip()}
+                    for k in keys:
+                        exact.setdefault(k, set()).add(e["id"])
+                self._names = {"exact": exact, "keys": sorted(exact)}
+                self._names_version = self.version
+            return self._names
+
+    def lookup_exact(self, text: str) -> set:
+        return set(self.name_index()["exact"].get(self.norm_name(text), ()))
+
+    def lookup_prefix(self, text: str, limit: int = 20) -> dict[str, set]:
+        """Names that start with `text` (e.g. 'dev' → 'devin'), via binary search on the sorted keys."""
+        import bisect
+        idx, t = self.name_index(), self.norm_name(text)
+        out, i = {}, bisect.bisect_left(idx["keys"], t)
+        while i < len(idx["keys"]) and idx["keys"][i].startswith(t) and len(out) < limit:
+            out[idx["keys"][i]] = idx["exact"][idx["keys"][i]]
+            i += 1
+        return out
+
     # ---- vectors -----------------------------------------------------
     def refresh_vectors(self, eids: list[str] | None = None) -> None:
         from embed import embed
@@ -135,20 +172,21 @@ class Store:
                 self._vec_text[eid] = text
             self._save_vecs()
 
-    def vector_search(self, text: str, k: int = 10) -> list[tuple[str, float]]:
+    def vector_search(self, text: str, k: int = 10, types: set | None = None) -> list[tuple[str, float]]:
         from embed import embed
-        with trace.step("entity_vectors", "nearest entities by meaning", query=text[:300], k=k) as st:
+        with trace.step("entity_vectors", "nearest entities by meaning", query=text[:300], k=k,
+                        types=sorted(types) if types else "any") as st:
             if not self._vec_ids:
                 st["summary"] = "index empty"
                 return []
             q = embed([text])[0]
             sims = self._vecs @ q
-            order = np.argsort(-sims)[: k * 2]
+            order = np.argsort(-sims)[: k * (10 if types else 2)]
             out = []
             for i in order:
                 eid = self._vec_ids[i]
                 e = self.d["entities"].get(eid)
-                if e and not e["tombstone"]:
+                if e and not e["tombstone"] and (not types or e["type"] in types):
                     out.append((eid, float(sims[i])))
                 if len(out) >= k:
                     break

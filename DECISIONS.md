@@ -119,6 +119,18 @@ Not adopted (built for long documents; inputs here are short messages and thread
 
 Prototype evidence (2026-10-15, `prototype/FINDINGS.md`): the 3 business questions whose threads produced no facts were all answered correctly from original messages; the 15 earlier questions showed no regressions (one personal answer lost an unsupported detail).
 
+## D-017 — Questions are broken down first; clients may supply the breakdown
+
+**Status:** pending review · **Date:** 2026-10-16 · **Plan:** A.5
+
+The prototype matched names by scanning every stored entry and handed the AI every fact about the matches; traces showed type errors ("Dev" matched a `dev.` table) and it cannot scale to a full lifelog (email, calls, calendar) or many users. Decided with the owner:
+
+1. **Break the question down first** into a `QueryPlan`: the things mentioned (with a type guess and role), what is asked (relation, attribute, or the type of an unnamed answer), constraints (period the answer was true, when messages were received, as-of date, current/ended, sources, domain), answer shape, alternative terms.
+2. **Retrieve by lookup, not scan**, driven by the plan: name index → type-preferred matching → facts filtered by relation, period and status → messages filtered by source, domain and date.
+3. **The breakdown is a public contract.** `ask` (server breaks it down), `ask_structured` (client supplies it; one server LLM call saved) and `retrieve` (client supplies it and writes the answer from the returned material; no server LLM call) share one backend. `query_schema` publishes format, vocabulary and examples. Server-made and client-made plans are validated the same way and recorded in the trace.
+
+Prototype evidence (2026-10-16): all 17 test questions answered correctly via `ask` (one minor embellishment, unchanged from the first run); `ask` and `ask_structured` with the same plan retrieve identical material; `retrieve` through MCP ran with zero server LLM calls. Not yet done: real persistent indexes, a timeline layer for events, storage beyond files + git for lifelog volumes (reopens D-010), client-supplied extraction for captures.
+
 ---
 
 ## Open (from plan Appendix D)

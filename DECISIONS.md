@@ -275,7 +275,7 @@ in `content/connectors.json`) and a file connector (JSON lines in `imports/<user
    current value (nothing overwritten); it becomes current when the owner confirms it or another message states the
    same value, the old value moving to history. Corrections of details never touch facts (links) — prototype error
    #1. **Accepted 2026-10-16.**
-6. `undo_proposal` undoes an automatically stored extraction as a whole (non-destructive).
+6. `undo_proposal` undoes an automatically stored extraction as a whole (non-destructive). **Accepted 2026-10-16.**
 7. Entity summaries are rebuilt from a template, no AI, until a server executor exists.
 8. `propose_facts` lets a client submit facts it found itself, through the same checks.
 

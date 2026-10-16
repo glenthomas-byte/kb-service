@@ -1,0 +1,196 @@
+"""apply_proposal (plan 2.6): turn a confirmed proposal into a knowledge CommitSet and, for its sources, a
+ContentCommitSet (D-025). Phase 4 extends this with summaries, passages and review-by-exception splitting."""
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from kb import timeutil
+from kb.ids import uuid7
+from kb.schema import registry
+from kb.schema.models import Entity, Event, Link, Proposal, Provenance, Status
+from kb.services.errors import KbError
+from kb.store import links as links_mod
+from kb.store import nodes
+from kb.store.commit import CommitSet
+from kb.store.layout import KnowledgePaths
+
+
+class EntityEdit(BaseModel):
+    name: str | None = None
+    type: str | None = None
+    attributes: dict[str, Any] | None = None
+
+
+class LinkEdit(BaseModel):
+    attributes: dict[str, Any] | None = None
+    valid_from: str | None = None
+    valid_to: str | None = None
+    drop: bool = False
+
+
+class InvalidationEdit(BaseModel):
+    drop: bool = False
+
+
+class ProposalEdits(BaseModel):
+    """Changes the owner makes when confirming (plan 2.5 `confirm`). Keys: entity ref; link / invalidation index."""
+    entities: dict[str, EntityEdit] = Field(default_factory=dict)
+    links: dict[int, LinkEdit] = Field(default_factory=dict)
+    invalidations: dict[int, InvalidationEdit] = Field(default_factory=dict)
+
+
+@dataclass
+class Applied:
+    cs: CommitSet
+    source_ids: list[str]
+    created_entity_ids: list[str] = field(default_factory=list)
+    created_link_ids: list[str] = field(default_factory=list)
+    closed_link_ids: list[str] = field(default_factory=list)
+    retracted_link_ids: list[str] = field(default_factory=list)
+    flags: list[str] = field(default_factory=list)
+
+
+def apply_edits(p: Proposal, edits: ProposalEdits | None) -> Proposal:
+    if not edits:
+        return p
+    p = p.model_copy(deep=True)
+    refs = {e.ref for e in p.entities}
+    for ref, ed in edits.entities.items():
+        if ref not in refs:
+            raise KbError("validation", f"edits: no entity with ref {ref!r}")
+        e = next(x for x in p.entities if x.ref == ref)
+        if ed.name is not None:
+            e.name = ed.name
+        if ed.type is not None:
+            e.type = ed.type
+        if ed.attributes is not None:
+            e.attributes = {**e.attributes, **ed.attributes}
+    for i, ed in edits.links.items():
+        if not 0 <= i < len(p.links):
+            raise KbError("validation", f"edits: no link at index {i}")
+        l = p.links[i]
+        for k in ("valid_from", "valid_to"):
+            if getattr(ed, k) is not None:
+                setattr(l, k, getattr(ed, k))
+        if ed.attributes is not None:
+            l.attributes = {**l.attributes, **ed.attributes}
+    for i in edits.invalidations:
+        if not 0 <= i < len(p.invalidations):
+            raise KbError("validation", f"edits: no invalidation at index {i}")
+    p.links = [l for i, l in enumerate(p.links) if not edits.links.get(i, LinkEdit()).drop]
+    p.invalidations = [x for i, x in enumerate(p.invalidations) if not edits.invalidations.get(i, InvalidationEdit()).drop]
+    return p
+
+
+def apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: registry.MergedSchema,
+                   by: str = "user") -> Applied:
+    now = timeutil.now_utc()
+    source = p.source_ids[0] if p.source_ids else uuid7()
+    recorded_by = {"extraction": "extract", "correction": "correction", "import": "import"}.get(p.kind, "user")
+    prov = lambda evidence=None, conf=1.0: Provenance(
+        source_id=source, evidence=(evidence or None) and evidence[:300], prompt_version=p.prompt_version, model=p.model,
+        executor=p.executor, recorded_at=now, recorded_by=recorded_by, confidence=conf)
+
+    # 1. map refs
+    refmap: dict[str, Entity] = {}
+    upserts: dict[str, Entity] = {}
+    conflicts = False
+    out = Applied(cs=CommitSet(user_id=user_id, reason=p.id, by=by), source_ids=list(p.source_ids))
+    for pe in p.entities:
+        d = pe.resolution.decision
+        if d == "merge_candidate":
+            raise KbError("conflict", f"entity {pe.name!r} ({pe.ref}) may be a duplicate",
+                          "resolve it with merge() or reject_merge() first, or edit the proposal")
+        if d == "new":
+            t = registry.normalize_type(pe.type, schema)
+            if t not in schema.entity_types:
+                raise KbError("validation", f"entity {pe.name!r}: unknown type {pe.type!r}",
+                              "approve the type with schema_propose first, or edit the type")
+            e = Entity(id=uuid7(), type=t, name=pe.name, attributes=dict(pe.attributes),
+                       schema_version=schema.schema_version, created_at=now, updated_at=now, provenance=[prov()])
+            out.created_entity_ids.append(e.id)
+        else:
+            if not pe.resolution.matched_id:
+                raise KbError("validation", f"entity {pe.ref}: decision 'match' needs matched_id")
+            try:
+                e = nodes.load_node(kp, pe.resolution.matched_id)
+            except nodes.NodeNotFound:
+                raise KbError("not_found", f"matched entity {pe.resolution.matched_id} no longer exists") from None
+            e = e.model_copy(deep=True)
+            changed = False
+            for k, v in pe.attributes.items():
+                if k not in e.attributes:
+                    e.attributes[k] = v
+                    changed = True
+                elif e.attributes[k] != v and p.kind == "correction":   # the owner's correction replaces the value
+                    e.free_attributes.setdefault("_history", {}).setdefault(k, []).append(
+                        {"value": e.attributes[k], "replaced_at": timeutil.iso(now), "by": p.id})
+                    e.attributes[k] = v
+                    changed = True
+                elif e.attributes[k] != v:                              # extraction never overwrites: keep both
+                    e.free_attributes.setdefault("_conflicts", {})[k] = [e.attributes[k], v]
+                    conflicts = changed = True
+            if changed:
+                e.updated_at = now
+                e.provenance = [*e.provenance, prov()]
+        refmap[pe.ref] = e
+        if d == "new" or e.updated_at == now:
+            upserts[e.id] = e
+
+    def resolve(ref: str) -> Entity:
+        if ref in refmap:
+            return refmap[ref]
+        try:
+            return nodes.load_node(kp, ref)
+        except nodes.NodeNotFound:
+            raise KbError("validation", f"link endpoint {ref!r} is neither a proposal ref nor an existing id") from None
+
+    # 2. links
+    new_links: list[Link] = []
+    for pl in p.links:
+        a, b = resolve(pl.from_ref), resolve(pl.to_ref)
+        t = registry.normalize_type(pl.type, schema, "link_types")
+        l = Link(id=uuid7(), from_id=a.id, from_type=a.type, type=t, to_id=b.id, to_type=b.type,
+                 attributes=dict(pl.attributes), valid_from=pl.valid_from, valid_to=pl.valid_to, recorded_at=now,
+                 status=Status.confirmed, provenance=[prov(pl.evidence, pl.confidence)])
+        new_links.append(l)
+        out.created_link_ids.append(l.id)
+
+    # 3. invalidations
+    changed_links: list[Link] = []
+    for inv in p.invalidations:
+        owner = _find_link_owner(kp, inv.link_id, [*refmap.values()])
+        if owner is None:
+            raise KbError("not_found", f"invalidation: link {inv.link_id} not found")
+        old = next(l for l in owner.links if l.id == inv.link_id)
+        if inv.action == "close":
+            at = inv.at if isinstance(inv.at, str) else timeutil.to_utc(inv.at).date().isoformat()
+            changed_links.append(links_mod.close(old, at, prov(inv.reason)))
+            out.closed_link_ids.append(old.id)
+        else:
+            at = inv.at if not isinstance(inv.at, str) else now
+            changed_links.append(links_mod.retract(old, at, prov(inv.reason)))
+            out.retracted_link_ids.append(old.id)
+
+    # 4. events (participants may be proposal refs)
+    events = [ev.model_copy(update={"participants": [refmap[x].id if x in refmap else x for x in ev.participants],
+                                    "context_id": refmap[ev.context_id].id if ev.context_id in refmap else ev.context_id})
+              for ev in p.events]
+
+    out.flags = sorted(set(p.flags) | ({"attribute_conflict"} if conflicts else set()))
+    out.cs = CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=list(upserts.values()),
+                       links_upsert=new_links + changed_links, events_append=events,
+                       reembed_entity_ids=sorted(upserts))
+    return out
+
+
+def _find_link_owner(kp: KnowledgePaths, link_id: str, hints: list[Entity]) -> Entity | None:
+    for e in hints:
+        if any(l.id == link_id for l in e.links):
+            return e
+    for path in nodes.iter_node_paths(kp):            # Phase 4: a link-id index replaces this scan
+        e = nodes._read(path)
+        if any(l.id == link_id for l in e.links):
+            return e
+    return None

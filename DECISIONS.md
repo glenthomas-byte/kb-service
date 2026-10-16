@@ -203,6 +203,7 @@ Found while building Phase 1; each keeps the plan's intent.
 6. **Model additions:** `executor` on Provenance, Classification and Proposal (D-022); `origin` and `schema_change` on Proposal (D-021, D-015); `search_messages` on Answer (D-016); `participants`, `noise`, `chunks` on Source and a `Chunk` model (D-016, D-020); user ids are folder-safe strings rather than UUIDs.
 7. **Name-index `domain`** comes from the entity's own `domain` attribute when set: knowledge cannot read content's classifications (D-019).
 8. **Embedding model check:** each area's manifest records the model; saving with a different embedder is refused, and `rebuild` is how the model is switched.
+9. **Step 6 additions (Phase 2):** `CommitSet.links_detach` (remove a link copy from an entity that is no longer an endpoint — used by merge and split) and `feed_extra` (e.g. `entity.split`); `Proposal.outcome` stores the confirm result so a repeated confirm returns it (the git sha is looked up from the log). Merging requires the same type. Corrections replace the value and keep the old one in `free_attributes._history`; extraction never overwrites (conflicts go to `_conflicts`). Rejecting a proposal archives its sources only when no other open proposal uses them. Schema extensions may only use existing entity types as link endpoints.
 
 ## D-026 — Base schema 1.1.0: personal-domain link types
 

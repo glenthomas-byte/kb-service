@@ -233,6 +233,7 @@ class Proposal(Model):
     prompt_version: str | None = None
     model: str | None = None
     executor: str | None = None
+    outcome: dict[str, Any] | None = None             # result of confirm, returned again on repeat (idempotent)
 
 
 # ---------------------------------------------------------------- 1.1.7

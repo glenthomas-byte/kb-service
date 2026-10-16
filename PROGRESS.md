@@ -34,8 +34,10 @@ Plan acceptance checklist (1.16): all items met; deviations recorded in D-025.
 - ☑ 5. AI task queue (D-022): `LLMTask`, kinds registry with prompt files, per-user queue with leases and
   max attempts, result checks (JSON Schema + kind rules), follow-up tasks; tools `next_tasks`, `submit_task`,
   `release_task`, `get_task`, `task_summary`, `create_test_task` (inline); 11 tests incl. MCP round trip
-- ☐ 6. Review tools: `pending`, `get_proposal`, `confirm`, `reject`, `merge`, `reject_merge`, `split`,
-  `schema_propose`, `capture`, `feed_read`, `query_schema`, stubs
+- ☑ 6. Review tools: `pending`, `get_proposal`, `confirm` (edits, idempotent), `reject` (test case), `merge`,
+  `reject_merge`, `split`, `schema_propose` (collects repeats, D-015), `correct` (attribute edits); `capture`,
+  `feed_read`, `query_schema`, `export`; stubs `ask`, `ask_structured`, `retrieve`, `search`, `delete_node`
+  (27 tools; 12 tests)
 - ☐ 7. Tracing + WebSocket
 - ☐ 8. Full tests, evaluation file, switch port 8765 from the prototype to the new server
 

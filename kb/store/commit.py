@@ -35,7 +35,8 @@ class CommitSet(Model):
     reason: str
     by: Literal["user", "auto", "job", "import"]
     entities_upsert: list[Entity] = []          # entity fields; links are managed only through links_upsert
-    links_upsert: list[Link] = []               # new or modified (closed / retracted / disputed) links
+    links_upsert: list[Link] = []               # new or modified (closed / retracted / disputed / re-pointed) links
+    links_detach: list[tuple[str, str]] = []    # (entity id, link id): remove that entity's copy (merge / split re-points)
     events_append: list[Event] = []
     proposals_update: list[Proposal] = []
     identity_links_upsert: list[IdentityLink] = []
@@ -43,6 +44,7 @@ class CommitSet(Model):
     tests_upsert: list[TestCase] = []
     schema_update: dict | None = None           # replacement for knowledge/schema.json (validated by merge)
     feed: list[feed_mod.FeedEntry] = []         # empty → generated from the changes
+    feed_extra: list[feed_mod.FeedEntry] = []   # appended to the generated entries (e.g. entity.split)
     reembed_entity_ids: list[str] = []
 
 
@@ -117,6 +119,14 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
                                      "links_external": old.links_external if old else False})
             work[v.id] = v
 
+        for eid, lid in cs.links_detach:
+            e = get(eid)
+            e.links = [l for l in e.links if l.id != lid]
+        prior: dict[str, Link] = {}                 # link id → its version before this commit (any loaded copy)
+        for old in before.values():
+            for l in (old.links if old else []):
+                prior.setdefault(l.id, l)
+
         new_link_ids: set[str] = set()
         link_changes: list[tuple[Link, Link | None]] = []
         for link in cs.links_upsert:
@@ -127,7 +137,10 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
                     raise CommitValidationError(f"link {link.id}: endpoint {e.id} is a {e.type}, not a {t}")
                 if e.tombstone:
                     raise CommitValidationError(f"link {link.id}: endpoint {e.id} is tombstoned")
-            previous = next((l for l in ends[0].links if l.id == link.id), None)
+            for e in ends:                           # endpoints load lazily: index their prior links now
+                for l in (before.get(e.id).links if before.get(e.id) else []):
+                    prior.setdefault(l.id, l)
+            previous = prior.get(link.id)            # from either endpoint, or the entity it was detached from
             if previous is None:
                 new_link_ids.add(link.id)
             link_changes.append((link, previous))
@@ -205,7 +218,7 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
         log.warning("derived update failed", user=cs.user_id, error=f"{type(e).__name__}: {e}")
 
     # ---------------------------------------------------------- 4. feed
-    entries = cs.feed or _feed_for(cs, before, work, link_changes, now)
+    entries = cs.feed or (_feed_for(cs, before, work, link_changes, now) + list(cs.feed_extra))
     seq = feed_mod.append_feed(kp.feed, entries)
     written.append(kp.feed)
 
@@ -220,6 +233,8 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
         elif now_live and not was:
             counts[e.type] += 1
     counts["links"] += len(new_link_ids)
+    upserted = {l.id for l in cs.links_upsert}
+    counts["links"] -= len({lid for _, lid in cs.links_detach if lid not in upserted})
     counts["events"] += sum(1 for ev in cs.events_append if ev.kind == "encounter")
     counts["runs"] += sum(1 for ev in cs.events_append if ev.kind == "run")
     manifest.counts = {k: v for k, v in sorted(counts.items()) if v}

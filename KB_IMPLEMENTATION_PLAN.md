@@ -297,6 +297,7 @@ kb-service/
 ```yaml
 storage:
   users_root: ./users
+  exports_root: ./exports           # kb export / export tool output (git-ignored)
   shard_nodes_after: 3000          # files per <type>/nodes before prefix sharding
   names_bucket_max: 5000           # keys per names/<bucket>.json before splitting to 3-char buckets
   inline_links_max: 2000           # links per node before they move to <id>.links.jsonl

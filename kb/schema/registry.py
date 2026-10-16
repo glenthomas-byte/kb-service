@@ -95,6 +95,11 @@ def merge(base: Schema, ext: Schema) -> MergedSchema:
                                                  for a, t in (d.get("attributes") or {}).items()}}
     for kind in ("entity_types", "link_types"):
         m.synonyms[kind].update(ext.synonyms.get(kind, {}))
+    for name, d in m.link_types.items():          # endpoints must be existing types (or "*")
+        for end in ("from", "to"):
+            unknown = [t for t in d[end] if t != "*" and t not in m.entity_types]
+            if unknown:
+                raise SchemaError(f"link type {name}: unknown {end} type(s) {', '.join(unknown)}")
     return m
 
 

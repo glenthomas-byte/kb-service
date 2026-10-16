@@ -1,0 +1,159 @@
+"""Review, capture and other endpoints (plan 2.5). Thin: each calls one service function."""
+from datetime import datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Body, Depends, Query
+
+from kb.api.deps import current_user, mcp
+from kb.extract.apply import ProposalEdits
+from kb.retrieve.query_plan import QueryPlan
+from kb.schema.models import ContentPointer
+from kb.services import misc, review
+
+router = APIRouter(prefix="/api", tags=["review"])
+RO, WRITE = mcp(read_only=True), mcp(read_only=False, idempotent=False)
+
+
+# ---------------------------------------------------------------- review
+@router.get("/proposals", operation_id="pending", response_model=review.PendingOut, openapi_extra=RO,
+            summary="What is waiting for the owner's review")
+def pending(kinds: list[str] | None = Query(None, description="extraction, correction, schema, …"),
+            flags: list[str] | None = Query(None, description="e.g. merge_candidate, retraction, new_entity_type"),
+            min_confidence: float | None = Query(None, ge=0, le=1), limit: int = Query(20, ge=1, le=100),
+            cursor: str | None = Query(None), user: str = Depends(current_user)):
+    """Open proposals, oldest first, with a one-line summary, flags and totals by flag. Page with next_cursor."""
+    return review.pending(user, kinds, flags, min_confidence, limit, cursor)
+
+
+@router.get("/proposals/{id}", operation_id="get_proposal", response_model=review.ProposalOut, openapi_extra=RO,
+            summary="One proposal in full, with the messages it came from and where its evidence is in them")
+def get_proposal(id: str, user: str = Depends(current_user)):
+    return review.get_proposal(user, id)
+
+
+@router.post("/proposals/{id}/confirm", operation_id="confirm", response_model=review.ConfirmOut,
+             openapi_extra=mcp(read_only=False, idempotent=True),
+             summary="Accept a proposal (optionally with edits) and save it to memory")
+def confirm(id: str, edits: ProposalEdits | None = Body(None, embed=True, description="changes before accepting: "
+            "entities {ref: {name, type, attributes}}, links {index: {attributes, valid_from, valid_to, drop}}, "
+            "invalidations {index: {drop}}"), user: str = Depends(current_user)):
+    """Confirming again returns the original result. A possible duplicate must be settled first with merge or
+    reject_merge."""
+    return review.confirm(user, id, edits)
+
+
+@router.post("/proposals/{id}/reject", operation_id="reject", response_model=review.RejectOut, openapi_extra=WRITE,
+             summary="Decline a proposal; nothing is saved to memory")
+def reject(id: str, reason: str | None = Body(None, embed=True, max_length=500),
+           save_test_case: bool = Body(True, embed=True, description="keep it as a test case for quality checks"),
+           user: str = Depends(current_user)):
+    return review.reject(user, id, reason, save_test_case)
+
+
+@router.post("/merge", operation_id="merge", response_model=review.MergeOut,
+             openapi_extra=mcp(read_only=False, destructive=True, idempotent=False),
+             summary="Merge two entries that are the same thing (e.g. a nickname and a full name)")
+def merge(keep_id: str = Body(..., embed=True), drop_id: str = Body(..., embed=True),
+          reason: str | None = Body(None, embed=True, max_length=500), user: str = Depends(current_user)):
+    """drop_id's facts, nicknames and details move to keep_id; drop_id then points to keep_id."""
+    return review.merge(user, keep_id, drop_id, reason)
+
+
+@router.post("/reject_merge", operation_id="reject_merge", response_model=review.RejectMergeOut, openapi_extra=WRITE,
+             summary="Record that two entries are different things (stops them being suggested as duplicates)")
+def reject_merge(a_id: str = Body(..., embed=True), b_id: str = Body(..., embed=True),
+                 reason: str = Body(..., embed=True, max_length=500), user: str = Depends(current_user)):
+    return review.reject_merge(user, a_id, b_id, reason)
+
+
+@router.post("/split", operation_id="split", response_model=review.SplitOut,
+             openapi_extra=mcp(read_only=False, destructive=True, idempotent=False),
+             summary="Split one entry into two (when two different things were stored as one)")
+def split(node_id: str = Body(..., embed=True), new_name: str = Body(..., embed=True, min_length=1),
+          move_link_ids: list[str] = Body(..., embed=True, description="facts that belong to the new entry"),
+          move_aliases: list[str] = Body([], embed=True), reason: str | None = Body(None, embed=True),
+          user: str = Depends(current_user)):
+    return review.split(user, node_id, new_name, move_link_ids, move_aliases, reason)
+
+
+@router.post("/schema/propose", operation_id="schema_propose", response_model=review.SchemaProposeOut,
+             openapi_extra=WRITE, summary="Propose a new type, attribute or relation (always waits for the owner)")
+def schema_propose(change: dict[str, Any] = Body(..., embed=True, description=(
+        "exactly one of: add_entity_type {name, attributes{attr: type}}, add_attribute {type, name, attr_type}, "
+        "add_link_type {name, from[], to[], attributes{}}")),
+        reason: str | None = Body(None, embed=True), user: str = Depends(current_user)):
+    return review.schema_propose(user, change, reason)
+
+
+@router.post("/correct", operation_id="correct", response_model=review.CorrectOut, openapi_extra=WRITE,
+             summary="Correct a stored detail, e.g. node_id + 'job=nurse' (creates a proposal to confirm)")
+def correct(text: str = Body(..., embed=True, max_length=2000), node_id: str | None = Body(None, embed=True),
+            answer_id: str | None = Body(None, embed=True), user: str = Depends(current_user)):
+    return review.correct(user, text, answer_id, node_id)
+
+
+# ---------------------------------------------------------------- capture, feed, export
+@router.post("/capture", operation_id="capture", response_model=misc.CaptureOut, openapi_extra=WRITE,
+             summary="Store a note or message in memory")
+def capture(text: str = Body(..., embed=True, min_length=1, max_length=20000),
+            channel: str = Body("chat", embed=True, description="chat, email, slack, zoom, …"),
+            priority: Literal["high", "normal"] = Body("high", embed=True),
+            reference_time: str | None = Body(None, embed=True, description="when the content is about (ISO, partial ok)"),
+            context_ref: str | None = Body(None, embed=True), author: str | None = Body(None, embed=True),
+            content_pointers: list[ContentPointer] = Body([], embed=True), user: str = Depends(current_user)):
+    """Stored immediately in the content area; the same text twice is recognised. From Phase 3 the reply includes AI
+    tasks (triage) for you to do."""
+    return misc.capture(user, text, channel, priority, reference_time, context_ref, author, content_pointers)
+
+
+@router.get("/feed", operation_id="feed_read", response_model=misc.FeedOut, openapi_extra=RO,
+            summary="The change log: everything that changed since a sequence number")
+def feed_read(since_seq: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=1000),
+              area: Literal["knowledge", "content"] = Query("knowledge"), user: str = Depends(current_user)):
+    return misc.feed_read(user, since_seq, limit, area)
+
+
+@router.get("/query_schema", operation_id="query_schema", openapi_extra=RO,
+            summary="How to break a question down for ask_structured / retrieve: format, vocabulary, examples")
+def query_schema(user: str = Depends(current_user)) -> dict[str, Any]:
+    return misc.query_schema(user)
+
+
+@router.post("/export", operation_id="export", response_model=misc.ExportOut,
+             openapi_extra=mcp(read_only=True, idempotent=False), summary="Export the knowledge area as a git bundle")
+def export(user: str = Depends(current_user)):
+    return misc.export(user)
+
+
+# ---------------------------------------------------------------- registered now, built later (final signatures)
+@router.post("/ask", operation_id="ask", openapi_extra=RO,
+             summary="Answer a question from memory with cited sources (Phase 5)")
+def ask(question: str = Body(..., embed=True, max_length=2000), as_of: str | None = Body(None, embed=True),
+        search_messages: bool = Body(True, embed=True), user: str = Depends(current_user)):
+    misc.not_ready("ask", 5, "use find and get_node meanwhile")
+
+
+@router.post("/ask_structured", operation_id="ask_structured", openapi_extra=RO,
+             summary="Answer from a question breakdown you supply (Phase 5)")
+def ask_structured(plan: QueryPlan = Body(..., embed=True), search_messages: bool = Body(True, embed=True),
+                   user: str = Depends(current_user)):
+    misc.not_ready("ask_structured", 5)
+
+
+@router.post("/retrieve", operation_id="retrieve", openapi_extra=RO,
+             summary="The material an answer would be built from, for a breakdown you supply — no server AI (Phase 5)")
+def retrieve(plan: QueryPlan = Body(..., embed=True), search_messages: bool = Body(True, embed=True),
+             user: str = Depends(current_user)):
+    misc.not_ready("retrieve", 5)
+
+
+@router.post("/search", operation_id="search", openapi_extra=RO, summary="Same as ask (the plan's original name)")
+def search(question: str = Body(..., embed=True, max_length=2000), as_of: datetime | None = Body(None, embed=True),
+           user: str = Depends(current_user)):
+    misc.not_ready("search", 5, "use find and get_node meanwhile")
+
+
+@router.delete("/nodes/{id}", operation_id="delete_node", openapi_extra=mcp(read_only=False, destructive=True),
+               summary="Permanently delete an entry (Phase 14)")
+def delete_node(id: str, user: str = Depends(current_user)):
+    misc.not_ready("delete_node", 14, "use merge or reject meanwhile")

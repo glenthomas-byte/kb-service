@@ -1,0 +1,37 @@
+[project]
+name = "kb-service"
+version = "0.1.0"
+description = "Per-user personal knowledge base: knowledge graph + content store, served over REST, MCP and WebSocket"
+requires-python = ">=3.12"
+dependencies = [
+  "pydantic>=2.7",
+  "pyyaml>=6.0",
+  "typer>=0.12",
+  "zstandard>=0.22",
+  "rapidfuzz>=3.9",
+  "lancedb>=0.13",
+  "pyarrow>=16",
+  "numpy>=1.26",
+  "structlog>=24.1",
+]
+
+[project.optional-dependencies]
+local-embed = ["fastembed>=0.4"]
+dev = ["pytest>=8", "pytest-timeout>=2.3"]
+
+[project.scripts]
+kb = "kb.cli.main:app"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["kb*"]
+
+[tool.setuptools.package-data]
+kb = ["schema/base_schema.json", "prompts/*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 300

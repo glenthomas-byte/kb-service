@@ -1,0 +1,273 @@
+"""The one write path for the knowledge area (plan 1.12, 2.7). Content has its own (kb.content.commit, D-025).
+
+commit(cs) under the knowledge lock:
+  1. validate everything against the merged schema (nothing is written if anything fails)
+  2. truth: stage every file, then swap them into place together; then append events
+  3. derived: name index, ids map, entity vectors (failures mark the manifest `derived_dirty`; rebuild repairs)
+  4. feed  5. manifest  6. git (one commit per commit set)
+"""
+import hashlib
+from collections import Counter
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from kb import timeutil
+from kb.embed.base import Embedder
+from kb.embed.base import check as check_embedder
+from kb.logging import get_logger
+from kb.schema import registry
+from kb.schema.models import (Answer, Entity, Event, IdentityLink, Link, Model, Proposal, Status, TestCase,
+                              UserId, dump)
+from kb.store import events as events_mod
+from kb.store import feed as feed_mod
+from kb.store import files, git, names, nodes
+from kb.store import manifest as manifest_mod
+from kb.store.layout import KnowledgePaths, user_root
+from kb.store.vectors import EntityVectors
+
+log = get_logger(__name__)
+
+
+class CommitSet(Model):
+    user_id: UserId
+    reason: str
+    by: Literal["user", "auto", "job", "import"]
+    entities_upsert: list[Entity] = []          # entity fields; links are managed only through links_upsert
+    links_upsert: list[Link] = []               # new or modified (closed / retracted / disputed) links
+    events_append: list[Event] = []
+    proposals_update: list[Proposal] = []
+    identity_links_upsert: list[IdentityLink] = []
+    answers_upsert: list[Answer] = []
+    tests_upsert: list[TestCase] = []
+    schema_update: dict | None = None           # replacement for knowledge/schema.json (validated by merge)
+    feed: list[feed_mod.FeedEntry] = []         # empty → generated from the changes
+    reembed_entity_ids: list[str] = []
+
+
+class CommitResult(BaseModel):
+    sha: str | None
+    written_paths: list[str] = Field(default_factory=list)
+    derived_updated: bool = True
+    feed_seq_range: tuple[int, int] = (0, 0)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class CommitValidationError(ValueError):
+    pass
+
+
+def _sidecar_hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def commit(cs: CommitSet, *, embedder: Embedder, fail_at: str | None = None) -> CommitResult:
+    kp = KnowledgePaths(user_root(cs.user_id) / "knowledge")
+    if not kp.manifest.exists():
+        raise CommitValidationError(f"user {cs.user_id} is not initialised")
+    with files.UserLock(kp.root):
+        return _commit(kp, cs, embedder, fail_at)
+
+
+def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str | None) -> CommitResult:
+    now = timeutil.now_utc()
+    manifest = manifest_mod.load(kp)
+    check_embedder(manifest, embedder)
+    warnings: list[str] = []
+
+    # ---------------------------------------------------------- 1. validate
+    if cs.schema_update is not None:
+        try:
+            schema = registry.merge(registry.load_base(), registry.Schema.from_dict(cs.schema_update))
+        except registry.SchemaError as e:
+            raise CommitValidationError(f"schema update rejected: {e}") from e
+    else:
+        schema = registry.load_merged(kp.root)
+
+    before: dict[str, Entity | None] = {}       # on-disk state, for the name index, counts and feed
+    work: dict[str, Entity] = {}
+
+    def get(eid: str) -> Entity:
+        if eid in work:
+            return work[eid]
+        try:
+            e = nodes.load_node(kp, eid, follow_merges=False, manifest=manifest)
+        except nodes.NodeNotFound:
+            raise CommitValidationError(f"link endpoint {eid} does not exist") from None
+        before.setdefault(eid, e.model_copy(deep=True))
+        work[eid] = e
+        return e
+
+    try:
+        for e in cs.entities_upsert:
+            v, w = registry.validate_entity(e, schema)
+            warnings += w
+            if v.id not in before:
+                try:
+                    before[v.id] = nodes.load_node(kp, v.id, follow_merges=False, manifest=manifest)
+                except nodes.NodeNotFound:
+                    before[v.id] = None
+            old = before[v.id]
+            if v.links:
+                warnings.append(f"entity {v.id}: links in entities_upsert are ignored; use links_upsert")
+            if old is not None and old.type != v.type:
+                raise CommitValidationError(f"entity {v.id}: type change {old.type} → {v.type} needs a migration")
+            v = v.model_copy(update={"links": list(old.links) if old else [],
+                                     "links_external": old.links_external if old else False})
+            work[v.id] = v
+
+        new_link_ids: set[str] = set()
+        link_changes: list[tuple[Link, Link | None]] = []
+        for link in cs.links_upsert:
+            link = registry.validate_link(link, schema)
+            ends = [get(link.from_id), get(link.to_id)]
+            for e, t in zip(ends, (link.from_type, link.to_type)):
+                if e.type != t:
+                    raise CommitValidationError(f"link {link.id}: endpoint {e.id} is a {e.type}, not a {t}")
+                if e.tombstone:
+                    raise CommitValidationError(f"link {link.id}: endpoint {e.id} is tombstoned")
+            previous = next((l for l in ends[0].links if l.id == link.id), None)
+            if previous is None:
+                new_link_ids.add(link.id)
+            link_changes.append((link, previous))
+            for e in {x.id: x for x in ends}.values():
+                e.links = [l for l in e.links if l.id != link.id] + [link]
+    except (registry.SchemaError, ValueError) as e:
+        if isinstance(e, CommitValidationError):
+            raise
+        raise CommitValidationError(str(e)) from e
+
+    for ev in cs.events_append:
+        if ev.kind == "run" and not ev.participants:
+            raise CommitValidationError(f"run event {ev.id} needs its process as a participant")
+
+    # ---------------------------------------------------------- 2. truth: stage, swap, append
+    staged = files.StagedWrites()
+    names_of = {eid: e.name for eid, e in work.items()}
+    for eid, e in work.items():
+        for l in nodes.sidecar_links(e):
+            other = l.to_id if l.from_id == eid else l.from_id
+            if other not in names_of:
+                try:
+                    names_of[other] = nodes.load_node(kp, other, follow_merges=False, manifest=manifest).name
+                except nodes.NodeNotFound:
+                    pass
+    for e in work.values():
+        for p, data in nodes.node_files(kp, e, manifest, names_of).items():
+            staged.add(p, data)
+    for kind, objs in (("proposals", cs.proposals_update), ("identity_links", cs.identity_links_upsert),
+                       ("answers", cs.answers_upsert), ("tests", cs.tests_upsert)):
+        for o in objs:
+            staged.add_json(kp.record_dir(kind) / f"{o.id}.json", o)
+    if cs.schema_update is not None:
+        staged.add_json(kp.schema, cs.schema_update)
+    written = staged.run(fail_at)
+    if cs.events_append:
+        written += events_mod.append_events(kp, cs.events_append)
+
+    # ---------------------------------------------------------- 3. derived
+    derived_ok = True
+    try:
+        split = manifest.split_name_buckets
+        pending: dict[Path, dict] = {}
+        ids = nodes.read_ids(kp)
+        for eid, e in work.items():
+            old = before.get(eid)
+            if old is None or names.keys_for(old) != names.keys_for(e) or old.tombstone != e.tombstone \
+                    or (old.summary or old.name)[:80] != (e.summary or e.name)[:80]:
+                names.update_files(kp, old, e, split, pending)
+            ids[eid] = e.type
+        names.write_pending(pending)
+        nodes.write_ids(kp, ids)
+
+        vec = EntityVectors(kp.vectors, embedder.model_name, embedder.dimensions)
+        todo: list[tuple[Entity, str]] = []
+        for eid, e in work.items():
+            if e.tombstone:
+                vec.delete(e.type, [eid])
+                continue
+            text = nodes.render_sidecar(e, names_of)
+            old = before.get(eid)
+            changed = old is None or _sidecar_hash(nodes.render_sidecar(old, names_of)) != _sidecar_hash(text)
+            if changed or eid in cs.reembed_entity_ids:
+                todo.append((e, text))
+        if todo:
+            vectors = embedder.embed([t for _, t in todo])
+            by_type: dict[str, list] = {}
+            for (e, text), v in zip(todo, vectors):
+                by_type.setdefault(e.type, []).append((e.id, v, _sidecar_hash(text)))
+            for t, rows in by_type.items():
+                vec.upsert(t, rows)
+    except Exception as e:  # derived files never block truth; rebuild repairs them
+        derived_ok = False
+        manifest.derived_dirty = True
+        log.warning("derived update failed", user=cs.user_id, error=f"{type(e).__name__}: {e}")
+
+    # ---------------------------------------------------------- 4. feed
+    entries = cs.feed or _feed_for(cs, before, work, link_changes, now)
+    seq = feed_mod.append_feed(kp.feed, entries)
+    written.append(kp.feed)
+
+    # ---------------------------------------------------------- 5. manifest (derived counts, incremental)
+    counts = Counter(manifest.counts)
+    for eid, e in work.items():
+        old = before.get(eid)
+        was = old is not None and not old.tombstone
+        now_live = not e.tombstone
+        if was and not now_live:
+            counts[e.type] -= 1
+        elif now_live and not was:
+            counts[e.type] += 1
+    counts["links"] += len(new_link_ids)
+    counts["events"] += sum(1 for ev in cs.events_append if ev.kind == "encounter")
+    counts["runs"] += sum(1 for ev in cs.events_append if ev.kind == "run")
+    manifest.counts = {k: v for k, v in sorted(counts.items()) if v}
+    if cs.schema_update is not None:
+        manifest.schema_version = registry.merge(registry.load_base(),
+                                                 registry.Schema.from_dict(cs.schema_update)).schema_version
+    manifest_mod.save(kp, manifest)
+    written.append(kp.manifest)
+
+    # ---------------------------------------------------------- 6. git
+    sha = git.commit(kp.root, f"{cs.by}: {cs.reason}", written)
+    return CommitResult(sha=sha, written_paths=[str(p) for p in written], derived_updated=derived_ok,
+                        feed_seq_range=seq, warnings=warnings)
+
+
+def _feed_for(cs: CommitSet, before: dict, work: dict, link_changes, now) -> list[feed_mod.FeedEntry]:
+    F, out, by = feed_mod.FeedOp, [], cs.by
+    pid = cs.reason if cs.proposals_update else None
+    for eid, e in work.items():
+        if eid not in {x.id for x in cs.entities_upsert}:
+            continue
+        old = before.get(eid)
+        if old is None:
+            out.append(feed_mod.entry(F.entity_created, by, now, pid, entity=eid))
+        elif e.tombstone and not old.tombstone:
+            op = F.entity_merged if e.merged_into else F.entity_tombstoned
+            out.append(feed_mod.entry(op, by, now, pid, entity=eid, into=e.merged_into or ""))
+        else:
+            out.append(feed_mod.entry(F.entity_updated, by, now, pid, entity=eid))
+    for link, prev in link_changes:
+        if prev is None:
+            op = F.link_created
+        elif link.status == Status.retracted and prev.status != Status.retracted:
+            op = F.link_retracted
+        elif link.status == Status.disputed and prev.status != Status.disputed:
+            op = F.link_disputed
+        elif link.valid_to and not prev.valid_to:
+            op = F.link_closed
+        else:  # other edits (attributes, provenance): recorded against the entities
+            op = F.entity_updated
+        out.append(feed_mod.entry(op, by, now, pid, link=link.id, **{"from": link.from_id, "to": link.to_id}))
+    for ev in cs.events_append:
+        out.append(feed_mod.entry(F.event_appended, by, now, pid, event=ev.id))
+    for p in cs.proposals_update:
+        if p.status == "confirmed":
+            out.append(feed_mod.entry(F.proposal_confirmed, by, now, p.id, proposal=p.id))
+        elif p.status == "rejected":
+            out.append(feed_mod.entry(F.proposal_rejected, by, now, p.id, proposal=p.id))
+    if cs.schema_update is not None:
+        out.append(feed_mod.entry(F.schema_changed, by, now, pid))
+    return out

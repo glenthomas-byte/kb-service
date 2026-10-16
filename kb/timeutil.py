@@ -1,0 +1,63 @@
+"""Time helpers. All partial-date comparisons go through period_start / period_end (D-009)."""
+import calendar
+import re
+from datetime import date, datetime, timezone
+
+PARTIAL_DATE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        raise ValueError("timestamps must be timezone-aware")
+    return dt.astimezone(timezone.utc)
+
+
+def iso(dt: datetime) -> str:
+    return to_utc(dt).isoformat().replace("+00:00", "Z")
+
+
+def _parts(value: str) -> tuple[int, int | None, int | None]:
+    m = PARTIAL_DATE.match(value)
+    if not m:
+        raise ValueError(f"not a partial date: {value!r}")
+    y, mo, d = m.groups()
+    return int(y), int(mo) if mo else None, int(d) if d else None
+
+
+def precision(value: str) -> int:
+    """1 = year, 2 = year-month, 3 = full date."""
+    _, mo, d = _parts(value)
+    return 3 if d else 2 if mo else 1
+
+
+def period_start(value: str) -> date:
+    """'2026' → 2026-01-01; '2026-06' → 2026-06-01; '2026-06-03' → itself."""
+    y, mo, d = _parts(value)
+    return date(y, mo or 1, d or 1)
+
+
+def period_end(value: str) -> date:
+    """'2026' → 2026-12-31; '2026-06' → 2026-06-30; '2026-06-03' → itself."""
+    y, mo, d = _parts(value)
+    if d:
+        return date(y, mo, d)
+    if mo:
+        return date(y, mo, calendar.monthrange(y, mo)[1])
+    return date(y, 12, 31)
+
+
+def sort_key(value: str) -> tuple[date, int]:
+    """Order partial dates by start, less precise first."""
+    return period_start(value), precision(value)
+
+
+def as_date(value: date | datetime | str | None) -> date | None:
+    if value is None or isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    if isinstance(value, datetime):
+        return to_utc(value).date()
+    return period_start(value)

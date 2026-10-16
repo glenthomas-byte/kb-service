@@ -1,0 +1,108 @@
+"""kb command line (plan 1.14). Every capability is reachable here before any UI (convention 11)."""
+import json
+import sys
+from pathlib import Path
+
+import typer
+
+from kb.embed.base import get_embedder
+
+app = typer.Typer(no_args_is_help=True, add_completion=False, help="Personal knowledge base service")
+EmbedOpt = typer.Option(None, "--embedder", help="embedding provider: local | fake (default from config.yaml)")
+
+
+def _emb(provider):
+    return get_embedder(provider)
+
+
+@app.command("init-user")
+def init_user(user_id: str, embedder: str = EmbedOpt):
+    """Create a user's knowledge/ and content/ areas, manifests and git repository."""
+    from kb.store.users import UserExists, init_user as _init
+    from pydantic import ValidationError
+    try:
+        m = _init(user_id, embedder=_emb(embedder))
+    except UserExists:
+        typer.echo(f"user {user_id} already exists", err=True)
+        raise typer.Exit(1)
+    except ValidationError:
+        typer.echo(f"invalid user id {user_id!r}: use lowercase letters, digits, '-' or '_' (max 64)", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"created {user_id} (schema {m.schema_version}, embeddings {m.embedding_model}/{m.embedding_dimensions})")
+
+
+@app.command("show-node")
+def show_node(user_id: str, node_id: str, md: bool = typer.Option(False, "--md", help="print the Markdown sidecar")):
+    from kb.schema.models import dump
+    from kb.store import nodes
+    from kb.store.layout import KnowledgePaths
+    kp = KnowledgePaths.for_user(user_id)
+    e = nodes.load_node(kp, node_id)
+    if md:
+        typer.echo(nodes.locate(kp, e.id, e.type).with_suffix(".md").read_text())
+    else:
+        typer.echo(json.dumps(dump(e), indent=2, sort_keys=True, ensure_ascii=False))
+
+
+@app.command("find")
+def find(user_id: str, name: str, type_: str = typer.Option(None, "--type")):
+    """Find entities by name or alias (name index, D-018)."""
+    from kb.store import manifest, names, nodes
+    from kb.store.layout import KnowledgePaths
+    kp = KnowledgePaths.for_user(user_id)
+    split = manifest.load(kp).split_name_buckets
+    for eid, score, method in names.find_by_name(kp, name, type_, split):
+        e = nodes.load_node(kp, eid, follow_merges=False)
+        typer.echo(f"{score:6.1f}  {method:7}  {e.type:14} {e.name}  [{e.id}]")
+
+
+@app.command("show-manifest")
+def show_manifest(user_id: str, content: bool = typer.Option(False, "--content", help="the content manifest")):
+    from kb.content.layout import ContentPaths
+    from kb.store.layout import KnowledgePaths
+    p = ContentPaths.for_user(user_id).manifest if content else KnowledgePaths.for_user(user_id).manifest
+    typer.echo(p.read_text())
+
+
+@app.command("rebuild")
+def rebuild(user_id: str, verify: bool = typer.Option(False, "--verify", help="repair and report only"),
+            embedder: str = EmbedOpt):
+    """Regenerate every derived file from truth (both areas); repair interrupted writes."""
+    from kb.store.rebuild import rebuild as _rebuild
+    r = _rebuild(user_id, embedder=_emb(embedder), verify_only=verify)
+    typer.echo(r.model_dump_json(indent=2))
+    if r.invalid:
+        raise typer.Exit(2)
+
+
+@app.command("git-log")
+def git_log(user_id: str, n: int = typer.Option(20, "-n")):
+    from kb.store import git
+    from kb.store.layout import KnowledgePaths
+    for c in git.log(KnowledgePaths.for_user(user_id).root, n):
+        typer.echo(f"{c['sha'][:10]}  {c['date']}  {c['message']}")
+
+
+@app.command("export")
+def export(user_id: str, out: Path):
+    """git bundle of the knowledge area (content is copied separately; it is not in git, D-019)."""
+    from kb.store import git
+    from kb.store.layout import KnowledgePaths
+    typer.echo(git.bundle(KnowledgePaths.for_user(user_id).root, out))
+
+
+@app.command("seed")
+def seed(user_id: str, fixture: Path = typer.Option(..., "--fixture"), embedder: str = EmbedOpt):
+    """Dev helper: commit a fixture CommitSet (JSON)."""
+    from kb.store.commit import CommitSet, commit
+    cs = CommitSet.model_validate({**json.loads(fixture.read_text()), "user_id": user_id})
+    r = commit(cs, embedder=_emb(embedder))
+    typer.echo(f"committed {r.sha} ({len(r.written_paths)} files)")
+
+
+def main():
+    app()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

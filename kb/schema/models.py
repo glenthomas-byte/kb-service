@@ -1,0 +1,316 @@
+"""Record types (KB_IMPLEMENTATION_PLAN.md 1.1). Pydantic v2, extra fields forbidden.
+
+Serialization: `dump(model)` → dict with None values dropped; files are written with sorted keys and 2-space indent
+(kb.store.files.write_json).
+"""
+from datetime import datetime
+from enum import StrEnum
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+Id = Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
+Timestamp = datetime
+PartialDate = Annotated[str, Field(pattern=r"^\d{4}(-\d{2}(-\d{2})?)?$")]
+UserId = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]   # folder-safe user id
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=False, validate_assignment=False)
+
+    @field_validator("*", mode="after")
+    @classmethod
+    def _tz_aware(cls, v):
+        if isinstance(v, datetime) and v.tzinfo is None:
+            raise ValueError("timestamps must be timezone-aware")
+        return v
+
+
+def dump(m: BaseModel) -> dict:
+    return m.model_dump(mode="json", exclude_none=True)
+
+
+# ---------------------------------------------------------------- 1.1.1 common
+class Status(StrEnum):
+    proposed = "proposed"
+    confirmed = "confirmed"
+    disputed = "disputed"
+    retracted = "retracted"
+
+
+class Provenance(Model):
+    source_id: Id
+    evidence: str | None = Field(None, max_length=300)
+    prompt_version: str | None = None
+    model: str | None = None
+    executor: str | None = None               # D-022: client | server | sampling
+    recorded_at: Timestamp
+    recorded_by: Literal["extract", "user", "import", "correction", "job"]
+    confidence: float = Field(1.0, ge=0, le=1)
+
+
+# ---------------------------------------------------------------- 1.1.3 link
+class Link(Model):
+    id: Id
+    from_id: Id
+    from_type: str
+    type: str
+    to_id: Id
+    to_type: str
+    attributes: dict[str, Any] = {}
+    valid_from: PartialDate | None = None
+    valid_to: PartialDate | None = None
+    recorded_at: Timestamp
+    expired_at: Timestamp | None = None
+    status: Status = Status.confirmed
+    provenance: list[Provenance] = Field(min_length=1)
+    weight: float = 1.0
+
+
+# ---------------------------------------------------------------- 1.1.4 event
+class Event(Model):
+    id: Id
+    kind: Literal["encounter", "run"]
+    occurred_on: PartialDate
+    participants: list[Id]
+    context_id: Id | None = None
+    attributes: dict[str, Any] = {}
+    provenance: Provenance
+
+
+class EncounterSummary(Model):
+    with_id: Id
+    context_id: Id | None = None
+    year: int
+    count: int
+    first: PartialDate
+    last: PartialDate
+    source_ids: list[Id] = Field(default_factory=list, max_length=50)
+
+
+# ---------------------------------------------------------------- 1.1.2 entity
+class Entity(Model):
+    id: Id
+    type: str
+    name: str = Field(min_length=1)
+    aliases: list[str] = []
+    attributes: dict[str, Any] = {}
+    free_attributes: dict[str, Any] = {}
+    summary: str = ""
+    links: list[Link] = []
+    links_external: bool = False
+    link_counts: dict[str, int] = {}
+    encounter_summary: list[EncounterSummary] = []
+    tombstone: bool = False
+    merged_into: Id | None = None
+    schema_version: str
+    created_at: Timestamp
+    updated_at: Timestamp
+    provenance: list[Provenance] = []
+
+    @model_validator(mode="after")
+    def _merged_needs_tombstone(self):
+        if self.merged_into is not None and not self.tombstone:
+            raise ValueError("merged_into may only be set when tombstone is true")
+        if self.merged_into == self.id:
+            raise ValueError("an entity cannot be merged into itself")
+        return self
+
+
+# ---------------------------------------------------------------- 1.1.5 source (lives in content/, D-019)
+class ContentPointer(Model):
+    kind: Literal["code", "document", "image", "sql", "attachment"]
+    uri: str
+    hash: str
+    excerpt: str | None = Field(None, max_length=500)
+
+
+class Classification(Model):
+    relevant: bool
+    kind: Literal["fact", "rule", "sql", "process", "schedule", "noise"]
+    domain: str
+    mentions: list[Id] = []
+    priority: Literal["high", "normal", "low"]
+    prompt_version: str
+    model: str
+    executor: str | None = None
+
+    @field_validator("domain")
+    @classmethod
+    def _norm_domain(cls, v: str) -> str:
+        return v.strip().lower()[:40]
+
+
+class Source(Model):
+    id: Id
+    tier: Literal["inbox", "staged", "archive"]
+    channel: str
+    priority: Literal["high", "normal", "low"] = "normal"
+    received_at: Timestamp
+    reference_time: PartialDate | None = None
+    context_ref: str | None = None
+    author: str | None = None
+    author_weight: float = 1.0
+    participants: list[str] = []              # channel-native ids of people on the message (headers, attendees)
+    text: str
+    content_pointers: list[ContentPointer] = []
+    hash: str
+    classification: Classification | None = None
+    extraction_ids: list[Id] = []
+    disputed: bool = False
+    noise: bool = False
+    manifest_path: str = ""                   # path relative to content/, set by the content store
+    chunks: list["Chunk"] = []                # passages (D-016), set when archived
+
+
+class Chunk(Model):
+    chunk_id: str                             # "<source_id>:<n>"
+    text: str
+    node_ids: list[Id] = []
+
+
+class ChunkRow(Model):
+    chunk_id: str
+    source_id: Id
+    year: int
+    text: str
+    node_ids: list[Id] = []
+
+
+# ---------------------------------------------------------------- 1.1.6 proposal
+class Resolution(Model):
+    decision: Literal["match", "merge_candidate", "new"]
+    matched_id: Id | None = None
+    candidates: list[tuple[Id, float]] = []
+    verdict_confidence: float | None = None
+    verdict_reason: str | None = None
+
+
+class ProposedEntity(Model):
+    ref: str
+    type: str
+    name: str
+    attributes: dict[str, Any] = {}
+    resolution: Resolution
+
+
+class ProposedLink(Model):
+    from_ref: str
+    type: str
+    to_ref: str
+    attributes: dict[str, Any] = {}
+    valid_from: PartialDate | None = None
+    valid_to: PartialDate | None = None
+    evidence: str
+    confidence: float = Field(ge=0, le=1)
+
+
+class Invalidation(Model):
+    link_id: Id
+    action: Literal["close", "retract"]
+    at: PartialDate | Timestamp
+    reason: str
+
+
+class Proposal(Model):
+    id: Id
+    kind: Literal["extraction", "correction", "merge", "split", "schema", "import"]
+    origin: Literal["message", "answer", "user", "import", "job"] = "message"   # D-021: learned from a question = answer
+    source_ids: list[Id]
+    entities: list[ProposedEntity] = []
+    links: list[ProposedLink] = []
+    invalidations: list[Invalidation] = []
+    events: list[Event] = []
+    flags: list[str] = []
+    confidence: float = Field(1.0, ge=0, le=1)
+    auto_confirmable: bool = False
+    status: Literal["open", "confirmed", "rejected", "superseded"] = "open"
+    created_at: Timestamp
+    decided_at: Timestamp | None = None
+    decided_by: str | None = None
+    edits: dict[str, Any] | None = None
+    schema_change: dict[str, Any] | None = None       # kind=schema: the type/link-type definition proposed
+    prompt_version: str | None = None
+    model: str | None = None
+    executor: str | None = None
+
+
+# ---------------------------------------------------------------- 1.1.7
+class Answer(Model):
+    id: Id
+    question: str
+    decomposition: dict[str, Any] = {}
+    path: Literal["structured", "fuzzy", "hot_only"] = "structured"
+    node_ids: list[Id] = []
+    link_ids: list[Id] = []
+    chunk_ids: list[str] = []
+    source_ids: list[Id] = []
+    unprocessed_source_ids: list[Id] = []
+    text: str
+    created_at: Timestamp
+    prompt_versions: dict[str, str] = {}
+    search_messages: bool = True
+
+
+class TestCase(Model):
+    __test__ = False  # not a pytest class
+    id: Id
+    kind: Literal["extraction", "correction", "retrieval"]
+    source_ids: list[Id]
+    expected: dict[str, Any]
+    created_from: Id
+    schema_version: str
+    prompt_version: str
+    created_at: Timestamp
+
+
+class IdentityLink(Model):
+    id: Id
+    a_id: Id
+    b_id: Id
+    relation: Literal["same_as", "not_same_as"]
+    confidence: float = Field(ge=0, le=1)
+    status: Literal["suspected", "confirmed", "rejected"]
+    reason: str
+    created_at: Timestamp
+    decided_at: Timestamp | None = None
+
+
+class JobRecord(Model):
+    name: str
+    started_at: Timestamp
+    ended_at: Timestamp | None = None
+    outcome: Literal["ok", "failed", "partial"]
+    detail: str | None = None
+
+
+class KnowledgeManifest(Model):
+    """knowledge/manifest.json. (derived) fields are overwritten by rebuild; all others are truth.
+    The current git sha is not stored here (it would leave the tree permanently modified): use kb.store.git.head."""
+    user_id: UserId
+    created_at: Timestamp
+    schema_version: str
+    embedding_model: str
+    embedding_dimensions: int
+    counts: dict[str, int] = {}               # (derived) entities per type, "links", "events", "runs"
+    closed_months: list[str] = []
+    sharded_types: list[str] = []
+    split_name_buckets: list[str] = []
+    derived_dirty: bool = False
+    jobs: list[JobRecord] = []                # last 100
+
+
+class ContentManifest(Model):
+    """content/manifest.json (D-019)."""
+    user_id: UserId
+    created_at: Timestamp
+    embedding_model: str
+    embedding_dimensions: int
+    tiers: dict[str, int] = {}                # (derived) source count per tier
+    cursors: dict[str, str] = {}              # "slack:<channel_id>" → last ts; truth
+    derived_dirty: bool = False
+    last_sweep: Timestamp | None = None
+    jobs: list[JobRecord] = []
+
+
+Source.model_rebuild()

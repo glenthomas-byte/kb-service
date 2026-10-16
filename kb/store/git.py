@@ -1,0 +1,70 @@
+"""Git for the knowledge area only (plan 1.11, D-019). Plain subprocess calls; git >= 2.30."""
+import subprocess
+from pathlib import Path
+
+from kb import config
+
+
+class GitError(RuntimeError):
+    pass
+
+
+def _run(repo: Path, *args: str, check: bool = True) -> str:
+    author = config.get("git", "author", default="kb-service <kb@local>")
+    name, _, email = author.partition(" <")
+    env_args = ["-c", f"user.name={name}", "-c", f"user.email={email.rstrip('>')}",
+                "-c", "commit.gpgsign=false", "-c", "core.quotepath=false"]
+    r = subprocess.run(["git", "-C", str(repo), *env_args, *args], capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise GitError(f"git {' '.join(args)}: {r.stderr.strip() or r.stdout.strip()}")
+    return r.stdout
+
+
+def enabled() -> bool:
+    return bool(config.get("git", "enabled", default=True))
+
+
+def init(repo: Path, gitignore: str) -> str | None:
+    if not enabled():
+        return None
+    repo.mkdir(parents=True, exist_ok=True)
+    _run(repo, "init", "-q", "-b", "main")
+    (repo / ".gitignore").write_text(gitignore)
+    return commit(repo, "init user")
+
+
+def commit(repo: Path, message: str, paths: list[Path] | None = None) -> str | None:
+    """Stage `paths` (or everything not ignored) and commit. Returns the sha, or None if nothing changed."""
+    if not enabled():
+        return None
+    if paths:
+        rel = [str(Path(p).resolve().relative_to(repo.resolve())) for p in paths]
+        for i in range(0, len(rel), 500):
+            _run(repo, "add", "-A", "--", *rel[i:i + 500])
+    else:
+        _run(repo, "add", "-A")
+    if not _run(repo, "status", "--porcelain").strip():
+        return None
+    _run(repo, "commit", "-q", "-m", message)
+    return _run(repo, "rev-parse", "HEAD").strip()
+
+
+def head(repo: Path) -> str | None:
+    r = _run(repo, "rev-parse", "HEAD", check=False).strip()
+    return r or None
+
+
+def log(repo: Path, n: int = 20) -> list[dict]:
+    out = _run(repo, "log", f"-n{n}", "--pretty=format:%H%x09%aI%x09%s")
+    return [dict(zip(("sha", "date", "message"), line.split("\t", 2))) for line in out.splitlines() if line]
+
+
+def count(repo: Path) -> int:
+    return int(_run(repo, "rev-list", "--count", "HEAD").strip())
+
+
+def bundle(repo: Path, out_path: Path) -> Path:
+    out_path = Path(out_path).resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    _run(repo, "bundle", "create", str(out_path), "--all")
+    return out_path

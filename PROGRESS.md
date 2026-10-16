@@ -5,20 +5,23 @@ The real system is built in `kb/` from `KB_IMPLEMENTATION_PLAN.md` and `DECISION
 
 Status: ☐ not started · ◐ in progress · ☑ done (tests passing)
 
-## Phase 1 — Foundations: data model and file store
-- ☐ Project setup: `pyproject.toml`, `kb/` package, config loading, ids (UUIDv7), time helpers, logging
-- ☐ Data model (`kb/schema/models.py`) and base schema + registry
-- ☐ User layout: `knowledge/` and `content/` areas, each with `indexes/` (D-019); init; sharding
-- ☐ File primitives: atomic write, append, zstd, per-user lock
-- ☐ Nodes: load/save entity JSON + `.md` sidecar, link externalization (D-007)
-- ☐ Events and runs: monthly JSONL partitions, partial-date ordering helper (D-009)
-- ☐ Name index: `knowledge/indexes/names/<bucket>.json` (D-018)
-- ☐ Vectors: Lance wrapper (entity, passage, hot tables), `table_digest`; local embedder + fake embedder
-- ☐ Feed, git (knowledge/ only), manifest(s)
-- ☐ Commit: `CommitSet` → one write path (lock, truth, derived, manifest, feed, git)
-- ☐ Rebuild: every derived file from truth, equivalent on repeat runs (D-012)
-- ☐ CLI: `kb init / show / find / rebuild / log …`
-- ☐ Tests: unit + Phase 1 acceptance checklist + three crash tests (D-012)
+## Phase 1 — Foundations: data model and file store ☑ (2026-10-16)
+- ☑ Project setup: `pyproject.toml`, `kb/` package, config, UUIDv7, time helpers, structlog
+- ☑ Data model (`kb/schema/models.py`); base schema 1.1.0 (D-026) + registry (merge, validate, coerce)
+- ☑ Layout: `knowledge/` and `content/` areas, each with `indexes/` (D-019); `init_user`; sharding
+- ☑ File primitives: atomic write, append-only JSON lines, zstd, per-area lock, stage-then-swap
+- ☑ Nodes: entity JSON + `.md` sidecar, link externalization (D-007), merge chains
+- ☑ Events and runs: monthly partitions, encounter summaries; partial-date helper (D-009)
+- ☑ Name index `knowledge/indexes/names/` (D-018), bucket split
+- ☑ Vectors: LanceDB entity tables (knowledge), passage + hot tables (content), digests; fake + local embedders
+- ☑ Feed per area, git (knowledge only), manifests per area, embedding-model check
+- ☑ Knowledge commit + content commit (D-025)
+- ☑ Rebuild (both areas): temp cleanup, link-copy repair, sidecars, names, summaries, vectors, sharding
+- ☑ CLI: `kb init-user / show-node / find / show-manifest / rebuild / git-log / export / seed`
+- ☑ Tests: 31 unit + 5 end-to-end (120 entities, 5,500 links, 2,000 events; 3 crash points; rebuild repeatable;
+  export clones identical; model switch)
+
+Plan acceptance checklist (1.16): all items met; deviations recorded in D-025.
 
 ## Phase 2 — API server and AI tasks
 - ☐ Service layer (`kb/services`) — the only pipeline logic

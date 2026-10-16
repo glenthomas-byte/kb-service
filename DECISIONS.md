@@ -190,6 +190,26 @@ Chosen so building can start; each can be changed later behind its interface.
 6. **UUIDv7:** a small in-house function (RFC 9562 layout), no dependency.
 7. **Environment:** Python 3.12, `venv` + `pyproject.toml` (uv-compatible).
 
+## D-025 — Phase 1 implementation deviations
+
+**Status:** pending review · **Date:** 2026-10-16 · **Plan:** 1.1, 1.3, 1.5, 1.7, 1.11, 1.12
+
+Found while building Phase 1; each keeps the plan's intent.
+1. **One write path per area** (follows D-019). Knowledge: `kb.store.commit(CommitSet)` — git-versioned. Content: `kb.content.store.commit_content(ContentCommitSet)` — no git. `CommitSet` therefore has no `sources_update`, `chunks_*`, `hot_delete` or `git` fields, and the "deferred git" mechanism (plan 2.6) is removed: it existed only for inbox/staged writes, which are now outside git. Each area has its own lock, feed (own sequence) and manifest (`KnowledgeManifest`, `ContentManifest`).
+2. **The git sha is not written into tracked files.** Writing it after committing would leave the tree permanently modified; `manifest.last_commit` is removed and feed entries leave `git` empty. `kb.store.git.head()` / `log()` are the source.
+3. **Sharding uses the last two characters of the id**, not the first: UUIDv7 ids start with a timestamp, so prefixes cluster.
+4. **Sidecars list at most 50 links** (current and most recent first) plus counts per type, so saving a high-degree node such as "Me" does not open thousands of other files to print names. The sidecar is still what gets embedded.
+5. **Links are managed only through `links_upsert`.** `entities_upsert` updates an entity's own fields; any links on it are ignored (with a warning) so the both-ends invariant cannot be broken. Changing an entity's type is rejected (needs a migration, Phase 9).
+6. **Model additions:** `executor` on Provenance, Classification and Proposal (D-022); `origin` and `schema_change` on Proposal (D-021, D-015); `search_messages` on Answer (D-016); `participants`, `noise`, `chunks` on Source and a `Chunk` model (D-016, D-020); user ids are folder-safe strings rather than UUIDs.
+7. **Name-index `domain`** comes from the entity's own `domain` attribute when set: knowledge cannot read content's classifications (D-019).
+8. **Embedding model check:** each area's manifest records the model; saving with a different embedder is refused, and `rebuild` is how the model is switched.
+
+## D-026 — Base schema 1.1.0: personal-domain link types
+
+**Status:** pending review · **Date:** 2026-10-16 · **Plan:** 1.2
+
+The prototype showed the base schema could not express family, residence or location (prototype FINDINGS item 6). Added: `related_to` (person → person, attribute `relation` = what the "to" person is to the "from" person), `lives_in` (person/group → place), `located_in` (organization/place/event/group → place), `replaced_by` (table/column/process/metric/document, for migrations). `attended` remains a synonym of `member_of` as in the plan.
+
 ---
 
 ## Open (from plan Appendix D)

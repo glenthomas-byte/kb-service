@@ -12,9 +12,9 @@ build/
 htmlcov/
 
 # Runtime data (each user directory is its own git repo)
-users/
-content/
-exports/
+/users/
+/content/
+/exports/
 deployment/tokens.json
 
 # Local config / secrets

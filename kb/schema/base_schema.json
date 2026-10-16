@@ -1,0 +1,367 @@
+{
+  "version": "1.1.0",
+  "entity_types": {
+    "unclassified": {
+      "reserved": true,
+      "attributes": {
+        "suggested_type": "string",
+        "notes": "string"
+      }
+    },
+    "person": {
+      "attributes": {
+        "job": "string",
+        "handedness": "string",
+        "notes": "string"
+      }
+    },
+    "organization": {
+      "attributes": {
+        "industry": "string",
+        "website": "string"
+      }
+    },
+    "place": {
+      "attributes": {
+        "address": "string",
+        "city": "string",
+        "country": "string"
+      }
+    },
+    "event": {
+      "attributes": {
+        "date": "partial_date",
+        "end_date": "partial_date",
+        "location": "string"
+      }
+    },
+    "group": {
+      "attributes": {
+        "schedule": "string"
+      }
+    },
+    "document": {
+      "attributes": {
+        "uri": "string",
+        "doc_type": "string"
+      }
+    },
+    "table": {
+      "attributes": {
+        "database": "string",
+        "schema": "string",
+        "grain": "string",
+        "owner": "string"
+      }
+    },
+    "column": {
+      "attributes": {
+        "data_type": "string",
+        "nullable": "boolean",
+        "description": "string"
+      }
+    },
+    "metric": {
+      "attributes": {
+        "definition": "string",
+        "unit": "string",
+        "owner": "string"
+      }
+    },
+    "business_rule": {
+      "attributes": {
+        "statement": "string",
+        "condition": "json",
+        "owner": "string"
+      }
+    },
+    "process": {
+      "attributes": {
+        "schedule": "string",
+        "owner": "string"
+      }
+    },
+    "step": {
+      "attributes": {
+        "order": "integer",
+        "sql_uri": "string"
+      }
+    }
+  },
+  "link_types": {
+    "member_of": {
+      "from": [
+        "person",
+        "organization",
+        "group"
+      ],
+      "to": [
+        "organization",
+        "group",
+        "event",
+        "place"
+      ],
+      "attributes": {
+        "role": "string"
+      }
+    },
+    "works_at": {
+      "from": [
+        "person"
+      ],
+      "to": [
+        "organization"
+      ],
+      "attributes": {
+        "role": "string",
+        "title": "string"
+      }
+    },
+    "part_of": {
+      "from": [
+        "*"
+      ],
+      "to": [
+        "*"
+      ],
+      "attributes": {}
+    },
+    "encountered": {
+      "from": [
+        "person"
+      ],
+      "to": [
+        "person"
+      ],
+      "attributes": {
+        "count": "integer",
+        "first": "partial_date",
+        "last": "partial_date"
+      }
+    },
+    "knows": {
+      "from": [
+        "person"
+      ],
+      "to": [
+        "person"
+      ],
+      "attributes": {
+        "how": "string"
+      }
+    },
+    "owns": {
+      "from": [
+        "person",
+        "organization"
+      ],
+      "to": [
+        "*"
+      ],
+      "attributes": {}
+    },
+    "has_column": {
+      "from": [
+        "table"
+      ],
+      "to": [
+        "column"
+      ],
+      "attributes": {}
+    },
+    "joins_to": {
+      "from": [
+        "table"
+      ],
+      "to": [
+        "table"
+      ],
+      "attributes": {
+        "on": "string",
+        "cardinality": "string",
+        "preferred": "boolean",
+        "use_when": "string"
+      }
+    },
+    "computed_from": {
+      "from": [
+        "metric"
+      ],
+      "to": [
+        "column",
+        "metric"
+      ],
+      "attributes": {
+        "expression": "string"
+      }
+    },
+    "affects": {
+      "from": [
+        "business_rule"
+      ],
+      "to": [
+        "metric",
+        "process",
+        "table"
+      ],
+      "attributes": {
+        "effect": "string"
+      }
+    },
+    "governs": {
+      "from": [
+        "business_rule"
+      ],
+      "to": [
+        "process"
+      ],
+      "attributes": {}
+    },
+    "references": {
+      "from": [
+        "business_rule"
+      ],
+      "to": [
+        "*"
+      ],
+      "attributes": {
+        "field": "string"
+      }
+    },
+    "composed_of": {
+      "from": [
+        "process"
+      ],
+      "to": [
+        "step"
+      ],
+      "attributes": {
+        "order": "integer"
+      }
+    },
+    "produces": {
+      "from": [
+        "process",
+        "step"
+      ],
+      "to": [
+        "document",
+        "table"
+      ],
+      "attributes": {
+        "requires": "string"
+      }
+    },
+    "delivered_to": {
+      "from": [
+        "process"
+      ],
+      "to": [
+        "organization",
+        "person"
+      ],
+      "attributes": {
+        "gate": "string",
+        "schedule": "string"
+      }
+    },
+    "owned_by": {
+      "from": [
+        "*"
+      ],
+      "to": [
+        "person",
+        "organization",
+        "group"
+      ],
+      "attributes": {}
+    },
+    "defined_by": {
+      "from": [
+        "*"
+      ],
+      "to": [
+        "document"
+      ],
+      "attributes": {}
+    },
+    "related_to": {
+      "from": [
+        "person"
+      ],
+      "to": [
+        "person"
+      ],
+      "attributes": {
+        "relation": "string"
+      },
+      "description": "family relation; relation = what the TO person is to the FROM person"
+    },
+    "lives_in": {
+      "from": [
+        "person",
+        "group"
+      ],
+      "to": [
+        "place"
+      ],
+      "attributes": {}
+    },
+    "located_in": {
+      "from": [
+        "organization",
+        "place",
+        "event",
+        "group"
+      ],
+      "to": [
+        "place"
+      ],
+      "attributes": {}
+    },
+    "replaced_by": {
+      "from": [
+        "table",
+        "column",
+        "process",
+        "metric",
+        "document"
+      ],
+      "to": [
+        "table",
+        "column",
+        "process",
+        "metric",
+        "document"
+      ],
+      "attributes": {}
+    }
+  },
+  "attribute_types": [
+    "string",
+    "integer",
+    "number",
+    "boolean",
+    "partial_date",
+    "timestamp",
+    "id",
+    "json",
+    "list[string]"
+  ],
+  "synonyms": {
+    "entity_types": {
+      "company": "organization",
+      "org": "organization",
+      "firm": "organization",
+      "meeting": "event",
+      "team": "group",
+      "club": "group"
+    },
+    "link_types": {
+      "employed_by": "works_at",
+      "belongs_to": "member_of",
+      "attended": "member_of",
+      "met": "encountered"
+    }
+  }
+}

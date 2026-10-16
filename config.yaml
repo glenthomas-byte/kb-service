@@ -1,0 +1,78 @@
+# Deployment defaults (KB_IMPLEMENTATION_PLAN.md section 6). Per-user threshold overrides: users/<id>/knowledge/config.yaml
+storage:
+  users_root: ./users
+  shard_nodes_after: 3000          # files per <type>/nodes before prefix sharding
+  names_bucket_max: 5000           # keys per names/<bucket>.json before splitting to 3-char buckets
+  inline_links_max: 2000           # links per node before they move to <id>.links.jsonl
+  archive_compression: zstd
+  archive_level: 9
+
+tiers:
+  inbox_max_age_minutes: 120       # sweep forces triage after this
+  staged_max_age_hours: 24         # sweep forces extraction or archive-as-noise
+  hot_vector_retention_days: 3
+
+events:
+  hot_window_months: 2             # current + previous month kept in full
+  closeout_day_of_month: 1
+
+queues:
+  high: { concurrency: 2 }
+  bulk: { concurrency: 2, per_user_rate_per_minute: 30 }
+  jobs: { concurrency: 1 }
+
+llm:
+  triage_model: small
+  extract_model: large
+  compose_model: large
+  classify_model: small
+  max_retries: 1
+  daily_cost_cap_usd_per_user: 1.00 # placeholder; set from the Phase 3 estimate (Appendix D #2)
+
+embedding:
+  provider: local                  # D-024: fastembed, no API key; `api` later
+  model: BAAI/bge-small-en-v1.5    # recorded in manifest; change triggers rebuild
+  dimensions: 384
+
+llm_tasks:                         # D-022: who does each thinking step, in order of preference
+  lease_seconds: 600
+  executors:
+    triage: [client]
+    extract: [client]
+    dedupe: [client]
+    decompose: [client]
+    compose: [client]
+    learn: [client]
+  server_provider: null            # e.g. groq / anthropic, with per-kind models (Phase 4)
+
+resolution:
+  alias_match_min: 0.92            # normalized string similarity
+  vector_candidate_min: 0.80
+  auto_merge_ceiling: 0.97         # above this and no new entity → auto (Phase 4)
+
+auto_confirm:                      # D-015: review by exception
+  enabled: true
+  review_below_confidence: 0.70    # links below this wait for review
+  hold_retractions: true           # "never true" waits for review
+  hold_overrides_stronger_source: true
+  hold_merges: true                # possible duplicates: stored separately, merge waits
+  hold_new_entity_types: true      # new types wait as schema proposals; entities stored as unclassified meanwhile
+
+retrieval:
+  hot_tiers_always: true
+  rrf_k: 60
+  rerank_pool: 30                  # fused candidates passed to the cross-encoder
+  passages: 6                      # original-message passages given to compose (D-016)
+  retry_below: 0.5                 # second pass when answer confidence is lower or nothing is cited
+  learn_min_confidence: 0.7        # learn from answers (D-021) only above this
+
+chunking:
+  passage_chars: 700               # source passages cut on message/line boundaries
+
+git:
+  enabled: true
+  author: "kb-service <kb@local>"
+
+logging:
+  level: INFO
+  json: true

@@ -74,6 +74,7 @@ auth:
   mode: local                      # local: one user, no token, 127.0.0.1 only | token: bearer tokens per user
   local_user: glen
   rate_limit_per_minute: 120
+  tokens_file: deployment/tokens.json   # hashed tokens; git-ignored
 
 tracing:
   keep_days: 30

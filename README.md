@@ -46,3 +46,10 @@ claude mcp add --transport http kb http://127.0.0.1:8765/mcp
 claude mcp add kb -- <repo>/.venv/bin/kb serve --stdio --user <user>
 ```
 Every `/api` endpoint is also an MCP tool (same name as its `operation_id`), so REST and MCP always match.
+
+Token mode (`auth.mode: token`, for remote or multiple users):
+```
+kb tokens create <user> --label "claude-code"     # printed once; only its hash is stored
+claude mcp add --transport http kb https://<host>/mcp --header "Authorization: Bearer <token>"
+kb tokens list | kb tokens revoke <prefix>
+```

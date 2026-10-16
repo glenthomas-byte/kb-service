@@ -8,6 +8,8 @@ from kb.services.errors import KbError
 
 
 def current_user(request: Request) -> str:
+    """Who the caller is. local: the configured user, loopback only. token: from `Authorization: Bearer <token>`."""
+    from kb.api import ratelimit, tokens
     mode = os.environ.get("KB_AUTH_MODE") or config.get("auth", "mode", default="local")
     if mode == "local":
         host = request.client.host if request.client else "127.0.0.1"
@@ -17,8 +19,18 @@ def current_user(request: Request) -> str:
         user = os.environ.get("KB_LOCAL_USER") or config.get("auth", "local_user")
         if not user:
             raise KbError("internal", "auth.local_user is not set in config.yaml")
+        ratelimit.check(f"local:{user}")
         return user
-    raise KbError("unauthorized", "token authentication is not enabled yet", "use auth.mode: local")
+    if mode == "token":
+        header = request.headers.get("authorization", "")
+        scheme, _, token = header.partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            raise KbError("unauthorized", "an access token is required",
+                          "send `Authorization: Bearer <token>`; create one with `kb tokens create <user>`")
+        user = tokens.resolve(token.strip())
+        ratelimit.check(f"token:{token.strip()[:tokens.PREFIX_LEN]}")
+        return user
+    raise KbError("internal", f"unknown auth.mode {mode!r}", "use local or token")
 
 
 def mcp(read_only: bool, destructive: bool = False, idempotent: bool = True, open_world: bool = False) -> dict:

@@ -18,7 +18,10 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(KbError)
     async def kb_error(_: Request, e: KbError):
-        return JSONResponse(status_code=e.status, content={"error": e.to_dict()})
+        headers = {"Retry-After": str(e.retry_after)} if getattr(e, "retry_after", None) else None
+        if e.code == "unauthorized":
+            headers = {**(headers or {}), "WWW-Authenticate": "Bearer"}
+        return JSONResponse(status_code=e.status, content={"error": e.to_dict()}, headers=headers)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, e: RequestValidationError):

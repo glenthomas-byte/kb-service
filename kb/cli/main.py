@@ -128,6 +128,44 @@ def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8765),
     uvicorn.run("kb.api.app:app", host=host, port=port, log_level="info")
 
 
+tokens_app = typer.Typer(no_args_is_help=True, help="Access tokens (token mode)")
+app.add_typer(tokens_app, name="tokens")
+
+
+@tokens_app.command("create")
+def tokens_create(user_id: str, label: str = typer.Option(..., "--label", help="what the token is for")):
+    """Create a token; it is printed once and only its hash is stored."""
+    from kb.api import tokens
+    from kb.services.errors import KbError
+    try:
+        t = tokens.create(user_id, label)
+    except KbError as e:
+        typer.echo(f"{e.code}: {e.message}", err=True)
+        raise typer.Exit(1)
+    typer.echo(t)
+    typer.echo(f"(store it now — it cannot be shown again; prefix {t[:tokens.PREFIX_LEN]})", err=True)
+
+
+@tokens_app.command("list")
+def tokens_list():
+    from kb.api import tokens
+    for t in tokens.list_tokens():
+        typer.echo(f"{t['prefix']}…  {t['user_id']:12} {t['label']:24} {t['created_at']}  "
+                   + ("REVOKED" if t["revoked"] else "active"))
+
+
+@tokens_app.command("revoke")
+def tokens_revoke(prefix: str):
+    from kb.api import tokens
+    from kb.services.errors import KbError
+    try:
+        t = tokens.revoke(prefix)
+    except KbError as e:
+        typer.echo(f"{e.code}: {e.message}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"revoked {t['prefix']}… ({t['user_id']}, {t['label']})")
+
+
 def main():
     app()
 

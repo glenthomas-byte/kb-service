@@ -29,7 +29,8 @@ Plan acceptance checklist (1.16): all items met; deviations recorded in D-025.
   error format; local-mode user resolution; `kb serve` (9 API tests)
 - ☑ 3. MCP at `/mcp` generated from REST (annotations, code+hint errors, token and caller address forwarded);
   `kb serve --stdio`; tested with the MCP SDK client over HTTP and stdio (4 tests)
-- ☐ 4. Access tokens (token mode), rate limits, isolation
+- ☑ 4. Access tokens (hashed, shown once), token mode + local mode, per-user isolation, rate limit with
+  Retry-After, same rules over MCP, `kb tokens create / list / revoke` (7 tests)
 - ☐ 5. AI task queue (D-022): model, leases, `next_tasks` / `submit_task` / `release_task`, `test.echo`
 - ☐ 6. Review tools: `pending`, `get_proposal`, `confirm`, `reject`, `merge`, `reject_merge`, `split`,
   `schema_propose`, `capture`, `feed_read`, `query_schema`, stubs

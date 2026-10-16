@@ -50,11 +50,16 @@ Plan acceptance checklist (1.16): all items met; deviations recorded in D-025.
 Plan acceptance checklist (2.12): all items met, except the evaluation runner has not yet been run with a real
 agent (needs the owner's Claude account). Tests: 90.
 
-## Phase 3 — Ingestion
-- ☐ Sources in `content/` (inbox → staged → archive by channel), source index (D-019)
-- ☐ Capture; word index (tantivy) + passage vectors + hot table at arrival
-- ☐ Mentions index (D-020); triage as a task (D-022); sweep; Slack puller; tests
+## Phase 3 — Ingestion ☐ (specified in the plan)
+- ☐ 1. Source fields (`mentions`, `external_id`); the one ingest path (`capture`, `ingest_batch`); dedupe
+- ☐ 2. Word index (tantivy) and meaning index for every tier; mentions index (D-020) with feed-driven merges
+- ☐ 3. Triage as an AI task (prompt, checks, staged / noise moves); `untriaged_policy`
+- ☐ 4. `search_messages`, `get_source`, `ingest_status`
+- ☐ 5. Sweep + scheduler
+- ☐ 6. Connector framework; Slack (access method D-028)
+- ☐ 7. Rebuild additions, end-to-end tests, live check through Claude Code
 
-## Phase 4 onward
-Extraction and review by exception (D-015), retrieval with question breakdown (D-016, D-017), learn from answers
-(D-021), server executor — specified in the plan's appendix; detailed specs written before each phase starts.
+## Later phases (summaries in the plan, Appendix A)
+4 Extraction and review · 5 Answering questions · 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·
+10 Background jobs and schema governance · 11 Web app · 12 Server AI executor (optional) · 13 Scale and operations.
+Deferred: chat channels, voice client.

@@ -211,6 +211,21 @@ Found while building Phase 1; each keeps the plan's intent.
 
 The prototype showed the base schema could not express family, residence or location (prototype FINDINGS item 6). Added: `related_to` (person → person, attribute `relation` = what the "to" person is to the "from" person), `lives_in` (person/group → place), `located_in` (organization/place/event/group → place), `replaced_by` (table/column/process/metric/document, for migrations). `attended` remains a synonym of `member_of` as in the plan.
 
+## D-027 — Plan restructured around the new design
+
+**Status:** accepted · **Date:** 2026-10-16 · **Plan:** 0–7, Phase 3, Appendices A–E
+
+At the owner's request the plan was rebuilt on the decisions since the original draft (D-013 … D-026): the purpose,
+core concepts (questions broken down first; three layers — archive, timeline, knowledge graph), architecture (one
+FastAPI app, service layer, AI tasks with pluggable executors, two storage areas), tech stack (no Redis/RQ — task
+queue in files, APScheduler in-process; local embeddings; tantivy), conventions (lookups not scans; trace
+everything), repository layout and settings. New phase list: 1 Foundations · 2 API server + AI tasks (both built) ·
+3 Ingestion (specified in full) · 4 Extraction and review · 5 Answering questions · 6 Corrections · 7 Timeline (new)
+· 8 Connectors · 9 Quality (earlier than before) · 10 Background jobs and schema governance · 11 Web app · 12 Server
+AI executor (optional, new) · 13 Scale and operations. Chat channels and the voice client are deferred (original
+specs kept in Appendix E). Phase 3 adds `Source.mentions` and `Source.external_id`, a connector-agnostic
+`ingest_batch`, and `search_messages` for raw messages before Phase 5.
+
 ---
 
 ## Open (from plan Appendix D)

@@ -154,6 +154,6 @@ def search(question: str = Body(..., embed=True, max_length=2000), as_of: dateti
 
 
 @router.delete("/nodes/{id}", operation_id="delete_node", openapi_extra=mcp(read_only=False, destructive=True),
-               summary="Permanently delete an entry (Phase 14)")
+               summary="Permanently delete an entry (Phase 13)")
 def delete_node(id: str, user: str = Depends(current_user)):
-    misc.not_ready("delete_node", 14, "use merge or reject meanwhile")
+    misc.not_ready("delete_node", 13, "use merge or reject meanwhile")

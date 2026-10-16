@@ -1,16 +1,20 @@
 """FastAPI app — the single entry point to the prototype (D-013).
-REST endpoints under /api; the same endpoints are MCP tools at /mcp (mcp_bridge.py). The web UI (../web) uses /api.
+REST endpoints under /api; the same endpoints are MCP tools at /mcp (mcp_bridge.py). The web UI (../web) uses
+/api plus a WebSocket at /ws that streams each request's trace (kbtrace.py) step by step while it runs.
 
 run:                  .venv/bin/uvicorn server:app --port 8765
 add to Claude Code:   claude mcp add --transport http kb-proto http://127.0.0.1:8765/mcp
 """
+import asyncio
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, HTTPException
+import anyio
+from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import config
+import kbtrace
 from mcp_bridge import mount_mcp
 import pipeline
 import retrieve
@@ -49,7 +53,7 @@ def render_proposal(p: dict) -> dict:
                            "link": store.link_line(store.d["links"][x["link_id"]]) if x["link_id"] in store.d["links"] else x["link_id"]}
                           for i, x in enumerate(p["invalidations"])],
         "events": [_event_row(ev, p) for ev in p["events"]], "dropped": p["dropped"], "warnings": p["warnings"],
-        "edited_out": p.get("edited_out"), "no_facts_reason": p.get("no_facts_reason"),
+        "edited_out": p.get("edited_out"), "no_facts_reason": p.get("no_facts_reason"), "trace_id": p.get("trace_id"),
     }
 
 
@@ -123,19 +127,27 @@ def health():
 
 
 @app.post("/api/capture", operation_id="capture", summary="Store a note and extract facts from it")
-def api_capture(body: CaptureIn):
-    """domain: personal | business. Returns the triage result and the proposal (facts learned)."""
-    if body.domain not in ("personal", "business"):
+def api_capture(body: CaptureIn, x_kb_channel: str | None = Header(None, include_in_schema=False)):
+    """domain: personal | business. Returns the triage result, the proposal (facts learned) and a trace_id
+    (see get_trace for the exact path taken)."""
+    return do_capture(body.text, body.domain, x_kb_channel or "rest")
+
+
+def do_capture(text: str, domain: str, channel: str, listener=None) -> dict:
+    if domain not in ("personal", "business"):
         raise HTTPException(422, "domain must be personal or business")
-    if not body.text.strip():
+    if not text.strip():
         raise HTTPException(422, "text is empty")
-    s = pipeline.ingest(store, body.text, "chat", body.domain, datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    if s["tier"] != "inbox":
-        return {"source_id": s["id"], "duplicate": True, "tier": s["tier"], "proposal": None}
-    r = _llm(pipeline.process, store, s["id"])
-    p = r["proposal"]
-    return {"source_id": s["id"], "duplicate": False, "triage": r["triage"],
-            "proposal": None if p is None else render_proposal(p)}
+    with kbtrace.start("capture", {"text": text[:1000], "domain": domain}, channel, listener) as t:
+        s = pipeline.ingest(store, text, "chat", domain, datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        if s["tier"] != "inbox":
+            kbtrace.set_result(source_id=s["id"], duplicate=True)
+            return {"source_id": s["id"], "duplicate": True, "tier": s["tier"], "proposal": None, "trace_id": t.id}
+        r = _llm(pipeline.process, store, s["id"])
+        p = r["proposal"]
+        kbtrace.set_result(source_id=s["id"])
+        return {"source_id": s["id"], "duplicate": False, "triage": r["triage"],
+                "proposal": None if p is None else render_proposal(p), "trace_id": t.id}
 
 
 @app.get("/api/review", operation_id="review_queue", summary="Proposals the plan's policy would hold for review (option-B items first)")
@@ -254,11 +266,38 @@ def api_entity(id_or_name: str):
 
 
 @app.post("/api/ask", operation_id="ask", summary="Answer a question from memory with cited sources")
-def api_ask(body: AskIn):
-    """as_of: YYYY-MM-DD to answer as things stood on that date. Relay the cited source ids to the user."""
-    if not body.question.strip():
+def api_ask(body: AskIn, x_kb_channel: str | None = Header(None, include_in_schema=False)):
+    """as_of: YYYY-MM-DD to answer as things stood on that date. Relay the cited source ids to the user.
+    The answer carries a trace_id (see get_trace for the exact path taken)."""
+    return do_ask(body.question, body.as_of, x_kb_channel or "rest")
+
+
+def do_ask(question: str, as_of: str | None, channel: str, listener=None) -> dict:
+    if not question.strip():
         raise HTTPException(422, "question is empty")
-    return _llm(retrieve.ask, store, body.question, body.as_of)
+    with kbtrace.start("ask", {"question": question, "as_of": as_of}, channel, listener):
+        return _llm(retrieve.ask, store, question, as_of)
+
+
+@app.get("/api/traces", operation_id="recent_traces", summary="Recent request traces (ask / capture), newest first")
+def api_traces(limit: int = 30):
+    return kbtrace.recent(limit)
+
+
+@app.get("/api/traces/{trace_id}", operation_id="get_trace",
+         summary="Exact path a request took: every component queried, what it retrieved, scores, prompts, timing",
+         description="Steps are in execution order; `parent` links nested steps. Components: "
+                     + ", ".join(kbtrace.COMPONENTS) + ". include_prompts=false drops full LLM prompts and "
+                     "responses (they are large).")
+def api_trace(trace_id: str, include_prompts: bool = True):
+    t = kbtrace.load(trace_id)
+    if not t:
+        raise HTTPException(404, f"no trace {trace_id}")
+    if not include_prompts:
+        for st in t["step_list"]:
+            if st["component"] == "llm" and st.get("output"):
+                st["output"] = {k: v for k, v in st["output"].items() if k not in ("prompt", "raw_response")}
+    return t
 
 
 @app.get("/api/answers", operation_id="recent_answers", summary="Recent answers")
@@ -279,6 +318,63 @@ def api_source(source_id: str):
 @app.get("/api/stats", operation_id="kb_stats", summary="Prototype measurements: counts, review rates under both policies, token use")
 def api_stats():
     return stats(store)
+
+
+# ---------------------------------------------------------------- WebSocket: run ask/capture with live trace events
+@app.websocket("/ws")
+async def ws(websocket: WebSocket):
+    """Client → {"id", "op": "ask"|"capture", "args"} | {"op": "subscribe"|"unsubscribe"|"ping"}.
+    Server → {"id", "type": "event", "event"} while a request runs, then {"id", "type": "result"|"error"};
+    after subscribe, {"type": "live", "event"} for every traced request from any channel (REST, MCP, web)."""
+    await websocket.accept()
+    loop = asyncio.get_running_loop()
+    out: asyncio.Queue = asyncio.Queue()
+
+    def push(msg):  # called from worker threads
+        loop.call_soon_threadsafe(out.put_nowait, msg)
+
+    async def sender():
+        while True:
+            await websocket.send_json(await out.get())
+
+    async def run_op(rid, op, args):
+        listener = lambda ev: push({"id": rid, "type": "event", "event": ev})
+        try:
+            if op == "ask":
+                fn = lambda: do_ask(args.get("question", ""), args.get("as_of"), "web-ws", listener)
+            else:
+                fn = lambda: do_capture(args.get("text", ""), args.get("domain", "personal"), "web-ws", listener)
+            push({"id": rid, "type": "result", "data": await anyio.to_thread.run_sync(fn)})
+        except HTTPException as e:
+            push({"id": rid, "type": "error", "detail": e.detail})
+        except Exception as e:
+            push({"id": rid, "type": "error", "detail": f"{type(e).__name__}: {e}"})
+
+    live = lambda ev: push({"type": "live", "event": ev})
+    send_task = asyncio.create_task(sender())
+    tasks: set = set()
+    push({"type": "hello", "health": health()})
+    try:
+        while True:
+            req = await websocket.receive_json()
+            op = req.get("op")
+            if op == "subscribe":
+                kbtrace.subscribe(live)
+            elif op == "unsubscribe":
+                kbtrace.unsubscribe(live)
+            elif op == "ping":
+                push({"type": "pong"})
+            elif op in ("ask", "capture"):
+                t = asyncio.create_task(run_op(req.get("id"), op, req.get("args") or {}))
+                tasks.add(t)
+                t.add_done_callback(tasks.discard)
+            else:
+                push({"id": req.get("id"), "type": "error", "detail": f"unknown op {op}"})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        kbtrace.unsubscribe(live)
+        send_task.cancel()
 
 
 # ---------------------------------------------------------------- MCP: the endpoints above become tools at /mcp

@@ -6,6 +6,7 @@ from datetime import date
 import config
 from llm import load_prompt, render, structured_call
 from pipeline import candidates
+import kbtrace
 import source_search
 from store import LOCK, Store, new_id, now
 
@@ -30,46 +31,71 @@ def find(store: Store, name: str, limit: int = 10) -> list[dict]:
 
 
 def ask(store: Store, question: str, as_of: str | None = None, max_entities: int = 8) -> dict:
-    rec = _ask(store, question, as_of, max_entities, passages=6)
+    with kbtrace.step("pipeline", "answer attempt 1", entities=max_entities, passages=6) as st:
+        rec = _ask(store, question, as_of, max_entities, passages=6)
+        st["summary"] = f"confidence {rec['confidence']} · cited {len(rec['cited_source_ids'])}"
     if rec["confidence"] < 0.5 or not rec["cited_source_ids"]:  # second chance: wider search
-        retry = _ask(store, question, as_of, max_entities * 2, passages=12)
-        retry["first_attempt"] = {k: rec[k] for k in ("answer", "confidence")}
-        if retry["confidence"] >= rec["confidence"]:
+        with kbtrace.step("pipeline", "answer attempt 2 (wider search)", entities=max_entities * 2, passages=12,
+                          reason=f"confidence {rec['confidence']} < 0.5 or nothing cited") as st:
+            retry = _ask(store, question, as_of, max_entities * 2, passages=12)
+            retry["first_attempt"] = {k: rec[k] for k in ("answer", "confidence")}
+            keep = retry["confidence"] >= rec["confidence"]
+            st["summary"] = f"confidence {retry['confidence']} → {'kept' if keep else 'discarded; first attempt kept'}"
+        if keep:
             rec = retry
+    else:
+        kbtrace.note("no second pass: first answer is confident and cites sources")
+    rec["trace_id"] = (kbtrace.current().id if kbtrace.current() else None)
+    kbtrace.set_result(answer_id=rec["id"])
     with LOCK:
         store.d["answers"][rec["id"]] = rec
         store.save()
     return rec
 
 
+def _gather(store: Store, ents: list[dict], ids: set) -> tuple[list[str], list[str], list[str]]:
+    """Entity cards (seeds + one hop), encounters and source excerpts for the answer prompt."""
+    with kbtrace.step("graph", "walk one hop + collect facts, encounters, source excerpts", seeds=sorted(ids)) as st:
+        # one hop out, so "who do I know at Loomwork" reaches Theo/Raj via Loomwork's links
+        neighbours = set()
+        for e in ents:
+            for l in store.links_of(e["id"], include_inactive=True):
+                neighbours |= {l["from_id"], l["to_id"]}
+        shown = [eid for eid in list(ids) + [n for n in neighbours if n not in ids][:12] if store.entity(eid)]
+        cards, src_ids = [], set()
+        for eid in shown:
+            cards.append(store.card(store.entity(eid), include_inactive=True))
+            src_ids |= {l["source_id"] for l in store.links_of(eid, include_inactive=True)}
+        evs = [ev for ev in store.d["events"] if ids & set(ev["participants"]) or ev.get("context") in ids][-30:]
+        ev_lines = []
+        for ev in evs:
+            names = ", ".join((store.entity(p) or {"name": "?"})["name"] for p in ev["participants"])
+            ctx = (store.entity(ev["context"]) or {"name": "-"})["name"] if ev.get("context") else "-"
+            ev_lines.append(f"{ev['occurred_on']}: {names} @ {ctx} (src {ev['source_id']})")
+            src_ids.add(ev["source_id"])
+        excerpts = []
+        for sid in sorted(src_ids)[:15]:
+            s = store.d["sources"].get(sid)
+            if s:
+                excerpts.append(f"[{sid}] received {s['received_at'][:10]}: {s['text'][:600]}")
+        row = lambda i: {"id": i, "name": store.entity(i)["name"], "type": store.entity(i)["type"]}
+        facts = {l["id"]: store.link_line(l) for eid in shown for l in store.links_of(eid, include_inactive=True)}
+        st["output"] = {"seed_entities": [row(i) for i in sorted(ids)],
+                        "neighbours_added": [row(i) for i in shown if i not in ids],
+                        "facts": [{"id": k, "fact": v} for k, v in sorted(facts.items())],
+                        "encounters": ev_lines, "source_excerpts": sorted(src_ids)[:15]}
+        st["summary"] = (f"{len(ids)} seeds + {len(shown) - len(ids)} neighbours · {len(facts)} facts · "
+                         f"{len(ev_lines)} encounters · {len(excerpts)} source excerpts")
+        return cards, ev_lines, excerpts
+
+
 def _ask(store: Store, question: str, as_of: str | None, max_entities: int, passages: int) -> dict:
     ents = candidates(store, question)[1: max_entities + 1]
     if not any(e for e in ents):
+        kbtrace.note("no name matches: falling back to entity vector search")
         ents = [store.entity(i) for i, _ in store.vector_search(question, k=max_entities)]
     ids = {e["id"] for e in ents}
-    # one hop out, so "who do I know at Loomwork" reaches Theo/Raj via Loomwork's links
-    neighbours = set()
-    for e in ents:
-        for l in store.links_of(e["id"], include_inactive=True):
-            neighbours |= {l["from_id"], l["to_id"]}
-    cards, src_ids = [], set()
-    for eid in list(ids) + [n for n in neighbours if n not in ids][:12]:
-        e = store.entity(eid)
-        if e:
-            cards.append(store.card(e, include_inactive=True))
-            src_ids |= {l["source_id"] for l in store.links_of(eid, include_inactive=True)}
-    evs = [ev for ev in store.d["events"] if ids & set(ev["participants"]) or ev.get("context") in ids][-30:]
-    ev_lines = []
-    for ev in evs:
-        names = ", ".join((store.entity(p) or {"name": "?"})["name"] for p in ev["participants"])
-        ctx = (store.entity(ev["context"]) or {"name": "-"})["name"] if ev.get("context") else "-"
-        ev_lines.append(f"{ev['occurred_on']}: {names} @ {ctx} (src {ev['source_id']})")
-        src_ids.add(ev["source_id"])
-    excerpts = []
-    for sid in sorted(src_ids)[:15]:
-        s = store.d["sources"].get(sid)
-        if s:
-            excerpts.append(f"[{sid}] received {s['received_at'][:10]}: {s['text'][:600]}")
+    cards, ev_lines, excerpts = _gather(store, ents, ids)
     # original messages: catches facts extraction missed; entity names/aliases widen the keyword match
     expansions = [n for e in ents if e for n in [e["name"], *e["aliases"]]]
     hits = source_search.search(store, question, expansions, k=passages)

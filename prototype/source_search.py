@@ -10,6 +10,7 @@ from collections import Counter
 
 import numpy as np
 
+import kbtrace
 from store import LOCK, Store
 
 PASSAGE_CHARS = 700
@@ -89,25 +90,53 @@ def _bm25(ix: dict, query_tokens: list[str], k1=1.5, b=0.75) -> np.ndarray:
     return scores
 
 
+def _hit(ix: dict, i: int, **scores) -> dict:
+    p = ix["passages"][i]
+    return {"passage": i, "source_id": p["source_id"], "source": p["head"], "snippet": p["text"][:160], **scores}
+
+
 def search(store: Store, question: str, expansions: list[str] = (), k: int = 6, pool: int = 30) -> list[dict]:
     """Keyword + vector over passages, reciprocal-rank fused, top `pool` re-ranked by a cross-encoder."""
     global _reranker
     from embed import embed
-    ix = _index(store)
-    if not ix["passages"]:
-        return []
-    kw = _bm25(ix, tokens(question + " " + " ".join(expansions)))
-    vs = ix["vecs"] @ embed([question])[0]
-    fused = Counter()
-    for scores, only_positive in ((kw, True), (vs, False)):
-        for rank, i in enumerate(np.argsort(-scores)[:pool]):
-            if only_positive and scores[i] <= 0:
-                break
-            fused[int(i)] += 1 / (RRF_K + rank + 1)
-    top = [i for i, _ in fused.most_common(pool)]
-    if _reranker is None:
-        from fastembed.rerank.cross_encoder import TextCrossEncoder
-        _reranker = TextCrossEncoder(RERANK_MODEL)
-    rr = list(_reranker.rerank(question, [ix["passages"][i]["text"] for i in top]))
-    order = sorted(zip(top, rr), key=lambda x: -x[1])[:k]
-    return [{**ix["passages"][i], "score": round(float(s), 3), "keyword": round(float(kw[i]), 2)} for i, s in order]
+    with kbtrace.step("pipeline", "search original messages", k=k, pool=pool, expansions=list(expansions)) as top:
+        ix = _index(store)
+        if not ix["passages"]:
+            top["summary"] = "no passages"
+            return []
+        q_tokens = tokens(question + " " + " ".join(expansions))
+        with kbtrace.step("keyword_index", "BM25 over passages", query_tokens=q_tokens,
+                          passages=len(ix["passages"])) as st:
+            kw = _bm25(ix, q_tokens)
+            order = [int(i) for i in np.argsort(-kw)[:pool] if kw[i] > 0]
+            st["output"] = [_hit(ix, i, rank=r + 1, bm25=round(float(kw[i]), 3)) for r, i in enumerate(order[:15])]
+            st["summary"] = f"{len(order)} passages matched; top {kw[order[0]]:.2f}" if order else "no keyword matches"
+        with kbtrace.step("passage_vectors", "nearest passages by meaning", model="BAAI/bge-small-en-v1.5") as st:
+            vs = ix["vecs"] @ embed([question])[0]
+            vorder = [int(i) for i in np.argsort(-vs)[:pool]]
+            st["output"] = [_hit(ix, i, rank=r + 1, similarity=round(float(vs[i]), 3)) for r, i in enumerate(vorder[:15])]
+            st["summary"] = f"top similarity {vs[vorder[0]]:.2f}"
+        with kbtrace.step("fusion", "reciprocal rank fusion", k=RRF_K) as st:
+            fused = Counter()
+            for r, i in enumerate(order):
+                fused[i] += 1 / (RRF_K + r + 1)
+            for r, i in enumerate(vorder):
+                fused[i] += 1 / (RRF_K + r + 1)
+            top_ids = [i for i, _ in fused.most_common(pool)]
+            kw_rank = {i: r + 1 for r, i in enumerate(order)}
+            v_rank = {i: r + 1 for r, i in enumerate(vorder)}
+            st["output"] = [_hit(ix, i, rrf=round(fused[i], 5), keyword_rank=kw_rank.get(i), vector_rank=v_rank.get(i))
+                            for i in top_ids]
+            st["summary"] = f"{len(top_ids)} candidates for re-ranking"
+        with kbtrace.step("reranker", "cross-encoder re-rank", model=RERANK_MODEL, candidates=len(top_ids)) as st:
+            if _reranker is None:
+                from fastembed.rerank.cross_encoder import TextCrossEncoder
+                _reranker = TextCrossEncoder(RERANK_MODEL)
+            rr = list(_reranker.rerank(question, [ix["passages"][i]["text"] for i in top_ids]))
+            ranked = sorted(zip(top_ids, rr), key=lambda x: -x[1])
+            st["output"] = [_hit(ix, i, rerank=round(float(sc), 3), kept=n < k) for n, (i, sc) in enumerate(ranked)]
+            st["summary"] = f"kept top {k}"
+        out = [{**ix["passages"][i], "score": round(float(sc), 3), "keyword": round(float(kw[i]), 2)} for i, sc in ranked[:k]]
+        top["output"] = [{"source_id": h["source_id"], "source": h["head"], "rerank": h["score"]} for h in out]
+        top["summary"] = f"{len(out)} passages from {len({h['source_id'] for h in out})} messages"
+        return out

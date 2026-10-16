@@ -66,7 +66,8 @@ def mount_mcp(app: FastAPI, name: str, instructions: str, prefix: str = "/api", 
     """Add an MCP endpoint at `path` whose tools are the app's routes under `prefix`.
     Call after all routes are defined."""
     tools = _tools(app, prefix)
-    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb", timeout=600)
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb", timeout=600,
+                               headers={"X-KB-Channel": "mcp"})  # traces record which channel a request came from
 
     async def list_tools(ctx, params):
         return types.ListToolsResult(tools=[

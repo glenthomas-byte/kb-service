@@ -38,9 +38,16 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
   tool name = the endpoint's `operation_id`, description = its summary + docstring, inputs = its path, query and
   body fields. Calls are dispatched in-process to the endpoint, so adding an endpoint adds a tool.
   Add to Claude Code: `claude mcp add --transport http kb-proto http://127.0.0.1:8765/mcp`
-- **Web UI** (`../web`: Vite + React in JSX only, shadcn/ui components, zustand store `src/store/kb.js`, Tailwind; proxies /api to :8765): Ask, Capture, Review (accept / accept with
-  removals / reject), Duplicates (merge / different), Browse (things, facts incl. ended and never-true, encounters,
-  original messages), Stats.
+- **Tracing** (`kbtrace.py`): every ask and capture records the exact path — each component queried
+  (entity_match, entity_vectors, graph, keyword_index, passage_vectors, fusion, reranker, llm, store, pipeline),
+  its inputs, what it returned (entities, scores, passages, full prompts and responses), notes (thresholds, retries,
+  fallbacks) and timing, plus which channel it came from (web-ws, web-rest, rest, mcp). Saved in
+  `data/glen/traces/`; `GET /api/traces`, `GET /api/traces/{id}` (also MCP tools `recent_traces`, `get_trace`).
+- **WebSocket** `/ws`: runs ask/capture and streams trace steps as they happen; `subscribe` gives a live feed of
+  every traced request from any channel.
+- **Web UI** (`../web`: Vite + React in JSX only, shadcn/ui components, zustand store `src/store/kb.js`, Tailwind; proxies /api to :8765): Ask and Capture (with the live path taken),
+  Review (accept / accept with removals / reject), Duplicates (merge / different), Browse (things, facts incl. ended
+  and never-true, encounters, original messages), Traces (live list of every request's path), Stats.
 
 ## Data
 `data/` (git-ignored) holds the store, vectors and `usage.jsonl` (tokens per call).

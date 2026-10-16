@@ -1,5 +1,5 @@
 // Thin fetch wrapper over the kb-proto FastAPI backend. Paths are relative;
-// vite.config.js proxies /api and /health to :8765 in dev.
+// vite.config.js proxies /api, /health and /ws to :8765 in dev. Live traces use lib/ws.js.
 async function request(path, options = {}) {
   const headers = {}
   if (options.body) headers['Content-Type'] = 'application/json'
@@ -20,11 +20,13 @@ const qs = (params) =>
   ).toString()
 
 const post = (path, body) => request(path, { method: 'POST', body: JSON.stringify(body ?? {}) })
+// REST calls from the page are tagged so traces show where a request came from
+const WEB = { 'X-KB-Channel': 'web-rest' }
 
 export const api = {
   health:       ()                    => request('/health'),
   stats:        ()                    => request('/api/stats'),
-  capture:      (text, domain)        => post('/api/capture', { text, domain }),
+  capture:      (text, domain)        => request('/api/capture', { method: 'POST', headers: WEB, body: JSON.stringify({ text, domain }) }),
   review:       (params)              => request('/api/review' + qs(params)),
   proposal:     (id)                  => request(`/api/proposals/${id}`),
   accept:       (id, note)            => post(`/api/proposals/${id}/accept`, { note }),
@@ -35,7 +37,9 @@ export const api = {
   notDuplicate: (id, note)            => post(`/api/duplicates/${id}/dismiss`, { note }),
   entities:     (params)              => request('/api/entities' + qs(params)),
   entity:       (key)                 => request(`/api/entities/${encodeURIComponent(key)}`),
-  ask:          (question, as_of)     => post('/api/ask', { question, as_of: as_of || null }),
+  ask:          (question, as_of)     => request('/api/ask', { method: 'POST', headers: WEB, body: JSON.stringify({ question, as_of: as_of || null }) }),
   answers:      (limit = 20)          => request('/api/answers' + qs({ limit })),
   source:       (id)                  => request(`/api/sources/${id}`),
+  traces:       (limit = 40)          => request('/api/traces' + qs({ limit })),
+  trace:        (id)                  => request(`/api/traces/${id}`),
 }

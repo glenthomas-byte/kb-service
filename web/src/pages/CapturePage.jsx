@@ -4,12 +4,14 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { ErrorAlert, Loading, ProposalView, Section } from '@/components/kb'
+import { ErrorAlert, ProposalView, Section } from '@/components/kb'
+import TraceView from '@/components/TraceView'
 
 export default function CapturePage() {
   const { captured, capture } = useKb()
   const busy = useKb((s) => s.busy.capture)
   const error = useKb((s) => s.errors.capture)
+  const trace = useKb((s) => s.traces[s.traceFor.capture])
   const [text, setText] = useState('')
   const [domain, setDomain] = useState('personal')
 
@@ -40,7 +42,12 @@ export default function CapturePage() {
       </section>
 
       <ErrorAlert error={error} />
-      {busy && <Section title="Triage, then extraction (20–60 s on the free tier)"><Loading lines={4} /></Section>}
+      {trace && (
+        <section className="space-y-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Path taken {busy && '— live'}</h3>
+          <TraceView trace={trace} />
+        </section>
+      )}
 
       {captured && (
         captured.duplicate ? (

@@ -11,6 +11,7 @@ import ReviewPage from '@/pages/ReviewPage'
 import DuplicatesPage from '@/pages/DuplicatesPage'
 import BrowsePage from '@/pages/BrowsePage'
 import StatsPage from '@/pages/StatsPage'
+import TracesPage from '@/pages/TracesPage'
 
 const PAGES = [
   { id: 'ask',        label: 'Ask',        Comp: AskPage },
@@ -18,11 +19,14 @@ const PAGES = [
   { id: 'review',     label: 'Review',     Comp: ReviewPage },
   { id: 'duplicates', label: 'Duplicates', Comp: DuplicatesPage },
   { id: 'browse',     label: 'Browse',     Comp: BrowsePage },
+  { id: 'traces',     label: 'Traces',     Comp: TracesPage },
   { id: 'stats',      label: 'Stats',      Comp: StatsPage },
 ]
 
 export default function App() {
-  const { tab, setTab, health, backendDown, refreshHealth } = useKb()
+  const { tab, setTab, health, backendDown, refreshHealth, wsStatus, initSocket } = useKb()
+
+  useEffect(() => { initSocket() }, [initSocket])
 
   // Poll so a backend that dies mid-session shows up straight away.
   useEffect(() => {
@@ -57,6 +61,8 @@ export default function App() {
           <div className="ml-auto flex items-center gap-2 text-xs">
             <span className={`h-2 w-2 rounded-full ${dot}`} />
             <span className={backendDown ? 'text-destructive' : 'text-muted-foreground'} data-testid="health">{label}</span>
+            <Badge variant={wsStatus === 'open' ? 'success' : 'warning'} data-testid="ws"
+              title="WebSocket: live request traces">{wsStatus === 'open' ? 'live' : `ws ${wsStatus}`}</Badge>
           </div>
         </div>
       </header>

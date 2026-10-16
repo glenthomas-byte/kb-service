@@ -6,6 +6,7 @@ import re
 from rapidfuzz import fuzz
 
 import config
+import kbtrace
 import schema
 from llm import load_prompt, render, structured_call
 from store import LOCK, Store, new_id, now
@@ -82,15 +83,18 @@ EXTRACT_SCHEMA = {
 def ingest(store: Store, text: str, channel: str, domain: str, received_at: str,
            title: str | None = None, origin: str | None = None) -> dict:
     h = hashlib.sha256(text.encode()).hexdigest()
-    with LOCK:
+    with LOCK, kbtrace.step("store", "ingest message (dedupe by content hash)", chars=len(text), channel=channel,
+                            domain=domain) as st:
         for s in store.d["sources"].values():
             if s["hash"] == h:
+                st["output"], st["summary"] = {"source_id": s["id"], "duplicate": True}, f"duplicate of {s['id']}"
                 return s
         s = {"id": new_id("src"), "hash": h, "text": text, "channel": channel,
              "domain_truth": domain, "received_at": received_at, "title": title, "origin": origin,
              "tier": "inbox", "classification": None, "proposal_id": None, "error": None}
         store.d["sources"][s["id"]] = s
         store.save()
+        st["output"], st["summary"] = {"source_id": s["id"], "duplicate": False, "tier": "inbox"}, f"new {s['id']} → inbox"
     return s
 
 
@@ -99,34 +103,54 @@ WORD = re.compile(r"[A-Za-z][\w.\-']*")
 
 
 def candidates(store: Store, text: str) -> list[dict]:
-    lower = text.lower()
-    caps = {w.strip(".'-") for w in WORD.findall(text) if w[0].isupper() and len(w) >= 3}
-    scores: dict[str, float] = {}
-    for e in store.entities():
-        if e["id"] == "me":
-            continue
-        best = 0.0
-        for n in [e["name"], *e["aliases"]]:
-            nl = n.lower().strip()
-            if len(nl) < 3:
+    with kbtrace.step("entity_match", "find candidate entities in text", text=text[:300],
+                      method="exact name/alias=100, first-name prefix=85, fuzzy first name=80, vector sim×80 (sim≥0.6)") as st:
+        lower = text.lower()
+        caps = {w.strip(".'-") for w in WORD.findall(text) if w[0].isupper() and len(w) >= 3}
+        scores: dict[str, float] = {}
+        why: dict[str, str] = {}
+        for e in store.entities():
+            if e["id"] == "me":
                 continue
-            if re.search(r"(?<![\w.])" + re.escape(nl) + r"(?![\w])", lower):
-                best = max(best, 100)
-            first = nl.split()[0]
-            if len(first) >= 3:
-                for t in caps:
-                    tl = t.lower()
-                    if tl.startswith(first) or first.startswith(tl):
-                        best = max(best, 85)
-                    elif fuzz.ratio(tl, first) >= 85:
-                        best = max(best, 80)
-        if best:
-            scores[e["id"]] = best
-    for eid, sim in store.vector_search(text[:2000], k=12):
-        if sim >= 0.6:
-            scores[eid] = max(scores.get(eid, 0), sim * 80)
-    ranked = sorted(scores, key=lambda i: -scores[i])[: config.MAX_CANDIDATES - 1]
-    return [store.entity("me")] + [store.entity(i) for i in ranked]
+            best, reason = 0.0, ""
+            for n in [e["name"], *e["aliases"]]:
+                nl = n.lower().strip()
+                if len(nl) < 3:
+                    continue
+                if re.search(r"(?<![\w.])" + re.escape(nl) + r"(?![\w])", lower):
+                    if best < 100:
+                        best, reason = 100, f"exact '{n}'"
+                first = nl.split()[0]
+                if len(first) >= 3:
+                    for t in caps:
+                        tl = t.lower()
+                        if tl.startswith(first) or first.startswith(tl):
+                            if best < 85:
+                                best, reason = 85, f"first-name prefix '{t}'~'{first}'"
+                        elif fuzz.ratio(tl, first) >= 85:
+                            if best < 80:
+                                best, reason = 80, f"fuzzy '{t}'~'{first}'"
+            if best:
+                scores[e["id"]], why[e["id"]] = best, reason
+        ignored = []
+        for eid, sim in store.vector_search(text[:2000], k=12):
+            if sim >= 0.6:
+                if sim * 80 > scores.get(eid, 0):
+                    why[eid] = f"vector sim {sim:.2f}"
+                scores[eid] = max(scores.get(eid, 0), sim * 80)
+            else:
+                ignored.append(f"{store.entity(eid)['name']} {sim:.2f}")
+        if ignored:
+            kbtrace.note(f"{len(ignored)} vector hits below 0.6 ignored: {', '.join(ignored)}")
+        ranked = sorted(scores, key=lambda i: -scores[i])[: config.MAX_CANDIDATES - 1]
+        if len(scores) > len(ranked):
+            kbtrace.note(f"{len(scores) - len(ranked)} candidates cut by MAX_CANDIDATES={config.MAX_CANDIDATES}")
+        out = [store.entity("me")] + [store.entity(i) for i in ranked]
+        st["output"] = [{"id": "me", "name": out[0]["name"], "type": "person", "score": None, "matched_by": "always included"}] + [
+            {"id": i, "name": store.entity(i)["name"], "type": store.entity(i)["type"], "score": round(scores[i], 1),
+             "matched_by": why[i]} for i in ranked]
+        st["summary"] = f"{len(ranked)} candidates + me"
+        return out
 
 
 def _cand_lines(store: Store, cands: list[dict]) -> str:
@@ -150,6 +174,15 @@ def _existing_links(store: Store, cands: list[dict]) -> list[dict]:
 
 # ---------------------------------------------------------------- triage
 def triage(store: Store, sid: str) -> dict:
+    with kbtrace.step("pipeline", "triage: is this worth remembering?", source_id=sid) as st:
+        out = _triage(store, sid)
+        st["output"] = {k: out[k] for k in ("relevant", "kind", "domain", "mentions", "stripped_mentions", "reason")}
+        st["output"]["tier"] = store.d["sources"][sid]["tier"]
+        st["summary"] = f"{out['kind']} → {st['output']['tier']}"
+        return out
+
+
+def _triage(store: Store, sid: str) -> dict:
     s = store.d["sources"][sid]
     cands = candidates(store, s["text"])
     body, meta = load_prompt("triage")
@@ -173,9 +206,27 @@ def _kv(items) -> dict:
 
 
 def extract(store: Store, sid: str) -> dict:
+    with kbtrace.step("pipeline", "extract facts", source_id=sid) as st:
+        p = _extract(store, sid)
+        if kbtrace.current():
+            with LOCK:
+                p["trace_id"] = kbtrace.current().id
+                store.save()
+        st["output"] = {"proposal_id": p["id"], "status": p["status"], "flags": p["flags"],
+                        "would_auto_confirm": p["would_auto_confirm"], "needs_review_b": p["needs_review_b"]}
+        st["summary"] = f"{p['id']} · {len(p['entities'])} things, {len(p['links'])} facts, {len(p['invalidations'])} changes · {p['status']}"
+        kbtrace.set_result(proposal_id=p["id"], source_id=sid)
+        return p
+
+
+def _extract(store: Store, sid: str) -> dict:
     s = store.d["sources"][sid]
     cands = candidates(store, s["text"])
-    existing = _existing_links(store, cands)
+    with kbtrace.step("graph", "existing facts about candidates (shown to the model)",
+                      candidates=len(cands), limit=config.MAX_EXISTING_LINKS) as st:
+        existing = _existing_links(store, cands)
+        st["output"] = [{"id": l["id"], "fact": store.link_line(l)} for l in existing]
+        st["summary"] = f"{len(existing)} links"
     body, meta = load_prompt("extract")
     prompt = render(
         body, me_name=config.ME_NAME, schema=schema.render(),
@@ -184,12 +235,23 @@ def extract(store: Store, sid: str) -> dict:
         channel=s["channel"], received_at=s["received_at"], reference_date=s["received_at"][:10],
         text=s["text"][:16000])
     out, m = structured_call("extract", prompt, "extraction", EXTRACT_SCHEMA, meta, {"source_id": sid})
-    p = build_proposal(store, s, out, {l["id"] for l in existing})
+    with kbtrace.step("pipeline", "resolve & validate (code checks on the model output)") as st:
+        p = build_proposal(store, s, out, {l["id"] for l in existing})
+        st["output"] = {"entities": [{"ref": e["ref"], "name": e["name"], "type": e["type"], "decision": e["decision"],
+                                      "existing_id": e["existing_id"], "possible_same_as": e["possible_same_as"]}
+                                     for e in p["entities"]],
+                        "links": [{"from": l["from"], "type": l["type"], "to": l["to"], "confidence": l["confidence"],
+                                   "valid_from": l["valid_from"], "valid_to": l["valid_to"]} for l in p["links"]],
+                        "invalidations": p["invalidations"], "dropped": p["dropped"], "warnings": p["warnings"],
+                        "flags": p["flags"], "would_auto_confirm": p["would_auto_confirm"],
+                        "needs_review_b": p["needs_review_b"]}
+        st["summary"] = f"flags: {', '.join(p['flags']) or 'none'} · dropped {len(p['dropped'])}"
     p.update({"model": m["model"], "prompt_version": m["prompt_version"], "tokens": m["tokens"]})
     with LOCK:
         store.d["proposals"][p["id"]] = p
         s["proposal_id"] = p["id"]
         if config.MODE == "auto" and p["has_content"]:
+            kbtrace.note("mode=auto: applying immediately")
             apply(store, p)
             p["status"] = "applied"
         elif not p["has_content"]:
@@ -317,6 +379,19 @@ def build_proposal(store: Store, s: dict, out: dict, shown_link_ids: set) -> dic
 
 # ---------------------------------------------------------------- apply / revert
 def apply(store: Store, p: dict) -> None:
+    with kbtrace.step("store", "apply proposal (write entities, links, encounters)", proposal_id=p["id"]) as st:
+        _apply(store, p)
+        a = p["applied"]
+        st["output"] = {"created_entities": [{"id": i, "name": store.d["entities"][i]["name"]} for i in a["created_entities"]],
+                        "updated_entities": list(a["before_entities"]),
+                        "created_links": [{"id": i, "fact": store.link_line(store.d["links"][i])} for i in a["created_links"]],
+                        "changed_links": list(a["before_links"]), "events": a["events"],
+                        "identity_links": a["identity_links"], "duplicates_merged": a["duplicates"]}
+        st["summary"] = (f"+{len(a['created_entities'])} entities, +{len(a['created_links'])} links, "
+                         f"{len(a['before_links'])} links changed, +{a['events']} encounters")
+
+
+def _apply(store: Store, p: dict) -> None:
     with LOCK:
         applied = {"created_entities": [], "created_links": [], "before_entities": {}, "before_links": {},
                    "identity_links": 0, "events": 0, "duplicates": 0, "attribute_conflicts": []}

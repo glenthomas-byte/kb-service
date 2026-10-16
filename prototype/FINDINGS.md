@@ -79,3 +79,9 @@ End-to-end browser test of the web UI (Ask, Capture → accept with a removal, R
 and of the MCP tools via an MCP client: all paths work. One new extraction error seen: a note received on Friday
 2026-10-16 saying "starting next Monday" was dated 2026-10-18 (a Sunday) — relative dates need resolving in code
 (weekday arithmetic), not by the model. Test notes were removed afterwards.
+
+## Follow-up 2026-10-16 — request tracing
+First traces exposed a candidate-matching flaw: for "Where did Dev work…", entity matching picked
+`dev.core_data.historic_concurrent_offer_group_clusters` (a table) and one of its columns as candidates, because
+the first-name prefix rule matches "Dev" against the "dev." catalog prefix. Name rules should apply only to
+person-like types (or ignore dotted table/column names).

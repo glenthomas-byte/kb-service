@@ -7,3 +7,4 @@ fastembed>=0.4
 rapidfuzz>=3.9
 python-dotenv>=1.0
 numpy>=1.26
+websockets>=13

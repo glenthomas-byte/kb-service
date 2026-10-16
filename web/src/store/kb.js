@@ -3,6 +3,22 @@
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
+import { connect, isOpen, onSocket, request } from '@/lib/ws'
+
+// Fold one trace event into a trace object { ...header, step_list }. Idempotent, so the same event
+// arriving twice (own request + live feed) is harmless.
+function foldEvent(traces, ev) {
+  const t = traces[ev.trace_id] || { id: ev.trace_id, step_list: [] }
+  let next = t
+  if (ev.type === 'trace_start' || ev.type === 'trace_end') next = { ...t, ...ev.trace }
+  else if (ev.type === 'step_start' || ev.type === 'step_end') {
+    const steps = t.step_list.filter((s) => s.n !== ev.step.n)
+    next = { ...t, step_list: [...steps, ev.step].sort((a, b) => a.n - b.n) }
+  } else if (ev.type === 'step_note') {
+    next = { ...t, step_list: t.step_list.map((s) => s.n === ev.n && !s.notes.includes(ev.note) ? { ...s, notes: [...s.notes, ev.note] } : s) }
+  }
+  return { ...traces, [ev.trace_id]: next }
+}
 
 // Run an async call with a busy flag and an error slot, both keyed by `key`.
 async function run(set, key, fn) {
@@ -30,6 +46,54 @@ export const useKb = create((set, get) => ({
   openSource: (id) => { set({ sourceId: id }); get().loadSource(id) },
   closeSource: () => set({ sourceId: null }),
 
+  // ---------------------------------------------------------------- WebSocket + traces
+  wsStatus: 'connecting',
+  initSocket: () => {
+    onSocket({
+      status: (wsStatus) => set({ wsStatus }),
+      hello: (health) => set({ health, backendDown: false }),
+      live: (ev) => get().applyEvent(ev),
+    })
+    connect()
+  },
+  traces: {},          // trace id -> { ...header, step_list }
+  traceList: null,     // headers, newest first
+  traceFor: {},        // 'ask' | 'capture' -> trace id of the latest run
+  selectedTraceId: null,
+  applyEvent: (ev) => {
+    set((s) => ({ traces: foldEvent(s.traces, ev) }))
+    if (ev.type === 'trace_start' || ev.type === 'trace_end') {
+      set((s) => s.traceList
+        ? { traceList: [ev.trace, ...s.traceList.filter((t) => t.id !== ev.trace.id)] }
+        : {})
+    }
+  },
+  loadTraces: async () => {
+    const traceList = await run(set, 'traces', () => api.traces(40))
+    if (traceList) set({ traceList })
+  },
+  loadTrace: async (id) => {
+    const have = get().traces[id]
+    if (have && have.status !== 'running' && have.step_list?.length === have.steps) return
+    const t = await run(set, 'trace', () => api.trace(id))
+    if (t) set((s) => ({ traces: { ...s.traces, [id]: t } }))
+  },
+  openTrace: (id) => { set({ selectedTraceId: id, tab: 'traces' }); get().loadTrace(id) },
+
+  // Run ask/capture over the WebSocket (live trace) or REST (trace fetched afterwards).
+  runTraced: async (op, args, rest) => {
+    set((s) => ({ traceFor: { ...s.traceFor, [op]: null } }))
+    if (isOpen()) {
+      return request(op, args, (ev) => {
+        get().applyEvent(ev)
+        if (ev.type === 'trace_start') set((s) => ({ traceFor: { ...s.traceFor, [op]: ev.trace_id } }))
+      })
+    }
+    const out = await rest()
+    if (out?.trace_id) { set((s) => ({ traceFor: { ...s.traceFor, [op]: out.trace_id } })); get().loadTrace(out.trace_id) }
+    return out
+  },
+
   // ---------------------------------------------------------------- health
   health: null,
   backendDown: false,
@@ -47,7 +111,8 @@ export const useKb = create((set, get) => ({
   },
   ask: async (question, asOf) => {
     set({ answer: null })
-    const answer = await run(set, 'ask', () => api.ask(question, asOf))
+    const answer = await run(set, 'ask', () =>
+      get().runTraced('ask', { question, as_of: asOf || null }, () => api.ask(question, asOf)))
     if (answer) { set({ answer }); get().loadAnswers() }
   },
 
@@ -55,7 +120,8 @@ export const useKb = create((set, get) => ({
   captured: null,
   capture: async (text, domain) => {
     set({ captured: null })
-    const captured = await run(set, 'capture', () => api.capture(text, domain))
+    const captured = await run(set, 'capture', () =>
+      get().runTraced('capture', { text, domain }, () => api.capture(text, domain)))
     if (captured) { set({ captured }); get().refreshHealth() }
     return !!captured
   },

@@ -4,9 +4,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ErrorAlert, Loading, Section, SourceLink } from '@/components/kb'
+import { ErrorAlert, Section, SourceLink } from '@/components/kb'
+import TraceView from '@/components/TraceView'
 
 function Answer({ a }) {
+  const openTrace = useKb((s) => s.openTrace)
   return (
     <div className="space-y-2">
       <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{a.answer}</p>
@@ -18,6 +20,7 @@ function Answer({ a }) {
         <span>sources:</span>
         {a.cited_source_ids.length ? a.cited_source_ids.map((s) => <SourceLink key={s} id={s} />) : <span>none</span>}
         <span className="ml-auto font-mono">{a.model}</span>
+        {a.trace_id && <Button variant="link" className="h-auto p-0 text-xs" onClick={() => openTrace(a.trace_id)}>path taken →</Button>}
       </div>
     </div>
   )
@@ -27,6 +30,7 @@ export default function AskPage() {
   const { answer, answers, ask, loadAnswers } = useKb()
   const busy = useKb((s) => s.busy.ask)
   const error = useKb((s) => s.errors.ask)
+  const trace = useKb((s) => s.traces[s.traceFor.ask])
   const [question, setQuestion] = useState('')
   const [asOf, setAsOf] = useState('')
   useEffect(() => { loadAnswers() }, [loadAnswers])
@@ -51,12 +55,15 @@ export default function AskPage() {
       </section>
 
       <ErrorAlert error={error} />
-      {busy && (
-        <Section title="Searching facts and messages, then asking the model (10–40 s on the free tier)">
-          <Loading />
-        </Section>
-      )}
       {answer && <Section title={answer.question}><Answer a={answer} /></Section>}
+      {trace && (
+        <section className="space-y-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Path taken {busy && '— live'}
+          </h3>
+          <TraceView trace={trace} />
+        </section>
+      )}
 
       {answers.length > 0 && (
         <section className="space-y-2">

@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 import config
+import kbtrace as trace
 
 LOCK = threading.RLock()
 
@@ -119,7 +120,10 @@ class Store:
                     todo.append((e["id"], text))
             if not todo:
                 return
-            vecs = embed([t for _, t in todo])
+            with trace.step("entity_vectors", "re-embed changed entities", count=len(todo)) as st:
+                vecs = embed([t for _, t in todo])
+                st["output"] = [{"id": i, "name": self.d["entities"][i]["name"]} for i, _ in todo]
+                st["summary"] = f"{len(todo)} entities re-embedded"
             idx = {i: n for n, i in enumerate(self._vec_ids)}
             for (eid, text), v in zip(todo, vecs):
                 if eid in idx:
@@ -133,17 +137,22 @@ class Store:
 
     def vector_search(self, text: str, k: int = 10) -> list[tuple[str, float]]:
         from embed import embed
-        if not self._vec_ids:
-            return []
-        q = embed([text])[0]
-        sims = self._vecs @ q
-        order = np.argsort(-sims)[: k * 2]
-        out = []
-        for i in order:
-            eid = self._vec_ids[i]
-            e = self.d["entities"].get(eid)
-            if e and not e["tombstone"]:
-                out.append((eid, float(sims[i])))
-            if len(out) >= k:
-                break
-        return out
+        with trace.step("entity_vectors", "nearest entities by meaning", query=text[:300], k=k) as st:
+            if not self._vec_ids:
+                st["summary"] = "index empty"
+                return []
+            q = embed([text])[0]
+            sims = self._vecs @ q
+            order = np.argsort(-sims)[: k * 2]
+            out = []
+            for i in order:
+                eid = self._vec_ids[i]
+                e = self.d["entities"].get(eid)
+                if e and not e["tombstone"]:
+                    out.append((eid, float(sims[i])))
+                if len(out) >= k:
+                    break
+            st["output"] = [{"id": i, "name": self.d["entities"][i]["name"], "type": self.d["entities"][i]["type"],
+                             "similarity": round(v, 3)} for i, v in out]
+            st["summary"] = f"{len(out)} of {len(self._vec_ids)} vectors; top {out[0][1]:.2f}" if out else "no hits"
+            return out

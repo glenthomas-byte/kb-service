@@ -22,10 +22,12 @@ export default defineConfig({
     strictPort: true,
     open: false,
     // Backend (prototype/server.py) runs separately on :8765. Proxying keeps the
-    // frontend on relative /api paths, so no CORS and no hardcoded host.
+    // frontend on relative /api and /ws paths, so no CORS and no hardcoded host.
     proxy: {
       '/api':    { target: 'http://127.0.0.1:8765', changeOrigin: true },
       '/health': { target: 'http://127.0.0.1:8765', changeOrigin: true },
+      // live request traces (prototype/server.py /ws)
+      '/ws':     { target: 'ws://127.0.0.1:8765', ws: true },
     },
   },
 })

@@ -263,7 +263,7 @@ in `content/connectors.json`) and a file connector (JSON lines in `imports/<user
 **Status:** pending review (one at a time with the owner) · **Date:** 2026-10-16 · **Plan:** Phase 4
 
 1. One extract task per kept message (not grouped like triage): a message, its thread and the facts of the people
-   in it fill one prompt.
+   in it fill one prompt. **Accepted 2026-10-16.**
 2. A fact's evidence must be a quote found in the message, otherwise the fact is dropped (guards against invented
    facts).
 3. Relative dates ("next Monday") are worked out by code from the message date, overriding the AI's date.

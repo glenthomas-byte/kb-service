@@ -332,6 +332,7 @@ embedding:
 
 llm_tasks:                         # D-022: who does each thinking step, in order of preference
   lease_seconds: 600
+  max_attempts: 3
   executors:
     triage: [client]
     extract: [client]
@@ -364,6 +365,14 @@ retrieval:
 
 chunking:
   passage_chars: 700               # source passages cut on message/line boundaries
+
+auth:
+  mode: local                      # local: one user, no token, 127.0.0.1 only | token: bearer tokens per user
+  local_user: glen
+  rate_limit_per_minute: 120
+
+tracing:
+  keep_days: 30
 
 git:
   enabled: true
@@ -644,6 +653,9 @@ class IdentityLink(BaseModel):
     created_at: Timestamp
     decided_at: Timestamp | None = None
 
+# As built (D-019, D-025): split into KnowledgeManifest (knowledge/manifest.json: counts, closed_months,
+# sharded_types, split_name_buckets, derived_dirty, jobs) and ContentManifest (content/manifest.json: tiers,
+# cursors, last_sweep, derived_dirty, jobs). git_pending and last_commit are not kept (D-025).
 class Manifest(BaseModel):
     # Fields marked (derived) are overwritten by `rebuild`; all others are truth.
     user_id: Id
@@ -991,7 +1003,10 @@ class CommitSet(BaseModel):
 def commit(cs: CommitSet, *, embedder: Embedder) -> CommitResult
 ```
 
-`git="defer"` is valid only when the set touches nothing but `sources_update` (for sources whose resulting tier is `inbox` or `staged`), `hot_delete`, and `feed`; otherwise `commit` raises a validation error. Moves into `archive` always use `"now"`.
+**As built (D-025):** the knowledge write path takes only knowledge objects; sources, passages and hot vectors go
+through the content write path (`kb.content.store.commit_content(ContentCommitSet)`, no git). The `sources_update`,
+`chunks_upsert`, `chunks_delete_by_source`, `hot_delete` and `git` fields above therefore live on
+`ContentCommitSet`, and `git="defer"` no longer exists. Links are changed only through `links_upsert`.
 
 `commit` MUST perform, in this order, under `UserLock`:
 
@@ -1079,39 +1094,64 @@ E2E (`tests/e2e/test_phase1.py`):
 
 ---
 
-# Phase 2 — MCP server
+# Phase 2 — API server and AI tasks
 
-**Goal:** the single external contract. All clients (chat agent, web app, voice client, Claude Desktop, future agents) talk only to this. Read tools are fully live on Phase 1 data. Write tools build a `CommitSet` and call `commit`; the ones that need LLM stages (capture → extraction, search, correct) are wired to the queue and return immediately with IDs the client can poll.
+**Goal:** the single external contract (D-023): one FastAPI application serving REST (`/api`), MCP (`/mcp`, every
+REST endpoint published as a tool) and a WebSocket (`/ws`). All clients — Claude Code and other MCP clients, the web
+app, scripts, chat agents — use it. Read tools are live on Phase 1 data; write tools build a `CommitSet` /
+`ContentCommitSet` and call the write paths. The AI-task mechanism (D-022) is built and tested with a test task kind.
+No Redis or LLM provider is needed in this phase.
 
-**Done when:** Claude Desktop and MCP Inspector connect; `find`/`get_node`/`pending` return fixture data; a hand-written proposal file can be confirmed through `confirm` and shows up in git and the feed; auth isolates users; the evaluation file passes.
+**Done when:** Claude Code connects over MCP to a real user directory; `find` / `get_node` / `pending` return
+fixture data; a hand-written proposal is confirmed through MCP and shows in git and the feed; tokens isolate users;
+a test AI task is claimed, submitted, validated and completed through MCP; the evaluation file passes.
 
-## 2.1 Framework and transport
+## 2.1 One application (`kb/api/app.py`) — D-023
 
-- `mcp` Python SDK, FastMCP style: `@mcp.tool()` with Pydantic input models and `outputSchema` from Pydantic output models; return both `structuredContent` and a short text rendering.
-- **Transports:** streamable HTTP, stateless JSON (remote; default); stdio (local dev, voice client on a laptop). Selected by `kb mcp serve --transport http|stdio`.
-- **Server name:** `kb`. Tool names are unprefixed (the server is the namespace).
-- Load the SDK README and the MCP best-practices reference before implementation (naming, pagination, error format, annotations). Test with MCP Inspector.
+- **REST** under `/api` (routes in `kb/api/routes/`), OpenAPI docs at `/docs`, health at `/health`.
+- **MCP** at `/mcp` (streamable HTTP) via `kb/api/mcp_bridge.py`: every `/api` route is a tool — name = the route's
+  `operation_id`, description = summary + docstring, input schema = path + query + JSON body fields from OpenAPI,
+  annotations from the route's `openapi_extra["x-mcp"]` (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
+  `openWorldHint`). Calls are dispatched in-process to the route, so each action is defined once. The caller's
+  `Authorization` header is forwarded on the in-process call.
+- **stdio** for local use: `kb serve --stdio --user <id>` runs the same bridge over stdin/stdout.
+- **WebSocket** `/ws`: `{op: <tool name>, args}` runs any tool and streams its trace events, then the result;
+  `subscribe` gives a live feed of every traced request for the user (2.8).
+- Uses the `mcp` Python SDK low-level server for the bridge; FastAPI + uvicorn for HTTP.
 
 ## 2.2 Authentication and user resolution
 
-- HTTP: bearer token per user, stored hashed in `deployment/tokens.json` (`{token_hash: {user_id, label, created_at, revoked: bool}}`); middleware resolves `user_id` and places it in request context. No token → 401. Revoked → 403.
-- stdio: `--user <id>` flag; trusted local process.
-- Every tool handler receives `ctx.user_id`; no tool accepts a `user_id` parameter from the client.
-- Rate limiting per token (default 120 requests/minute; configurable).
+- HTTP: bearer token per user, stored hashed in `deployment/tokens.json` (`{token_hash: {user_id, label, created_at,
+  revoked}}`); middleware resolves `user_id` into the request context. No token → 401. Revoked → 403. MCP and the
+  WebSocket use the same tokens (WebSocket: `?token=` or the first message).
+- **Local mode** (`auth.mode: local`, `auth.local_user`): no token, one user, server bound to 127.0.0.1 only — for a
+  single person running it on their own machine. stdio is always local mode.
+- Every service function receives `user_id` from the context; no endpoint accepts a `user_id` from the client.
+- Rate limiting per token (default 120 requests/minute; configurable) → 429 / `rate_limited`.
 
-## 2.3 Shared conventions for tools
+## 2.3 Shared conventions
 
-- **Input models** (`kb/mcp/io.py`): Pydantic, with descriptions and examples on every field; constraints enforced (lengths, enums, ranges).
-- **Output:** every tool returns a Pydantic output model; the text rendering is a compact Markdown summary (≤ 20 lines) suitable for a chat agent to relay.
-- **Pagination:** list-returning tools accept `limit` (default 20, max 100) and `cursor` (opaque), return `next_cursor`.
-- **Errors:** raise `ToolError(code, message, hint)`; codes: `not_found`, `validation`, `conflict`, `locked`, `rate_limited`, `not_ready`, `forbidden`, `internal`. `hint` tells the agent what to do next ("call pending() to list open proposals").
-- **Annotations:** every tool declares `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`.
-- **Timeouts:** read tools must respond < 2 s on a 10k-node user; write tools enqueue and return < 500 ms.
-- **Logging:** tool name, user_id, duration, result code, and any IDs involved.
+- **Input/output models** (`kb/api/io.py`): Pydantic, with descriptions and examples on every field; constraints
+  enforced (lengths, enums, ranges). REST returns the model as JSON; MCP returns it as structured content plus a
+  short text rendering.
+- **Pagination:** list endpoints take `limit` (default 20, max 100) and `cursor` (opaque), return `next_cursor`.
+- **Errors:** `{code, message, hint}` with codes `not_found` (404), `validation` (422), `conflict` (409), `locked`
+  (423), `rate_limited` (429), `not_ready` (501), `forbidden` (403), `unauthorized` (401), `internal` (500). MCP turns
+  them into tool errors with the same text. `hint` tells the agent what to do next.
+- **Timeouts:** read tools < 2 s on a 10k-node user; write tools < 500 ms (no LLM work happens inside a request).
+- **Logging:** tool, user_id, duration, result code, ids involved.
 
-## 2.4 Tool catalogue
+## 2.4 Service layer (`kb/services/`) — D-022
 
-### Read tools
+The only place with pipeline logic. Each function takes `user_id` plus typed arguments and returns an output model:
+`services.read` (find, get_node, pending, get_proposal, schema_get, feed_read, query_schema), `services.review`
+(confirm, reject, merge, reject_merge, split, schema_propose, correct), `services.capture`, `services.tasks`,
+`services.export`. REST routes, the WebSocket, the CLI (`kb call`) and — from Phase 3 — the scheduler call these
+functions; none of them contains logic of its own.
+
+## 2.5 Tool catalogue
+
+### Read tools (live on Phase 1 data)
 
 **`get_node`** — `readOnly`, `idempotent`
 Input: `{ id: Id, include_closed_links: bool = false, include_encounters: bool = true, as_of: datetime | None }`
@@ -1141,12 +1181,12 @@ Output: merged schema, with each type/attribute tagged `base | user | pending`.
 **`feed_read`** — `readOnly` (agent-layer placeholder)
 Input: `{ since_seq: int, limit }` → feed entries.
 
-### Write tools
+### Write tools (all through `commit` / `commit_content`)
 
 **`capture`** — not readOnly, not destructive, not idempotent
 Input: `{ text: str (≤ 20k), channel: str, priority: high|normal = high, reference_time: PartialDate | None, context_ref: str | None, author: str | None, content_pointers: [...] = [] }`
-Behaviour (Phase 2): write the `Source` to `inbox/` via a minimal `CommitSet` (sources_update only; no git commit for inbox writes — see 2.6), enqueue `ingest.triage` on the `high`/`bulk` queue. Phase 3 completes the pipeline.
-Output: `{ source_id, tier: "inbox", queued: true, expected_proposal_in_seconds: int }`.
+Behaviour (Phase 2): write the `Source` to `content/inbox/` through the content write path (D-025); dedupe by hash (returns the existing source with `duplicate: true`). Phase 3 adds indexing, mentions and the triage task.
+Output: `{ source_id, tier: "inbox", duplicate: bool, tasks: [] }` — `tasks` carries any AI tasks the caller's AI should do now (D-022; empty in Phase 2).
 
 **`confirm`** — destructive=false, idempotent=true
 Input: `{ proposal_id, edits: ProposalEdits | None }` where `ProposalEdits = { entities: {ref: {name?, type?, attributes?}}, links: {index: {attributes?, valid_from?, valid_to?, drop?: bool}}, invalidations: {index: {drop?: bool}} }`.
@@ -1159,8 +1199,8 @@ Input: `{ proposal_id, reason: str | None, save_test_case: bool = true }` → ma
 
 **`correct`** — Phase 2 stub
 Input: `{ answer_id: Id | None, node_id: Id | None, text: str }` — at least one of `answer_id`/`node_id`.
-Behaviour (Phase 2): if `node_id` and `text` parse as a simple attribute edit (`"<attr>=<value>"`), create a `Proposal(kind=correction)` directly; otherwise enqueue `correct.classify` (Phase 6) and return `not_ready` with the job id.
-Output: `{ proposal_id | job_id, status }`.
+Behaviour (Phase 2): if `node_id` and `text` parse as a simple attribute edit (`"<attr>=<value>"`), create a `Proposal(kind=correction)` directly; otherwise return `not_ready` (Phase 6 adds the classify task).
+Output: `{ proposal_id | None, status }`.
 
 **`merge`**
 Input: `{ keep_id, drop_id, reason: str | None }`
@@ -1177,15 +1217,32 @@ Output: `{ proposal_id, original_id, new_id }`.
 
 **`schema_propose`**
 Input: `{ change: { add_entity_type?: {...}, add_attribute?: {type, name, attr_type}, add_link_type?: {...}, rename?: {...} }, reason }`
-Behaviour: `Proposal(kind=schema)` written; **not** auto-confirmed; `confirm` applies it by writing `users/<id>/schema.json` with bumped `version` (Phase 9 adds migrations).
+Behaviour: `Proposal(kind=schema)` written; **not** auto-confirmed (D-015: new types always need the owner); `confirm` applies it through `commit(schema_update=...)` with bumped `version` (Phase 9 adds migrations).
 Output: `{ proposal_id, preview: rendered diff }`.
 
 **`export`** — readOnly in effect
-Input: `{ format: "bundle" | "zip" = "bundle" }` → writes to `exports/<user>/<ts>.<ext>`, returns `{ path, size_bytes, expires_at }` (serving the file is a deployment concern; a signed URL in Phase 14).
+Input: `{ format: "bundle" = "bundle" }` → git bundle of the knowledge area to `exports/<user>/<ts>.bundle`, returns `{ path, size_bytes }` (content is copied separately: it is not in git, D-019; serving files is Phase 14).
 
 **`delete_node`** — destructive — Phase 14 implements; Phase 2 registers it returning `not_ready`.
 
-## 2.5 Minimal `apply_proposal` (Phase 2 version)
+### Question tools (registered now, final signatures; bodies in Phase 5)
+
+`ask`, `ask_structured`, `retrieve` (D-017, D-016 `search_messages`) return `not_ready` with hint until Phase 5;
+`query_schema` (breakdown format, vocabulary, examples) is live. `search` is kept as the plan's original name and
+behaves as `ask`.
+
+### AI task tools (D-022)
+
+**`next_tasks`** — Input `{ kinds: list[str] | None, limit: int = 5 }` → claims up to `limit` waiting tasks for the
+caller's AI (sets a lease) → `{ tasks: [LLMTask] }`.
+**`get_task`** — `readOnly` — `{ task_id }` → the task with its status.
+**`submit_task`** — `{ task_id, result: dict, model: str | None }` → validates `result` against the task's
+`output_schema` and the kind's own checks; on success continues the pipeline that created it →
+`{ task_id, status: "done", follow_up_tasks: [LLMTask] }`; on failure `validation` with the reasons (the task stays
+claimed until its lease expires, so the caller may resubmit).
+**`release_task`** — `{ task_id }` → gives a claimed task back without a result.
+
+## 2.6 Minimal `apply_proposal` (Phase 2 version)
 
 `kb/extract/apply.py::apply_proposal(user_dir, proposal, schema) -> CommitSet`:
 
@@ -1193,28 +1250,80 @@ Input: `{ format: "bundle" | "zip" = "bundle" }` → writes to `exports/<user>/<
 2. Build `Link` objects from `ProposedLink` with `provenance` from the proposal's source and `status=confirmed`.
 3. Apply `invalidations` (close/retract existing links).
 4. Append `events`.
-5. Mark sources: set `extraction_ids`, move to `archive` tier with `classification` retained.
+5. Mark sources: set `extraction_ids` and move them to `archive` — a `ContentCommitSet`, committed after the
+   knowledge commit (D-025). If the content commit fails, the source stays in `staged/` and the sweep (3.8) retries;
+   the knowledge commit is not undone.
 6. Set `reembed_entity_ids` for all touched entities; Phase 4 adds summary regeneration and chunk rows (Phase 2 leaves `summary` unchanged and emits no chunks).
 7. Feed entries for everything created/closed.
 
-## 2.6 Inbox writes and git
+## 2.7 AI tasks (`kb/tasks/`) — D-022
 
-Inbox and staged writes happen many times per hour and must be fast. They are **truth** and git-tracked, but `CommitSet.git = "defer"` is allowed for sets that only touch `inbox/`/`staged/` (rules in 1.12); `commit` then sets `manifest.git_pending`. Deferred changes are included in the next regular commit, or by `jobs.git_flush`, which runs every 5 minutes **and** at the end of every sweep (3.8). All graph-affecting commits and all moves into `archive/` commit immediately.
+**Model** (`kb/tasks/models.py`):
 
-## 2.7 Server wiring
+```python
+class LLMTask(BaseModel):
+    id: Id
+    user_id: str
+    kind: str                       # triage | extract | dedupe | decompose | compose | learn | test.echo
+    instructions: str               # prompt text (from kb/prompts/<kind>.md)
+    prompt_version: str
+    input: dict                     # context the AI needs, as data (convention 10)
+    output_schema: dict             # JSON Schema the result must match
+    status: Literal["waiting", "claimed", "done", "failed", "expired"]
+    executor: str | None = None     # client | server | sampling — who claimed it
+    lease_until: Timestamp | None = None
+    attempts: int = 0
+    result: dict | None = None
+    model: str | None = None        # as reported by the executor
+    error: str | None = None
+    parent_ref: dict = {}           # what to continue when done, e.g. {"source_id": ...}
+    created_at: Timestamp
+    done_at: Timestamp | None = None
+```
+
+**Storage:** `users/<id>/tasks/` (operational state, not knowledge or content; not in git): `open/<task_id>.json`
+while waiting or claimed, moved to `done/YYYY/MM/<task_id>.json` when finished; own lock.
+
+**Queue** (`kb/tasks/queue.py`): `create(user, kind, input, parent_ref) -> LLMTask`; `claim(user, kinds, limit,
+executor) -> list[LLMTask]` (sets `lease_until = now + llm_tasks.lease_seconds`); `submit(user, task_id, result,
+model) -> SubmitOutcome`; `release(user, task_id)`; `expire(user)` (claimed past their lease → `waiting`, attempts
++1; after `llm_tasks.max_attempts` (3) → `failed`). Claims are atomic under the tasks lock.
+
+**Kinds** (`kb/tasks/kinds.py`): a registry `kind → {prompt, output_schema, validate(result, task) -> errors,
+on_done(user, task) -> list[LLMTask]}`. The producing pipeline registers its kinds (Phase 3 triage, Phase 4 extract
+and dedupe, Phase 5 decompose and compose, D-021 learn). Phase 2 registers `test.echo` (returns its input text
+reversed) to exercise the mechanism end to end.
+
+**Executors:** `client` — tasks reach the caller's AI inline (an endpoint that creates a task the caller should do
+now returns it in `tasks`) or through `next_tasks`; `server` — a worker with an LLM provider (Phase 4); `sampling` —
+later. `llm_tasks.executors.<kind>` orders them; Phase 2 implements `client` only.
+
+**Validation** (`submit`): JSON Schema check of `result` against `output_schema`, then the kind's `validate`; errors
+come back as `validation` with each reason. The result, executor, model and prompt version are stored on the task and
+copied into the provenance of anything it produces.
+
+## 2.8 Tracing and WebSocket
+
+`kb/trace.py` (from the prototype): every request records each step — component, inputs, outputs, notes, timing —
+saved to `users/<id>/traces/<trace_id>.json` (operational, not in git; pruned after `tracing.keep_days`, 30) and
+streamed to WebSocket subscribers. Every response carries `trace_id`. Endpoints: `recent_traces`, `get_trace`
+(`include_prompts`). Components are named so a trace shows the exact path a request took (Phase 5 adds the retrieval
+components).
+
+## 2.9 Server wiring
 
 ```
-kb mcp serve --transport http --host 0.0.0.0 --port 8765
-kb mcp serve --transport stdio --user <id>
-kb mcp call <tool> '<json>' --user <id>        # local invocation without a client
-kb tokens create <user_id> --label "telegram-agent"
-kb tokens revoke <token_prefix>
+kb serve [--host 127.0.0.1] [--port 8765]          # REST + MCP + WebSocket
+kb serve --stdio --user <id>                       # MCP over stdio, local mode
+kb call <tool> '<json>' --user <id>                # run a tool through the service layer, no server
+kb tokens create <user_id> --label "claude-code"   # prints the token once
+kb tokens list | revoke <token_prefix>
 ```
 
-- One process serves all users (user resolved per request). Store access is per-user directory; the lock serializes writes per user.
-- Queue client initialized at startup; if Redis is unreachable, write tools that need the queue return `not_ready` with hint; read tools keep working.
+One process serves all users; each request resolves its user; each area's lock serializes writes per user.
+Connecting Claude Code: `claude mcp add --transport http kb http://127.0.0.1:8765/mcp --header "Authorization: Bearer <token>"`.
 
-## 2.8 Evaluation file (`tests/mcp/evaluation.xml`)
+## 2.10 Evaluation file (`tests/mcp/evaluation.xml`)
 
 Per the MCP builder guidance: 10 read-only, independent, verifiable questions against the fixture user, answerable only through tool composition, e.g.:
 
@@ -1223,40 +1332,51 @@ Per the MCP builder guidance: 10 read-only, independent, verifiable questions ag
 - "What was Alice's employer as of 2024-06-01?" → `Acme Corp`
 - "Which link between Me and Priya has the earliest valid_from, and what is its type?" → `encountered`
 
-A small runner script (`scripts/run_mcp_eval.py`) drives an Anthropic-model agent against the server with only the read tools and checks string answers.
+A small runner script (`scripts/run_mcp_eval.py`) drives an MCP client agent (Claude Code headless or an SDK agent) against the server with only the read tools and checks string answers.
 
-## 2.9 Tests
+## 2.11 Tests
 
-Unit (`tests/unit/mcp/`):
+Unit (`tests/unit/api/`, `tests/unit/tasks/`):
 
-- Input validation for every tool (bad enum, over-length text, missing required).
+- Input validation for every endpoint (bad enum, over-length text, missing required) → 422 / `validation`.
+- Every endpoint is an MCP tool with the right name, input schema and annotations; MCP errors carry code and hint.
 - `get_node` filters closed links unless asked; `as_of` returns the historically believed set.
 - `find` ordering and method labels; vector fallback uses `FakeEmbedder`.
 - `pending` pagination and flag filters.
 - `confirm` idempotency; `confirm` on `merge_candidate` → `conflict`.
-- `merge` moves links, unions aliases, tombstones, writes identity link; `split` re-points links.
+- `merge` moves links, unions aliases, tombstones, writes the identity link; `split` re-points links.
 - `reject` writes a test case and archives the source.
-- Auth: wrong/revoked token → 401/403; user A cannot read user B's node.
-- Rate limit returns `rate_limited` with retry hint.
+- `capture` writes to `content/inbox/` and dedupes by hash.
+- Auth: no / wrong / revoked token → 401 / 403; user A cannot read user B's node; local mode refuses non-loopback.
+- Rate limit → `rate_limited` with retry hint.
+- Tasks: create → claim (lease) → submit valid → done and `on_done` runs; invalid result → `validation`, task stays
+  claimed; lease expiry → waiting; max attempts → failed; two claimers never get the same task.
 
 E2E (`tests/e2e/test_phase2.py`):
 
-1. Start server (stdio) on fixture user; connect with the SDK client; list tools and verify annotations/schemas.
+1. Start the app on a fixture user; connect with the MCP SDK client (HTTP); list tools; verify names, schemas,
+   annotations.
 2. `find("Dev")` → id; `get_node` → links present.
-3. Write a proposal JSON into `proposals/` by hand (fixture); `pending` lists it; `confirm` → node files updated on both ends, feed entries, git commit.
-4. `merge` two fixture duplicates; `get_node(keep)` shows union; `get_node(drop)` → tombstone.
-5. MCP Inspector smoke run (manual, documented in README).
-6. Evaluation runner passes ≥ 9/10.
+3. Hand-written proposal JSON in `proposals/`; `pending` lists it; `confirm` → node files updated on both ends,
+   feed entries, one git commit.
+4. `merge` two fixture duplicates; `get_node(keep)` shows the union; `get_node(drop)` → tombstone.
+5. Create a `test.echo` task; `next_tasks` over MCP claims it; `submit_task` completes it; trace shows each step.
+6. The same calls over REST and over the WebSocket give the same results.
+7. Evaluation runner passes ≥ 9/10. Manual: Claude Code connects (README).
 
-## 2.10 Acceptance checklist
+## 2.12 Acceptance checklist
 
+- [ ] One FastAPI app: REST, MCP (generated from REST) and WebSocket; stdio for local use.
+- [ ] Service layer is the only logic; routes, WebSocket and CLI are thin.
 - [ ] All tools registered with final signatures, annotations, descriptions, examples.
-- [ ] HTTP + stdio transports; token auth; per-user isolation test passes.
+- [ ] Token auth, local mode, per-user isolation and rate limits tested.
 - [ ] Read tools live on Phase 1 data within latency targets.
-- [ ] `confirm` / `reject` / `merge` / `split` / `schema_propose` write through `commit`.
-- [ ] Stubs for `search`, `correct`, `delete_node` return well-formed `not_ready`/stub outputs.
-- [ ] Evaluation file and runner in place.
-- [ ] README section: connecting from Claude Desktop and MCP Inspector.
+- [ ] `confirm` / `reject` / `merge` / `split` / `schema_propose` write through the write paths.
+- [ ] AI tasks: model, queue with leases, validation, client executor, `test.echo` end to end.
+- [ ] Tracing for every request; traces over REST, MCP and WebSocket.
+- [ ] Stubs (`ask`, `ask_structured`, `retrieve`, `correct` beyond attribute edits, `delete_node`) return
+      well-formed `not_ready`.
+- [ ] Evaluation file and runner; README section on connecting Claude Code.
 
 ---
 

@@ -36,6 +36,7 @@ embedding:
 
 llm_tasks:                         # D-022: who does each thinking step, in order of preference
   lease_seconds: 600
+  max_attempts: 3
   executors:
     triage: [client]
     extract: [client]
@@ -68,6 +69,14 @@ retrieval:
 
 chunking:
   passage_chars: 700               # source passages cut on message/line boundaries
+
+auth:
+  mode: local                      # local: one user, no token, 127.0.0.1 only | token: bearer tokens per user
+  local_user: glen
+  rate_limit_per_minute: 120
+
+tracing:
+  keep_days: 30
 
 git:
   enabled: true

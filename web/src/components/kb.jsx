@@ -123,7 +123,7 @@ export function ProposalView({ proposal: p }) {
   const decide = useKb((s) => s.decide)
   const busy = useKb((s) => s.busy.decide)
   const error = useKb((s) => s.errors.decide)
-  const openTrace = useKb((s) => s.openTrace)
+  const openTraceDialog = useKb((s) => s.openTraceDialog)
   // which items are ticked for removal — UI-only, reset when another proposal is shown
   const empty = { id: p.id, links: [], entities: [], invalidations: [] }
   const [drop, setDrop] = useState(empty)
@@ -141,7 +141,7 @@ export function ProposalView({ proposal: p }) {
         {p.would_auto_confirm && <Badge variant="success">would auto-confirm</Badge>}
         <Flags flags={p.flags} />
         {p.trace_id && (
-          <Button variant="link" className="ml-auto h-auto p-0 text-xs" onClick={() => openTrace(p.trace_id)}>path taken →</Button>
+          <Button variant="link" className="ml-auto h-auto p-0 text-xs" onClick={() => openTraceDialog(p.trace_id)}>path taken →</Button>
         )}
       </div>
 

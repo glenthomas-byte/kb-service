@@ -79,6 +79,9 @@ export const useKb = create((set, get) => ({
     if (t) set((s) => ({ traces: { ...s.traces, [id]: t } }))
   },
   openTrace: (id) => { set({ selectedTraceId: id, tab: 'traces' }); get().loadTrace(id) },
+  traceDialogId: null,   // trace shown in the dialog over the current page
+  openTraceDialog: (id) => { set({ traceDialogId: id }); get().loadTrace(id) },
+  closeTraceDialog: () => set({ traceDialogId: null }),
 
   // Run ask/capture over the WebSocket (live trace) or REST (trace fetched afterwards).
   runTraced: async (op, args, rest) => {

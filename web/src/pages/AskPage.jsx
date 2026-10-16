@@ -8,7 +8,7 @@ import { ErrorAlert, Section, SourceLink } from '@/components/kb'
 import TraceView from '@/components/TraceView'
 
 function Answer({ a }) {
-  const openTrace = useKb((s) => s.openTrace)
+  const openTraceDialog = useKb((s) => s.openTraceDialog)
   return (
     <div className="space-y-2">
       <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{a.answer}</p>
@@ -20,7 +20,7 @@ function Answer({ a }) {
         <span>sources:</span>
         {a.cited_source_ids.length ? a.cited_source_ids.map((s) => <SourceLink key={s} id={s} />) : <span>none</span>}
         <span className="ml-auto font-mono">{a.model}</span>
-        {a.trace_id && <Button variant="link" className="h-auto p-0 text-xs" onClick={() => openTrace(a.trace_id)}>path taken →</Button>}
+        {a.trace_id && <Button variant="link" className="h-auto p-0 text-xs" onClick={() => openTraceDialog(a.trace_id)}>path taken →</Button>}
       </div>
     </div>
   )

@@ -5,6 +5,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Toaster } from '@/components/ui/sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { SourceDialog } from '@/components/kb'
+import TraceDialog from '@/components/TraceDialog'
 import AskPage from '@/pages/AskPage'
 import CapturePage from '@/pages/CapturePage'
 import ReviewPage from '@/pages/ReviewPage'
@@ -81,6 +82,7 @@ export default function App() {
         <Active />
       </main>
       <SourceDialog />
+      <TraceDialog />
       <Toaster position="bottom-right" />
     </div>
   )

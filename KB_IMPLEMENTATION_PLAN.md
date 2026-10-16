@@ -1429,6 +1429,10 @@ All derived, under `content/indexes/`, rebuilt from content alone.
   Appended when a source is written or its mentions grow (triage, extraction). **Merges and tombstones:** the sweep
   reads the knowledge feed from `content/manifest.json → cursors["knowledge_feed"]` and, for `entity.merged{entity,
   into}`, appends the dropped entity's file to the kept one and removes it; for `entity.tombstoned` removes it.
+  `_merged.json` remembers dropped → kept so a late write for a merged-away id lands on the kept entry. Rebuild
+  regenerates the file from the sources, then replays the whole knowledge feed.
+- **Noise** sources are left out of the word index and passage vectors. Each derived index is updated
+  independently; one failing marks the area `derived_dirty` without stopping the others.
 
 ## 3.4 Triage as an AI task (`kb/ingest/triage.py`, `kb/prompts/triage.md`)
 

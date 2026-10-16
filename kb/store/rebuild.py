@@ -8,13 +8,16 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from kb import config, timeutil
+from kb.content import mentions as mentions_mod
 from kb.content import sources as src_mod
 from kb.content import store as content_store
+from kb.content import text_index as text_mod
 from kb.content.layout import ContentPaths
 from kb.embed.base import Embedder
 from kb.schema import registry
 from kb.schema.models import Entity, JobRecord, Link
 from kb.store import events as events_mod
+from kb.store import feed as feed_mod
 from kb.store import files, git, names, nodes
 from kb.store import manifest as manifest_mod
 from kb.store.commit import _sidecar_hash
@@ -29,6 +32,8 @@ class RebuildReport(BaseModel):
     sidecars_rewritten: int = 0
     entities: int = 0
     sources: int = 0
+    text_documents: int = 0
+    mention_entities: int = 0
     split_name_buckets: list[str] = Field(default_factory=list)
     sharded_types: list[str] = Field(default_factory=list)
     git_sha: str | None = None
@@ -42,6 +47,8 @@ def rebuild(user_id: str, *, embedder: Embedder, verify_only: bool = False) -> R
         _knowledge(kp, embedder, verify_only, report)
     with files.UserLock(cp.root):
         _content(cp, embedder, verify_only, report)
+        if not verify_only:      # merges and deletions since the beginning, so the mentions index follows them
+            mentions_mod.apply_knowledge_feed(cp, list(feed_mod.read_feed(kp.feed)))
     return report
 
 
@@ -156,18 +163,31 @@ def _content(cp: ContentPaths, embedder: Embedder, verify_only: bool, report: Re
     started = timeutil.now_utc()
     report.removed_temps += [str(p) for p in files.remove_orphan_temps(cp.root)]
     rows, tiers, hot, chunk_rows = [], Counter(), [], []
+    mention_lines: dict[str, list[dict]] = {}
+    if not verify_only:
+        text_mod.reset(cp.text_index)
+        mentions_mod.reset(cp)
+    words, batch = None if verify_only else content_store.text_index(cp), []
     for p, s in src_mod.iter_all(cp):
         rows.append({"id": s.id, "hash": s.hash, "path": cp.rel(p),
                      **({"ext": src_mod.ext_key(s.channel, s.external_id)} if s.external_id else {})})
         tiers[s.tier] += 1
         if s.tier in ("inbox", "staged"):
             hot.append(s)
-        elif not s.noise:
-            year = int(cp.rel(p).split("/")[1])
-            chunk_rows += [(c, s.id, year) for c in s.chunks]
+        chunk_rows += [(r, s.id, r.year) for r in content_store.passage_rows(s)]
+        for eid, line in mentions_mod.lines_for(s).items():
+            mention_lines.setdefault(eid, []).append(line)
+        if words is not None:
+            batch.append(s)
+            if len(batch) >= 500:
+                report.text_documents += words.put(batch)
+                batch = []
+    if words is not None and batch:
+        report.text_documents += words.put(batch)
     report.sources = len(rows)
     manifest = content_store.load_manifest(cp)
     if not verify_only:
+        report.mention_entities = mentions_mod.build(cp, mention_lines)
         files.write_atomic(cp.source_index, "".join(
             json.dumps(r, sort_keys=True) + "\n" for r in sorted(rows, key=lambda r: r["id"])).encode())
         src_mod.forget_cache(cp)

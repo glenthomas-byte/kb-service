@@ -2,7 +2,7 @@
 
 commit_content(cs) under the content lock:
   1. validate  2. write source files to their tier (archive: compressed, never overwritten; the old tier file is
-  removed after the new one is in place)  3. source index (append)  4. derived: hot and passage vectors
+  removed after the new one is in place)  3. source index (append)  4. derived: hot and passage vectors (passages of every tier), word index, mentions index
   5. feed  6. manifest tiers.  No git: content is append-only (D-019)."""
 from collections import Counter
 from typing import Literal
@@ -11,8 +11,10 @@ from pydantic import BaseModel, Field
 
 from kb import timeutil
 from kb.content import chunks as chunks_mod
+from kb.content import mentions as mentions_mod
 from kb.content import sources as src_mod
-from kb.content.layout import ContentPaths
+from kb.content.layout import ContentPaths, year_of
+from kb.content.text_index import TextIndex
 from kb.content.vectors import ContentVectors
 from kb.embed.base import Embedder
 from kb.embed.base import check as check_embedder
@@ -48,7 +50,7 @@ class ContentCommitResult(BaseModel):
 
 def init_content(user_id: str, embedder_model: str, dims: int) -> ContentManifest:
     cp = ContentPaths.for_user(user_id)
-    for d in (cp.inbox, cp.staged, cp.archive, cp.indexes):
+    for d in (cp.inbox, cp.staged, cp.archive, cp.indexes, cp.mentions):
         d.mkdir(parents=True, exist_ok=True)
     m = ContentManifest(user_id=user_id, created_at=timeutil.now_utc(), embedding_model=embedder_model,
                         embedding_dimensions=dims)
@@ -64,6 +66,19 @@ def load_manifest(cp: ContentPaths) -> ContentManifest:
 def vectors(cp: ContentPaths, embedder: Embedder) -> ContentVectors:
     check_embedder(load_manifest(cp), embedder)
     return ContentVectors(cp.chunk_vectors, cp.hot_vectors, embedder.model_name, embedder.dimensions)
+
+
+def text_index(cp: ContentPaths) -> TextIndex:
+    return TextIndex(cp.text_index)
+
+
+def passage_rows(s: Source) -> list[ChunkRow]:
+    """The rows for the passage-vector tables; none for noise."""
+    if s.noise:
+        return []
+    y = year_of(s)
+    return [ChunkRow(chunk_id=c.chunk_id, source_id=s.id, year=y, text=c.text, node_ids=c.node_ids)
+            for c in chunks_mod.passages(s)]
 
 
 def commit_content(cs: ContentCommitSet, *, embedder: Embedder) -> ContentCommitResult:
@@ -88,6 +103,9 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
     hot_add: list[Source] = []
     hot_remove = set(cs.hot_delete)
     chunk_rows: list[ChunkRow] = list(cs.chunks_upsert)
+    chunk_delete: set[str] = set(cs.chunks_delete_by_source)
+    text_put: list[Source] = []
+    mention_put: list[tuple[Source, Source | None]] = []
     tiers = Counter(manifest.tiers)
 
     for s in cs.sources_put:
@@ -125,16 +143,20 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
             hot_add.append(s)
         if s.tier == "archive":
             hot_remove.add(s.id)
-            year = int(cp.rel(new_path).split("/")[1])
-            chunk_rows += [ChunkRow(chunk_id=c.chunk_id, source_id=s.id, year=year, text=c.text, node_ids=c.node_ids)
-                           for c in s.chunks]
+        # passages are embedded once per text; a tier move with the same passages only updates the word index
+        rows, before = passage_rows(s), passage_rows(old) if old is not None else []
+        if [r.model_dump() for r in rows] != [r.model_dump() for r in before]:
+            if before:
+                chunk_delete.add(s.id)
+            chunk_rows += rows
+        text_put.append(s)
+        mention_put.append((s, old))
 
     src_mod.index_append(cp, index_rows)
 
-    derived_ok = True
-    try:
+    def _vectors():
         vec = vectors(cp, embedder)
-        for sid in cs.chunks_delete_by_source:
+        for sid in sorted(chunk_delete):
             vec.delete_chunks_by_source(sid)
         vec.hot_delete(sorted(hot_remove))
         if hot_add:
@@ -150,10 +172,25 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
                      "text_hash": src_mod.source_hash(r.text), "vector": v})
             for y, rows in by_year.items():
                 vec.upsert_chunks(y, rows)
-    except Exception as e:
-        derived_ok = False
-        manifest.derived_dirty = True
-        log.warning("content derived update failed", user=cs.user_id, error=f"{type(e).__name__}: {e}")
+
+    def _words():
+        put_ids = {s.id for s in text_put}
+        text_index(cp).put(text_put, remove=[i for i in cs.chunks_delete_by_source if i not in put_ids])
+
+    def _mentions():
+        for s, old in mention_put:
+            mentions_mod.append(cp, s, old)
+
+    # each derived index is independent: one failing marks the area dirty (rebuild fixes it) without stopping the rest
+    derived_ok = True
+    for name, step in (("vectors", _vectors), ("word index", _words), ("mentions index", _mentions)):
+        try:
+            step()
+        except Exception as e:
+            derived_ok = False
+            manifest.derived_dirty = True
+            log.warning("content derived update failed", user=cs.user_id, index=name,
+                        error=f"{type(e).__name__}: {e}")
 
     seq = feed_mod.append_feed(cp.feed, feed_entries)
     manifest.tiers = {k: v for k, v in sorted(tiers.items()) if v}

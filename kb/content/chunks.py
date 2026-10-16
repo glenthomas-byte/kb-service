@@ -27,3 +27,8 @@ def cut(text: str, chars: int | None = None) -> list[str]:
 
 def chunks_for(s: Source) -> list[Chunk]:
     return [Chunk(chunk_id=f"{s.id}:{i}", text=t) for i, t in enumerate(cut(s.text))]
+
+
+def passages(s: Source) -> list[Chunk]:
+    """A source's passages in any tier: the stored ones once archived, otherwise cut now (same ids either way)."""
+    return s.chunks or chunks_for(s)

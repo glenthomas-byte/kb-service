@@ -54,7 +54,11 @@ agent (needs the owner's Claude account). Tests: 90.
 - ☑ 1. Source fields (`mentions`, `external_id`, structured `author` / `participants`); one ingest path
   (`capture`, `ingest_batch`); dedupe by external id, hash and within a batch; who is involved from senders /
   recipients (exact, ambiguous names skipped) and 1–6-word phrases of the text — name index only, no scans (7 tests)
-- ☐ 2. Word index (tantivy) and meaning index for every tier; mentions index (D-020) with feed-driven merges
+- ☑ 2. Word index (tantivy, one document per passage, filters: dates, channel, domain, tier, entity, source);
+  meaning search covers passages in every tier (each passage embedded once, not again on tier moves); mentions
+  index (D-020) with merges / deletions applied from the knowledge feed (`apply_knowledge_feed`, cursor in the
+  content manifest; called by the sweep in step 5); noise left out of search; rebuild regenerates both and replays
+  merges (7 tests)
 - ☐ 3. Triage as an AI task (prompt, checks, staged / noise moves); `untriaged_policy`
 - ☐ 4. `search_messages`, `get_source`, `ingest_status`
 - ☐ 5. Sweep + scheduler

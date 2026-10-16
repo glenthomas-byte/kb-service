@@ -46,13 +46,23 @@ class ContentPaths:
             return self.inbox / f"{s.id}.json"
         if s.tier == "staged":
             return self.staged / f"{s.id}.json"
-        ym = s.reference_time[:7] if s.reference_time and len(s.reference_time) >= 7 else \
-            timeutil.to_utc(s.received_at).strftime("%Y-%m")
+        ym = month_of(s)
         folder = "noise" if s.noise else _safe_channel(s.channel)
         return self.archive / ym[:4] / ym[5:7] / folder / f"{s.id}.json.zst"
 
     def rel(self, p: Path) -> str:
         return str(Path(p).relative_to(self.root))
+
+
+def month_of(s: Source) -> str:
+    """"YYYY-MM" a source is filed under: the month it is about if known, else the month it arrived."""
+    return s.reference_time[:7] if s.reference_time and len(s.reference_time) >= 7 else \
+        timeutil.to_utc(s.received_at).strftime("%Y-%m")
+
+
+def year_of(s: Source) -> int:
+    """The passage-vector table a source's passages go in (same rule as its archive folder)."""
+    return int(month_of(s)[:4])
 
 
 def _safe_channel(channel: str) -> str:

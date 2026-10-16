@@ -1,0 +1,163 @@
+"""MCP at /mcp generated from the REST API (plan 2.1, D-023).
+
+Every /api route is one tool: name = operation_id, description = summary + docstring, inputs = path + query + JSON
+body fields (from the OpenAPI schema), annotations = the route's openapi_extra["x-mcp"]. A call is dispatched
+in-process to the route itself, carrying the caller's Authorization header and network address, so each action is
+defined once and access rules apply identically over REST and MCP.
+"""
+import contextlib
+import json
+
+import httpx
+import mcp_types as types
+from fastapi import FastAPI
+from mcp.server.lowlevel.server import Server
+
+PREFIX = "/api"
+
+
+def _resolve(schema: dict, components: dict) -> dict:
+    """Inline $ref and nullable anyOf so MCP clients see plain JSON Schema."""
+    if "$ref" in schema:
+        return _resolve(components[schema["$ref"].split("/")[-1]], components)
+    out = {k: v for k, v in schema.items() if k != "title"}
+    if "anyOf" in out:
+        non_null = [s for s in out["anyOf"] if s.get("type") != "null"]
+        if len(non_null) == 1:
+            out.pop("anyOf")
+            out.update(_resolve(non_null[0], components))
+    if "items" in out:
+        out["items"] = _resolve(out["items"], components)
+    if "properties" in out:
+        out["properties"] = {k: _resolve(v, components) for k, v in out["properties"].items()}
+    if isinstance(out.get("additionalProperties"), dict):
+        out["additionalProperties"] = _resolve(out["additionalProperties"], components)
+    return out
+
+
+def build_tools(app: FastAPI) -> dict[str, dict]:
+    spec = app.openapi()
+    components = spec.get("components", {}).get("schemas", {})
+    tools = {}
+    for path, ops in spec["paths"].items():
+        if not path.startswith(PREFIX):
+            continue
+        for method, op in ops.items():
+            props, required, where = {}, [], {}
+            for p in op.get("parameters", []):
+                if p["in"] not in ("path", "query"):
+                    continue
+                props[p["name"]] = {**_resolve(p["schema"], components),
+                                    **({"description": p["description"]} if p.get("description") else {})}
+                where[p["name"]] = p["in"]
+                if p.get("required"):
+                    required.append(p["name"])
+            body = op.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema")
+            if body:
+                b = _resolve(body, components)
+                for k, v in b.get("properties", {}).items():
+                    props[k] = v
+                    where[k] = "body"
+                if op["requestBody"].get("required"):
+                    required += b.get("required", [])
+            desc = op.get("summary", "")
+            if op.get("description"):
+                desc += "\n\n" + op["description"]
+            ann = op.get("x-mcp") or {}
+            tools[op["operationId"]] = {
+                "method": method.upper(), "path": path, "where": where, "description": desc.strip(),
+                "schema": {"type": "object", "properties": props, "required": required},
+                "annotations": types.ToolAnnotations(
+                    read_only_hint=ann.get("readOnlyHint"), destructive_hint=ann.get("destructiveHint"),
+                    idempotent_hint=ann.get("idempotentHint"), open_world_hint=ann.get("openWorldHint")),
+            }
+    return tools
+
+
+def _error_text(status: int, data) -> str:
+    err = data.get("error") if isinstance(data, dict) else None
+    if isinstance(err, dict):
+        text = f"{err.get('code', status)}: {err.get('message', '')}"
+        return text + (f" — {err['hint']}" if err.get("hint") else "")
+    return f"HTTP {status}: {data}"
+
+
+def _text(data) -> str:
+    return json.dumps(data, ensure_ascii=False, indent=1)
+
+
+def make_server(app: FastAPI, name: str = "kb", instructions: str | None = None) -> Server:
+    tools: dict[str, dict] = {}
+
+    def get_tools() -> dict[str, dict]:
+        if not tools:
+            tools.update(build_tools(app))
+        return tools
+
+    async def list_tools(ctx, params):
+        return types.ListToolsResult(tools=[
+            types.Tool(name=n, description=t["description"], input_schema=t["schema"], annotations=t["annotations"])
+            for n, t in sorted(get_tools().items())])
+
+    async def call_tool(ctx, params):
+        t = get_tools().get(params.name)
+        if not t:
+            return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=f"unknown tool {params.name}")])
+        url, query, body = t["path"], {}, {}
+        for k, v in (params.arguments or {}).items():
+            if v is None:
+                continue
+            w = t["where"].get(k)
+            if w == "path":
+                url = url.replace("{" + k + "}", str(v))
+            elif w == "query":
+                query[k] = v
+            elif w == "body":
+                body[k] = v
+            else:
+                return types.CallToolResult(is_error=True, content=[types.TextContent(
+                    type="text", text=f"validation: {params.name} has no input {k!r}")])
+        req = getattr(ctx, "request", None)
+        headers = {"X-KB-Channel": "mcp"}
+        client = ("127.0.0.1", 0)                      # stdio: a trusted local process
+        if req is not None:
+            if req.headers.get("authorization"):
+                headers["Authorization"] = req.headers["authorization"]
+            if req.client:
+                client = (req.client.host, req.client.port)
+        transport = httpx.ASGITransport(app=app, client=client)
+        async with httpx.AsyncClient(transport=transport, base_url="http://kb", timeout=600, headers=headers) as c:
+            r = await c.request(t["method"], url, params=query, json=body if "body" in t["where"].values() else None)
+        try:
+            data = r.json()
+        except ValueError:
+            data = r.text
+        if r.status_code >= 400:
+            return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=_error_text(r.status_code, data))])
+        structured = data if isinstance(data, dict) else {"items": data}
+        return types.CallToolResult(content=[types.TextContent(type="text", text=_text(data))], structured_content=structured)
+
+    return Server(name, instructions=instructions, on_list_tools=list_tools, on_call_tool=call_tool)
+
+
+INSTRUCTIONS = (
+    "Personal knowledge base for the user. Use find to look things up by name or description, get_node for "
+    "everything known about one thing, schema_get for the types and relations it uses. Facts carry dates "
+    "(valid_from / valid_to) and sources; never invent facts the tools did not return. When a tool returns an "
+    "error, follow its hint.")
+
+
+def mount(app: FastAPI, path: str = "/mcp") -> Server:
+    """Serve MCP at `path` on the same app. Call after every /api route is registered."""
+    server = make_server(app, instructions=INSTRUCTIONS)
+    mcp_app = server.streamable_http_app(streamable_http_path=path)
+    inner = app.router.lifespan_context
+
+    @contextlib.asynccontextmanager
+    async def lifespan(a):
+        async with server.session_manager.run(), inner(a) as state:
+            yield state
+
+    app.router.lifespan_context = lifespan
+    app.mount("/", mcp_app)  # serves `path`; mounted last so /api and /health win
+    return server

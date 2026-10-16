@@ -101,12 +101,30 @@ def seed(user_id: str, fixture: Path = typer.Option(..., "--fixture"), embedder:
 
 
 @app.command("serve")
-def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8765), embedder: str = EmbedOpt):
-    """Run the server: REST /api, MCP /mcp, WebSocket /ws (D-023)."""
-    import uvicorn
+def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8765), embedder: str = EmbedOpt,
+          stdio: bool = typer.Option(False, "--stdio", help="MCP over stdin/stdout (local mode)"),
+          user: str = typer.Option(None, "--user", help="user for --stdio (default auth.local_user)")):
+    """Run the server: REST /api, MCP /mcp, WebSocket /ws (D-023); or MCP over stdio for a local client."""
+    import os
     from kb.services import context
     if embedder:
         context.set_embedder(_emb(embedder))
+    if stdio:
+        import anyio
+        from mcp.server.stdio import stdio_server
+        from kb.api.app import create_app
+        from kb.api.mcp_bridge import INSTRUCTIONS, make_server
+        if user:
+            os.environ["KB_LOCAL_USER"] = user
+        os.environ["KB_AUTH_MODE"] = "local"
+        server = make_server(create_app(), instructions=INSTRUCTIONS)
+
+        async def run():
+            async with stdio_server() as (r, w):
+                await server.run(r, w, server.create_initialization_options())
+        anyio.run(run)
+        return
+    import uvicorn
     uvicorn.run("kb.api.app:app", host=host, port=port, log_level="info")
 
 

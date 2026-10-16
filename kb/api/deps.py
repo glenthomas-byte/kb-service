@@ -8,7 +8,7 @@ from kb.services.errors import KbError
 
 
 def current_user(request: Request) -> str:
-    mode = config.get("auth", "mode", default="local")
+    mode = os.environ.get("KB_AUTH_MODE") or config.get("auth", "mode", default="local")
     if mode == "local":
         host = request.client.host if request.client else "127.0.0.1"
         if host not in ("127.0.0.1", "::1", "localhost", "testclient"):

@@ -27,7 +27,8 @@ Plan acceptance checklist (1.16): all items met; deviations recorded in D-025.
 - ☑ 1. Plan section rewritten for D-022 / D-023 (`540a551`)
 - ☑ 2. Server skeleton (`kb/api`), service layer (`kb/services`), read tools `find`, `get_node`, `schema_get`;
   error format; local-mode user resolution; `kb serve` (9 API tests)
-- ☐ 3. MCP at `/mcp` generated from REST; Claude Code connected
+- ☑ 3. MCP at `/mcp` generated from REST (annotations, code+hint errors, token and caller address forwarded);
+  `kb serve --stdio`; tested with the MCP SDK client over HTTP and stdio (4 tests)
 - ☐ 4. Access tokens (token mode), rate limits, isolation
 - ☐ 5. AI task queue (D-022): model, leases, `next_tasks` / `submit_task` / `release_task`, `test.echo`
 - ☐ 6. Review tools: `pending`, `get_proposal`, `confirm`, `reject`, `merge`, `reject_merge`, `split`,

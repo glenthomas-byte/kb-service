@@ -33,3 +33,16 @@ users/<user>/knowledge/   entities/<type>/<id>.json + .md, events/, runs/, propo
 users/<user>/content/     inbox/, staged/, archive/YYYY/MM/<channel>/ ; indexes/ (source index, passage and hot
                           vectors; mentions and word index from Phase 3)
 ```
+
+## Server (Phase 2)
+```
+kb serve                         # http://127.0.0.1:8765 — REST /api (docs at /docs), MCP /mcp
+kb serve --stdio --user <user>   # MCP over stdio for a local client
+```
+Connect Claude Code (local mode, no token):
+```
+claude mcp add --transport http kb http://127.0.0.1:8765/mcp
+# or, without a running server:
+claude mcp add kb -- <repo>/.venv/bin/kb serve --stdio --user <user>
+```
+Every `/api` endpoint is also an MCP tool (same name as its `operation_id`), so REST and MCP always match.

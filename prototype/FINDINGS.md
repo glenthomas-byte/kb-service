@@ -73,3 +73,9 @@ Re-ran the 15 test questions plus 2 new ones, all targeting threads that produce
 - Earlier 15: no regressions. The Claire answer no longer invents Jonah; the CPID answer no longer pulls in the
   unrelated TPR rule. The second pass never triggered.
 Retrieval adds no Groq calls (search and re-rank are local); the answer prompt grows by ~1k tokens.
+
+## Follow-up 2026-10-16 — web UI and API test
+End-to-end browser test of the web UI (Ask, Capture → accept with a removal, Review, Duplicates, Browse, Stats)
+and of the MCP tools via an MCP client: all paths work. One new extraction error seen: a note received on Friday
+2026-10-16 saying "starting next Monday" was dated 2026-10-18 (a Sunday) — relative dates need resolving in code
+(weekday arithmetic), not by the model. Test notes were removed afterwards.

@@ -1,0 +1,25 @@
+# dependencies / build output
+node_modules/
+dist/
+dist-ssr/
+build/
+
+# env / secrets
+.env
+.env.*
+*.local
+
+# logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# editor / OS
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# pre-move snapshot / backups (not source of truth)
+src_PRE_WS_CHANGE/

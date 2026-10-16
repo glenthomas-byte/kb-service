@@ -29,3 +29,4 @@ deployment/tokens.json
 # Prototype runtime data (contains Slack-derived content)
 prototype/data/
 prototype/data_run.log
+prototype/logs/

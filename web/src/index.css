@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+/* Geist fonts — in /public/fonts/ */
+@font-face {
+  font-family: 'Geist';
+  src: url('/fonts/Geist-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('/fonts/GeistMono-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+}
+
+:root::-webkit-scrollbar { width: 10px; }
+:root::-webkit-scrollbar-track { background: #262626; }
+:root::-webkit-scrollbar-thumb { border-radius: 2px; background: #555555; }
+
+body { max-width: 100% }

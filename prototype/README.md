@@ -27,13 +27,21 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python report.py                     # measurements
 ```
 
-## Use it from Claude Code
+## Run it
 ```
-.venv/bin/uvicorn server:app --port 8765
-claude mcp add --transport http kb-proto http://127.0.0.1:8765/mcp
+./run.sh          # API :8765, MCP :8766, web UI :5190 (logs in logs/)
+./run.sh stop
 ```
-Tools: capture, review_queue, show_proposal, accept, edit, reject, merge, find, get_entity, ask, kb_stats.
-REST mirror under /api (capture, ask, review, proposals/{id}, entities/{key}, stats).
+- **REST API** (`server.py`, FastAPI) is the only thing that touches the store. Interactive docs at
+  http://127.0.0.1:8765/docs. Endpoints: capture, review, proposals/{id} (+ /accept /edit /reject),
+  duplicates (+ /dismiss), merge, find, entities, entities/{id or name}, ask, answers, sources/{id}, stats, /health.
+- **MCP server** (`mcp_server.py`) — each tool is an HTTP call to the API. Tools: capture, review_queue,
+  show_proposal, accept, edit, reject, duplicates, merge, not_duplicate, find, get_entity, ask, get_source, kb_stats.
+  Add to Claude Code: `claude mcp add --transport http kb-proto http://127.0.0.1:8766/mcp`
+  (or stdio: `claude mcp add kb-proto -- <abs path>/.venv/bin/python <abs path>/mcp_server.py --stdio`).
+- **Web UI** (`../web`, Vite + React, proxies /api to :8765): Ask, Capture, Review (accept / accept with
+  removals / reject), Duplicates (merge / different), Browse (things, facts incl. ended and never-true, encounters,
+  original messages), Stats.
 
 ## Data
 `data/` (git-ignored) holds the store, vectors and `usage.jsonl` (tokens per call).

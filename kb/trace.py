@@ -25,6 +25,9 @@ COMPONENTS = {
     "entity_match": "name index lookups: exact, nickname, near-spelling",
     "entity_vectors": "meaning search over things",
     "graph": "reading facts and neighbours",
+    "word_index": "keyword search over messages (every tier)",
+    "message_vectors": "meaning search over message passages (every tier)",
+    "mentions": "which messages involve an entity (mentions index)",
     "tasks": "AI task queue: created, claimed, submitted, checked",
     "llm": "a language-model call (server executor, Phase 4)",
 }

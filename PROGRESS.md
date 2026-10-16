@@ -64,7 +64,10 @@ agent (needs the owner's Claude account). Tests: 90.
   candidates, noise ⇒ not relevant, every message answered once); relevant → staged, otherwise archived as noise;
   typed notes get their task back at once, bulk imports grouped 10 per task (D-029); `stage_overdue` for
   `untriaged_policy: stage` (11 tests)
-- ☐ 4. `search_messages`, `get_source`, `ingest_status`
+- ☑ 4. `search_messages` (words + meaning fused with RRF, same filters on both, optional entity by id or name via
+  the mentions index; entity only = its messages newest first), `get_source` (full message, mention names, thread),
+  `ingest_status`; word index now English-aware (common words dropped, word stems; layout version — `kb rebuild`
+  after a change) (9 tests)
 - ☐ 5. Sweep + scheduler (also: create triage tasks for inbox messages that have none — e.g. stored before step 3
   or whose task failed)
 - ☐ 6. Connector framework; Slack (access method D-028)

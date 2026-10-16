@@ -149,3 +149,22 @@ def test_rebuild_regenerates_word_and_mentions_indexes(user, emb, setup):
     assert [r["source_id"] for r in mentions_mod.sources(cp, e["dev"].id)] == [ids[2], ids[0]]  # merge replayed
     assert not (cp.mentions / f"{e['devin'].id}.jsonl").exists()
     assert content_store.load_manifest(cp).cursors[mentions_mod.CURSOR]
+
+
+def test_common_words_are_ignored_and_word_forms_match(user, setup):
+    _, ids, cp = setup
+    words = content_store.text_index(cp)
+    assert words.search("what is the name of the") == []                 # only common words: nothing
+    hits = [h.source_id for h in words.search("what is Maya starting?")]       # starting ~ starts
+    assert hits[0] == ids[0] and set(hits) == {ids[0], ids[2]}
+    assert {h.source_id for h in words.search("daughters")} == {ids[0]}
+
+
+def test_index_of_another_version_is_cleared(user, setup, tmp_path):
+    from kb.content import text_index as text_mod
+    _, ids, cp = setup
+    (cp.text_index / "VERSION").write_text("1")
+    text_mod._open.pop(cp.text_index, None)
+    assert content_store.text_index(cp).count() == 0                     # cleared; rebuild fills it again
+    rebuild(user, embedder=context.embedder())
+    assert content_store.text_index(cp).count() == 3

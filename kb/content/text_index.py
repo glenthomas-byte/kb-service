@@ -1,7 +1,11 @@
 """Word index (plan 3.3): tantivy at content/indexes/text/, one document per passage of every source in every tier.
 
 Derived: rebuilt from the source files alone. Writes happen under the content lock (commit_content, rebuild), so
-there is only ever one writer. Noise sources are left out."""
+there is only ever one writer. Noise sources are left out.
+
+Text is analysed in English: lowercased, accents folded, common words dropped ("the", "is", "what" …), words reduced
+to their stem ("kids" → "kid"), so a question in plain words matches on the words that matter. The layout version
+is kept in VERSION; an index written with another version is discarded (logged); `kb rebuild <user>` fills it again."""
 import shutil
 import threading
 from dataclasses import dataclass
@@ -11,9 +15,16 @@ from pathlib import Path
 import tantivy
 
 from kb import timeutil
+from kb.logging import get_logger
 from kb.content.chunks import passages
 from kb.schema.models import Source
 
+log = get_logger(__name__)
+LAYOUT_VERSION = "2"               # bump when the schema or the analyser changes
+ANALYZER = "kb_en"
+QUESTION_WORDS = ["what", "who", "whom", "whose", "when", "where", "which", "why", "how", "s", "did", "does", "do",
+                  "done", "can", "could", "would", "should", "tell", "know", "anything", "something", "about", "me",
+                  "my", "i", "we", "our", "you", "your"]
 WRITER_HEAP = 15_000_000
 SNIPPET_CHARS = 240
 
@@ -27,15 +38,40 @@ class TextHit:
     source_id: str
     score: float
     snippet: str
+    channel: str = ""
+    received_at: datetime | None = None
+    tier: str = ""
+    domain: str = ""
 
 
 def _schema() -> tantivy.Schema:
     sb = tantivy.SchemaBuilder()
     for f in ("chunk_id", "source_id", "channel", "domain", "tier", "entity_ids"):
         sb.add_text_field(f, stored=True, tokenizer_name="raw")
-    sb.add_text_field("text", stored=True)                       # default tokenizer: lowercased words, BM25
+    sb.add_text_field("text", stored=True, tokenizer_name=ANALYZER)          # BM25 over analysed words
     sb.add_date_field("received_at", stored=True, indexed=True, fast=True)
     return sb.build()
+
+
+def _analyzer() -> tantivy.TextAnalyzer:
+    F = tantivy.Filter
+    return (tantivy.TextAnalyzerBuilder(tantivy.Tokenizer.simple()).filter(F.remove_long(40)).filter(F.lowercase())
+            .filter(F.ascii_fold()).filter(F.stopword("english")).filter(F.custom_stopword(QUESTION_WORDS))
+            .filter(F.stemmer("english")).build())
+
+
+def _open_index(path: Path) -> tuple[tantivy.Index, bool]:
+    """(index, was_reset): an index of another layout version is discarded (its owner must rebuild)."""
+    marker = path / "VERSION"
+    reset_ = path.exists() and any(path.iterdir()) and \
+        (not marker.exists() or marker.read_text().strip() != LAYOUT_VERSION)
+    if reset_:
+        shutil.rmtree(path)
+    path.mkdir(parents=True, exist_ok=True)
+    ix = tantivy.Index(_schema(), path=str(path))
+    ix.register_tokenizer(ANALYZER, _analyzer())
+    marker.write_text(LAYOUT_VERSION)
+    return ix, reset_
 
 
 def domain_of(s: Source) -> str:
@@ -60,9 +96,12 @@ class TextIndex:
         self.path = path
         with _open_lock:
             ix = _open.get(path)
+            self.was_reset = False
             if ix is None:
-                path.mkdir(parents=True, exist_ok=True)
-                ix = tantivy.Index(_schema(), path=str(path))
+                ix, self.was_reset = _open_index(path)
+                if self.was_reset:
+                    log.warning("word index was from another version and was cleared; run kb rebuild",
+                                path=str(path))
                 _open[path] = ix
         self.ix = ix
         self.schema = ix.schema
@@ -86,34 +125,61 @@ class TextIndex:
         return n
 
     # ------------------------------------------------------------ reads
-    def search(self, query: str, since: datetime | None = None, until: datetime | None = None,
-               channels: list[str] | None = None, domain: str | None = None, source_ids: list[str] | None = None,
-               entity_ids: list[str] | None = None, tiers: list[str] | None = None, limit: int = 20) -> list[TextHit]:
-        """Best-matching passages for the words in `query` (BM25), filters applied before ranking."""
-        self.ix.reload()
-        text_q, _errors = self.ix.parse_query_lenient(query, ["text"])
-        must = [text_q]
+    def _filters(self, since, until, channels, domain, source_ids, entity_ids, tiers, chunk_ids=None) -> list:
         T = tantivy.Query
-        if since or until:
-            must.append(T.range_query(self.schema, "received_at", tantivy.FieldType.Date,
-                                      timeutil.to_utc(since) if since else None,
-                                      timeutil.to_utc(until) if until else None))
-        for field, values in (("channel", [c.lower() for c in channels or []]), ("source_id", source_ids),
-                              ("entity_ids", entity_ids), ("tier", tiers), ("domain", [domain] if domain else [])):
-            if values:
-                must.append(T.term_set_query(self.schema, field, list(values)))
-        q = T.boolean_query([(tantivy.Occur.Must, x) for x in must]) if len(must) > 1 else text_q
-        searcher = self.ix.searcher()
-        hits = searcher.search(q, limit).hits
-        if not hits:
-            return []
-        snip = tantivy.SnippetGenerator.create(searcher, text_q, self.schema, "text")
-        snip.set_max_num_chars(SNIPPET_CHARS)
         out = []
-        for score, addr in hits:
+        if since or until:
+            out.append(T.range_query(self.schema, "received_at", tantivy.FieldType.Date,
+                                     timeutil.to_utc(since) if since else None,
+                                     timeutil.to_utc(until) if until else None))
+        for field, values in (("channel", [c.lower() for c in channels or []]), ("source_id", source_ids),
+                              ("entity_ids", entity_ids), ("tier", tiers), ("domain", [domain] if domain else []),
+                              ("chunk_id", chunk_ids)):
+            if values is not None and field in ("source_id", "chunk_id", "entity_ids") and len(values) == 0:
+                out.append(T.empty_query())                       # an explicit empty list matches nothing
+            elif values:
+                out.append(T.term_set_query(self.schema, field, list(values)))
+        return out
+
+    @staticmethod
+    def _hit(d, score: float, snippet: str) -> TextHit:
+        return TextHit(chunk_id=d["chunk_id"][0], source_id=d["source_id"][0], score=round(score, 4), snippet=snippet,
+                       channel=d["channel"][0], received_at=d["received_at"][0], tier=d["tier"][0],
+                       domain=(d.get_all("domain") or [""])[0])
+
+    def search(self, query: str | None, since: datetime | None = None, until: datetime | None = None,
+               channels: list[str] | None = None, domain: str | None = None, source_ids: list[str] | None = None,
+               entity_ids: list[str] | None = None, tiers: list[str] | None = None, limit: int = 20,
+               chunk_ids: list[str] | None = None) -> list[TextHit]:
+        """Best-matching passages for the words in `query` (BM25), filters applied before ranking. With no query,
+        every passage passing the filters, newest first."""
+        self.ix.reload()
+        filters = self._filters(since, until, channels, domain, source_ids, entity_ids, tiers, chunk_ids)
+        text_q = self.ix.parse_query_lenient(query, ["text"])[0] if query and query.strip() else None
+        must = ([text_q] if text_q else []) + filters
+        T = tantivy.Query
+        if not must:
+            q = T.all_query()
+        elif len(must) == 1:
+            q = must[0]
+        else:
+            q = T.boolean_query([(tantivy.Occur.Must, x) for x in must])
+        searcher = self.ix.searcher()
+        if text_q is None:
+            res = searcher.search(q, limit, order_by_field="received_at")
+        else:
+            res = searcher.search(q, limit)
+        if not res.hits:
+            return []
+        snip = None
+        if text_q is not None:
+            snip = tantivy.SnippetGenerator.create(searcher, text_q, self.schema, "text")
+            snip.set_max_num_chars(SNIPPET_CHARS)
+        out = []
+        for score, addr in res.hits:
             d = searcher.doc(addr)
-            out.append(TextHit(chunk_id=d["chunk_id"][0], source_id=d["source_id"][0], score=round(score, 4),
-                               snippet=snip.snippet_from_doc(d).to_html()))
+            text = snip.snippet_from_doc(d).to_html() if snip else d["text"][0][:SNIPPET_CHARS]
+            out.append(self._hit(d, float(score) if text_q is not None else 0.0, text or d["text"][0][:SNIPPET_CHARS]))
         return out
 
     def count(self) -> int:

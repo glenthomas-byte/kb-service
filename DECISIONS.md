@@ -106,7 +106,7 @@ Decided from the prototype measurements (the plan's original policy would have h
 - possible duplicates — the entity is stored as new with a suspected identity link; the merge waits;
 - retractions ("that was never true");
 - changes that override a more trustworthy source;
-- links below 0.70 confidence;
+- links below 0.70 confidence — *since D-030 item 4 stored at once as unconfirmed claims instead of waiting*;
 - **any new entity type** (owner's addition) — the entity is stored as `unclassified` until the owner approves the type; repeated suggestions of the same type collect into one schema proposal. New relation types already wait as schema proposals.
 
 Everything stored automatically remains reviewable and undoable (provenance, non-destructive retraction). Learned-from-answer proposals (D-021) follow the same policy.
@@ -267,7 +267,10 @@ in `content/connectors.json`) and a file connector (JSON lines in `imports/<user
 2. A fact's evidence must be a quote found in the message, otherwise the fact is dropped (guards against invented
    facts). **Accepted 2026-10-16.**
 3. Relative dates ("next Monday") are worked out by code from the message date, overriding the AI's date. **Accepted 2026-10-16.**
-4. Hedged facts ("I think", "maybe") are held for review like low-confidence ones.
+4. **Claims (owner's design):** hedged facts ("I think", "maybe") and facts below 0.70 confidence are stored at once
+   as claims (status `proposed`): searchable, used in answers marked as unconfirmed, confirmed by the owner or
+   automatically when another message states the same fact plainly; a contradicting fact marks a claim disputed.
+   This replaces "held for review" for these facts. **Accepted 2026-10-16.**
 5. An attribute that would change an existing value waits for review; corrections of attributes are not treated as
    retractions of facts (prototype error #1).
 6. `undo_proposal` undoes an automatically stored extraction as a whole (non-destructive).

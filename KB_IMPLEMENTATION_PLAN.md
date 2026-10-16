@@ -1658,8 +1658,8 @@ Applied in order; each records a note. Items are dropped or fixed, never the who
    date), this weekend — code computes the date from the reference date and replaces the AI's date (noted if they
    differ; prototype: "next Monday" from a Friday was dated a Sunday). Absolute dates are checked to be valid
    partial dates; `valid_to` before `valid_from` → both dropped.
-8. **Confidence** is clamped to 0–1; facts stated with hedges ("I think", "maybe") are capped at 0.69 by a word
-   list, so they wait for review.
+8. **Confidence** is clamped to 0–1; facts whose evidence hedges ("I think", "maybe", "probably", "not sure", …,
+   by a word list) are capped at 0.69, so they are stored as **claims** (4.6).
 9. **Events:** "me" is added to an encounter's participants when the message is a note by the user ("I met …")
    and missing (prototype finding 5); events with no date are dropped.
 
@@ -1691,10 +1691,20 @@ becomes **its own pending proposal** linked to the original (`parent_id`, new fi
 | possible duplicate (4.5) | the entity as new + suspected identity link | the merge |
 | retraction ("never true") | nothing for that fact | the retraction |
 | invalidation of a fact from a more trustworthy source (owner-typed > extracted; higher confidence) | the new fact | closing the old one |
-| fact with confidence < 0.70 | nothing | the fact |
+| fact with confidence < 0.70 (incl. hedged) | the fact as a **claim** (status `proposed`) | confirmation (see claims below) |
 | new entity type | the entity as `unclassified` (+ `suggested_type`) | a schema proposal; repeats of the same suggested type join it |
 | unknown link type | nothing | the fact + a schema proposal for the type |
 | attribute that changes an existing value | nothing | the change |
+
+**Claims** (owner's design, D-030 item 4): an uncertain fact is stored at once with status `proposed`, so it is
+searchable and used in answers *marked as unconfirmed* ("possibly Maya — from a message that said 'I think'"). It
+becomes `confirmed`:
+- when the owner confirms it (it is listed in `pending` under the flag `claim`), or
+- automatically when another message states the same fact (same from, type and to; compatible dates) with
+  confidence ≥ 0.70 — that message is added to the claim's provenance (feed op `link.corroborated`).
+A later fact that contradicts a claim (same from and type, a different `to` for a one-value relation such as
+`related_to{relation: daughter}` with the same name role, or an explicit "not") marks the claim `disputed` and lists it
+for the owner. Claims never close or retract confirmed facts.
 
 `auto_confirm.enabled: false` keeps the old behaviour (the whole proposal waits). Confirming a held schema proposal
 re-types the waiting `unclassified` entities and stores the held facts that depended on it.

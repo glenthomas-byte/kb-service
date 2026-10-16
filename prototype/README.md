@@ -38,7 +38,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
   tool name = the endpoint's `operation_id`, description = its summary + docstring, inputs = its path, query and
   body fields. Calls are dispatched in-process to the endpoint, so adding an endpoint adds a tool.
   Add to Claude Code: `claude mcp add --transport http kb-proto http://127.0.0.1:8765/mcp`
-- **Web UI** (`../web`, Vite + React, proxies /api to :8765): Ask, Capture, Review (accept / accept with
+- **Web UI** (`../web`: Vite + React in JSX only, shadcn/ui components, zustand store `src/store/kb.js`, Tailwind; proxies /api to :8765): Ask, Capture, Review (accept / accept with
   removals / reject), Duplicates (merge / different), Browse (things, facts incl. ended and never-true, encounters,
   original messages), Stats.
 

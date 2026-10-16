@@ -1,62 +1,64 @@
-import { useEffect, useState } from 'react'
-import { api } from '@/lib/api'
-import { ErrorBox, Panel } from '@/components/kb'
+import { useEffect } from 'react'
+import { useKb } from '@/store/kb'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { ErrorAlert, Loading, Section } from '@/components/kb'
 
-function Table({ rows, cols }) {
+function Grid({ rows, cols }) {
   return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="text-left text-xs text-neutral-500">
-          <th className="py-1 font-normal"></th>
-          {cols.map((c) => <th key={c} className="py-1 text-right font-normal">{c}</th>)}
-        </tr>
-      </thead>
-      <tbody>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead />
+          {cols.map((c) => <TableHead key={c} className="text-right">{c}</TableHead>)}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {rows.map(([label, vals]) => (
-          <tr key={label} className="border-t border-neutral-800">
-            <td className="py-1 text-neutral-300">{label}</td>
-            {vals.map((v, i) => <td key={i} className="py-1 text-right font-mono text-neutral-200">{v ?? '–'}</td>)}
-          </tr>
+          <TableRow key={label}>
+            <TableCell className="text-muted-foreground">{label}</TableCell>
+            {vals.map((v, i) => <TableCell key={i} className="text-right font-mono">{v ?? '–'}</TableCell>)}
+          </TableRow>
         ))}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
   )
 }
 
 export default function StatsPage() {
-  const [s, setS] = useState(null)
-  const [error, setError] = useState(null)
-  useEffect(() => { api.stats().then(setS).catch((e) => setError(e.message)) }, [])
-  if (error) return <ErrorBox error={error} />
-  if (!s) return <p className="text-sm text-neutral-500">Loading…</p>
+  const { stats: s, loadStats } = useKb()
+  const error = useKb((st) => st.errors.stats)
+  useEffect(() => { loadStats() }, [loadStats])
+  if (error) return <ErrorAlert error={error} />
+  if (!s) return <Loading lines={10} />
 
   const domains = Object.keys(s.by_domain).sort()
   const keys = [...new Set(domains.flatMap((d) => Object.keys(s.by_domain[d])))]
+  const flagDomains = Object.keys(s.flags_by_domain).sort()
   const g = s.graph
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Measurements <span className="text-sm font-normal text-neutral-500">mode: {s.mode}</span></h2>
+      <h2 className="text-lg font-semibold">Measurements <span className="text-sm font-normal text-muted-foreground">mode: {s.mode}</span></h2>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="By domain">
-          <Table cols={domains} rows={keys.map((k) => [k, domains.map((d) => s.by_domain[d][k])])} />
-        </Panel>
-        <Panel title="Graph">
-          <Table cols={['count']} rows={[
+        <Section title="By domain">
+          <Grid cols={domains} rows={keys.map((k) => [k, domains.map((d) => s.by_domain[d][k])])} />
+        </Section>
+        <Section title="Graph">
+          <Grid cols={['count']} rows={[
             ['things', [g.entities]], ['facts — current', [g.links_active]], ['facts — ended', [g.links_ended]],
             ['facts — never true', [g.links_retracted]], ['encounters', [g.events]],
             ['suspected duplicates', [g.suspected_duplicates]], ['answers given', [s.answers]],
-            ...Object.entries(g.by_type).sort((a, b) => b[1] - a[1]).map(([t, n]) => [`  ${t}`, [n]]),
+            ...Object.entries(g.by_type).sort((a, b) => b[1] - a[1]).map(([t, n]) => [`· ${t}`, [n]]),
           ]} />
-        </Panel>
-        <Panel title="Flags by domain">
-          <Table cols={Object.keys(s.flags_by_domain).sort()}
+        </Section>
+        <Section title="Flags by domain">
+          <Grid cols={flagDomains}
             rows={[...new Set(Object.values(s.flags_by_domain).flatMap(Object.keys))].map((f) =>
-              [f, Object.keys(s.flags_by_domain).sort().map((d) => s.flags_by_domain[d][f])])} />
-        </Panel>
-        <Panel title="Tokens used (task : model)">
-          <Table cols={['tokens']} rows={Object.entries(s.tokens_by_task_model).sort((a, b) => b[1] - a[1])
+              [f, flagDomains.map((d) => s.flags_by_domain[d][f])])} />
+        </Section>
+        <Section title="Tokens used (task : model)">
+          <Grid cols={['tokens']} rows={Object.entries(s.tokens_by_task_model).sort((a, b) => b[1] - a[1])
             .map(([k, v]) => [k, [v.toLocaleString()]])} />
-        </Panel>
+        </Section>
       </div>
     </div>
   )

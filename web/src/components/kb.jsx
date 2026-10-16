@@ -1,287 +1,262 @@
-// Shared building blocks for the kb-proto pages.
-import { createContext, useContext, useState } from 'react'
-import { api } from '@/lib/api'
+// Shared building blocks for the kb-proto pages (built on shadcn/ui).
+import { useState } from 'react'
+import { AlertCircle } from 'lucide-react'
+import { useKb } from '@/store/kb'
+import { cn } from '@/lib/utils'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Skeleton } from '@/components/ui/skeleton'
 
-export const Nav = createContext({ openEntity: () => {}, openSource: () => {} })
-export const useNav = () => useContext(Nav)
-
-export function Button({ variant = 'default', className = '', ...props }) {
-  const styles = {
-    primary: 'bg-fuchsia-600 text-white hover:bg-fuchsia-500',
-    good:    'bg-emerald-700 text-white hover:bg-emerald-600',
-    danger:  'border border-red-900 text-red-300 hover:bg-red-950/50',
-    default: 'border border-neutral-700 text-neutral-300 hover:bg-neutral-900',
-  }
-  return (
-    <button {...props}
-      className={`rounded-md px-3 py-1.5 text-sm font-medium transition disabled:opacity-40 ${styles[variant]} ${className}`} />
-  )
-}
-
-export function Input(props) {
-  return (
-    <input {...props}
-      className={`rounded-md border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm outline-none
-                  focus:border-fuchsia-600 ${props.className || ''}`} />
-  )
-}
-
-export function ErrorBox({ error }) {
+export function ErrorAlert({ error }) {
   if (!error) return null
   return (
-    <pre className="whitespace-pre-wrap rounded-lg border border-red-900 bg-red-950/40 p-4 text-xs text-red-300">
-      {error}
-    </pre>
+    <Alert variant="destructive">
+      <AlertCircle className="h-4 w-4" />
+      <AlertDescription className="whitespace-pre-wrap font-mono text-xs">{error}</AlertDescription>
+    </Alert>
   )
 }
 
-export function Panel({ title, children, right, className = '' }) {
+export function Section({ title, right, children, className }) {
   return (
-    <section className={`rounded-lg border border-neutral-800 bg-neutral-900/40 ${className}`}>
+    <Card className={className}>
       {title && (
-        <div className="flex items-center gap-3 border-b border-neutral-800 px-4 py-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-400">{title}</h3>
+        <CardHeader className="flex-row items-center gap-3 space-y-0 border-b px-4 py-2.5">
+          <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</CardTitle>
           <div className="ml-auto">{right}</div>
-        </div>
+        </CardHeader>
       )}
-      <div className="p-4">{children}</div>
-    </section>
+      <CardContent className="p-4">{children}</CardContent>
+    </Card>
   )
 }
 
-const FLAG_STYLE = {
-  merge_candidate: 'border-amber-700 text-amber-300',
-  retraction: 'border-red-800 text-red-300',
-  invalidation: 'border-orange-800 text-orange-300',
-  very_low_confidence: 'border-red-800 text-red-300',
-  low_confidence: 'border-yellow-800 text-yellow-300',
+export function Loading({ lines = 3 }) {
+  return <div className="space-y-2">{Array.from({ length: lines }, (_, i) => <Skeleton key={i} className="h-5 w-full" />)}</div>
 }
 
-export function Badge({ children, tone }) {
-  return (
-    <span className={`inline-block rounded border px-1.5 py-0.5 font-mono text-[11px]
-                      ${tone || 'border-neutral-700 text-neutral-400'}`}>{children}</span>
-  )
+const FLAG_VARIANT = {
+  merge_candidate: 'warning',
+  retraction: 'destructive',
+  very_low_confidence: 'destructive',
+  invalidation: 'warning',
+  low_confidence: 'warning',
 }
 
 export function Flags({ flags }) {
-  return <span className="flex flex-wrap gap-1">{flags.map((f) => <Badge key={f} tone={FLAG_STYLE[f]}>{f}</Badge>)}</span>
+  return (
+    <span className="flex flex-wrap gap-1">
+      {flags.map((f) => <Badge key={f} variant={FLAG_VARIANT[f] || 'outline'}>{f}</Badge>)}
+    </span>
+  )
 }
 
 export function SourceLink({ id }) {
-  const { openSource } = useNav()
+  const openSource = useKb((s) => s.openSource)
   return (
-    <button onClick={() => openSource(id)} className="font-mono text-xs text-cyan-400 hover:underline">{id}</button>
+    <Button variant="link" className="h-auto p-0 font-mono text-xs text-info" onClick={() => openSource(id)}>{id}</Button>
   )
 }
 
 export function EntityLink({ id, name }) {
-  const { openEntity } = useNav()
+  const openEntity = useKb((s) => s.openEntity)
   if (!id) return <span>{name}</span>
-  return <button onClick={() => openEntity(id)} className="text-cyan-300 hover:underline">{name}</button>
+  return (
+    <Button variant="link" className="h-auto p-0 text-sm text-info" onClick={() => openEntity(id)}>{name}</Button>
+  )
 }
 
 export function Attrs({ attrs }) {
   const items = Object.entries(attrs || {})
   if (!items.length) return null
   return (
-    <span className="text-xs text-neutral-400">
-      {items.map(([k, v]) => <span key={k} className="mr-2"><span className="text-neutral-500">{k}=</span>{String(v)}</span>)}
+    <span className="text-xs text-muted-foreground">
+      {items.map(([k, v]) => <span key={k} className="mr-2">{k}=<span className="text-foreground/80">{String(v)}</span></span>)}
     </span>
   )
 }
 
-// One modal for viewing an original message (cited source).
-export function SourceModal({ id, onClose }) {
-  const [src, setSrc] = useState(null)
-  const [error, setError] = useState(null)
-  const [loaded, setLoaded] = useState(null)
-  if (id && loaded !== id) {
-    setLoaded(id); setSrc(null); setError(null)
-    api.source(id).then(setSrc).catch((e) => setError(e.message))
-  }
-  if (!id) return null
+// The original message behind a cited source id.
+export function SourceDialog() {
+  const id = useKb((s) => s.sourceId)
+  const src = useKb((s) => (id ? s.sources[id] : null))
+  const error = useKb((s) => s.errors.source)
+  const close = useKb((s) => s.closeSource)
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
-      <div className="max-h-[85vh] w-full max-w-3xl overflow-auto rounded-lg border border-neutral-700 bg-neutral-950 p-5"
-           onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-center gap-3">
-          <span className="font-mono text-sm text-cyan-400">{id}</span>
-          {src && <span className="text-xs text-neutral-500">
-            {src.title} · {src.domain_truth} · {src.channel} · received {src.received_at?.slice(0, 10)} · {src.tier}
-          </span>}
-          <Button className="ml-auto" onClick={onClose}>Close</Button>
-        </div>
-        <ErrorBox error={error} />
-        {src ? <pre className="whitespace-pre-wrap font-sans text-sm text-neutral-200">{src.text}</pre>
-             : !error && <p className="text-sm text-neutral-500">Loading…</p>}
-      </div>
-    </div>
+    <Dialog open={!!id} onOpenChange={(open) => !open && close()}>
+      <DialogContent className="max-w-3xl">
+        <DialogHeader>
+          <DialogTitle className="font-mono text-base text-info">{id}</DialogTitle>
+          <DialogDescription>
+            {src ? `${src.title ? src.title + ' · ' : ''}${src.domain_truth} · ${src.channel} · received ${src.received_at?.slice(0, 10)} · ${src.tier}` : ' '}
+          </DialogDescription>
+        </DialogHeader>
+        <ErrorAlert error={!src && error} />
+        <ScrollArea className="max-h-[65vh]">
+          {src ? <pre className="whitespace-pre-wrap pr-3 font-sans text-sm">{src.text}</pre> : !error && <Loading />}
+        </ScrollArea>
+      </DialogContent>
+    </Dialog>
   )
 }
 
-// Full proposal with optional review controls. `onDecided(updated)` after accept/edit/reject.
-export function ProposalView({ proposal: p, onDecided, readOnly = false }) {
-  const [dropLinks, setDropLinks] = useState([])
-  const [dropEntities, setDropEntities] = useState([])
-  const [dropInval, setDropInval] = useState([])
+function Removable({ removable, checked, onChange, children }) {
+  return (
+    <li className="flex gap-2.5 text-sm">
+      {removable
+        ? <Checkbox checked={checked} onCheckedChange={onChange} title="Remove this item"
+            className="mt-0.5 border-destructive data-[state=checked]:bg-destructive" />
+        : <span className="w-4 shrink-0" />}
+      <div className={cn('min-w-0', checked && 'line-through opacity-50')}>{children}</div>
+    </li>
+  )
+}
+
+// Full proposal with review controls.
+export function ProposalView({ proposal: p }) {
+  const decide = useKb((s) => s.decide)
+  const busy = useKb((s) => s.busy.decide)
+  const error = useKb((s) => s.errors.decide)
+  // which items are ticked for removal — UI-only, reset when another proposal is shown
+  const empty = { id: p.id, links: [], entities: [], invalidations: [] }
+  const [drop, setDrop] = useState(empty)
   const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(null)
-  const [error, setError] = useState(null)
-  const [shownId, setShownId] = useState(p.id)
-  if (shownId !== p.id) {  // a different proposal was selected: clear the selections
-    setShownId(p.id); setDropLinks([]); setDropEntities([]); setDropInval([]); setNote(''); setError(null)
-  }
-
-  const toggle = (list, set, v) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
-  const removals = dropLinks.length + dropEntities.length + dropInval.length
-
-  async function act(kind) {
-    setBusy(kind); setError(null)
-    try {
-      let out
-      if (kind === 'accept') out = await api.accept(p.id, note || null)
-      if (kind === 'edit') out = await api.edit(p.id, {
-        drop_links: dropLinks, drop_entities: dropEntities, drop_invalidations: dropInval, note: note || null })
-      if (kind === 'reject') out = await api.reject(p.id, note || null)
-      onDecided?.(out)
-    } catch (e) { setError(e.message) } finally { setBusy(null) }
-  }
-
-  const canEdit = !readOnly
-  const Check = ({ checked, onChange }) => canEdit
-    ? <input type="checkbox" checked={checked} onChange={onChange} title="Remove this item"
-             className="mt-1 accent-red-500" />
-    : null
+  const sel = drop.id === p.id ? drop : empty
+  const toggle = (key, v) => setDrop({ ...sel, [key]: sel[key].includes(v) ? sel[key].filter((x) => x !== v) : [...sel[key], v] })
+  const removals = sel.links.length + sel.entities.length + sel.invalidations.length
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-sm text-neutral-300">{p.id}</span>
-        <Badge tone={p.decision ? 'border-emerald-800 text-emerald-300' : undefined}>
-          {p.decision ? `decided: ${p.decision}` : `status: ${p.status}`}
-        </Badge>
-        {p.needs_review_b && <Badge tone="border-fuchsia-700 text-fuchsia-300">needs review (option B)</Badge>}
-        {p.would_auto_confirm && <Badge tone="border-emerald-800 text-emerald-300">would auto-confirm</Badge>}
+        <span className="font-mono text-sm">{p.id}</span>
+        <Badge variant={p.decision ? 'success' : 'outline'}>{p.decision ? `decided: ${p.decision}` : `status: ${p.status}`}</Badge>
+        {p.needs_review_b && <Badge variant="accent">needs review (option B)</Badge>}
+        {p.would_auto_confirm && <Badge variant="success">would auto-confirm</Badge>}
         <Flags flags={p.flags} />
       </div>
 
-      <Panel title="Original message" right={<SourceLink id={p.source.id} />}>
-        <div className="mb-2 text-xs text-neutral-500">
+      <Section title="Original message" right={<SourceLink id={p.source.id} />}>
+        <div className="mb-2 text-xs text-muted-foreground">
           {p.source.title ? `${p.source.title} · ` : ''}{p.source.domain} · {p.source.channel} · received {p.source.received_at.slice(0, 10)}
         </div>
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap font-sans text-sm text-neutral-200">{p.source.text}</pre>
-      </Panel>
+        <ScrollArea className="max-h-64">
+          <pre className="whitespace-pre-wrap pr-3 font-sans text-sm">{p.source.text}</pre>
+        </ScrollArea>
+      </Section>
 
-      {p.no_facts_reason && <p className="text-sm text-neutral-400">No facts: {p.no_facts_reason}</p>}
+      {p.no_facts_reason && <p className="text-sm text-muted-foreground">No facts: {p.no_facts_reason}</p>}
 
       {p.entities.length > 0 && (
-        <Panel title={`Things (${p.entities.length})`}>
+        <Section title={`Things (${p.entities.length})`}>
           <ul className="space-y-2">
             {p.entities.map((e) => (
-              <li key={e.ref} className="flex gap-2 text-sm">
-                {e.decision !== 'match'
-                  ? <Check checked={dropEntities.includes(e.ref)} onChange={() => toggle(dropEntities, setDropEntities, e.ref)} />
-                  : canEdit && <span className="w-[13px]" />}
-                <div className={dropEntities.includes(e.ref) ? 'line-through opacity-50' : ''}>
-                  <EntityLink id={e.existing_id} name={e.name} />{' '}
-                  <span className="text-xs text-neutral-500">{e.type}</span>{' '}
-                  <Badge tone={e.decision === 'match' ? undefined : 'border-sky-800 text-sky-300'}>
-                    {e.decision === 'match' ? 'existing' : e.decision}
-                  </Badge>{' '}
+              <Removable key={e.ref} removable={e.decision !== 'match'} checked={sel.entities.includes(e.ref)}
+                onChange={() => toggle('entities', e.ref)}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <EntityLink id={e.existing_id} name={e.name} />
+                  <span className="text-xs text-muted-foreground">{e.type}</span>
+                  <Badge variant={e.decision === 'match' ? 'outline' : 'info'}>{e.decision === 'match' ? 'existing' : e.decision}</Badge>
                   <Attrs attrs={e.attributes} />
-                  {e.possible_same_as?.length > 0 && (
-                    <div className="text-xs text-amber-300">
-                      possibly the same as {e.possible_same_as.map((x) => x.name).join(', ')} — {e.same_as_reason}
-                    </div>
-                  )}
                 </div>
-              </li>
+                {e.possible_same_as?.length > 0 && (
+                  <div className="text-xs text-warning">
+                    possibly the same as {e.possible_same_as.map((x) => x.name).join(', ')} — {e.same_as_reason}
+                  </div>
+                )}
+              </Removable>
             ))}
           </ul>
-        </Panel>
+        </Section>
       )}
 
       {p.links.length > 0 && (
-        <Panel title={`Facts (${p.links.length})`}>
+        <Section title={`Facts (${p.links.length})`}>
           <ul className="space-y-3">
             {p.links.map((l) => (
-              <li key={l.index} className="flex gap-2 text-sm">
-                <Check checked={dropLinks.includes(l.index)} onChange={() => toggle(dropLinks, setDropLinks, l.index)} />
-                <div className={dropLinks.includes(l.index) ? 'line-through opacity-50' : ''}>
-                  <div className="font-mono text-[13px] text-neutral-100">{l.fact}</div>
-                  <div className="flex flex-wrap gap-3 text-xs text-neutral-500">
-                    <span>{l.valid_from || '?'} → {l.valid_to || 'present'}</span>
-                    <span>confidence {l.confidence}</span>
-                    <Attrs attrs={l.attributes} />
-                  </div>
-                  {l.evidence && <div className="mt-0.5 text-xs italic text-neutral-400">“{l.evidence}”</div>}
+              <Removable key={l.index} removable checked={sel.links.includes(l.index)} onChange={() => toggle('links', l.index)}>
+                <div className="font-mono text-[13px]">{l.fact}</div>
+                <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                  <span>{l.valid_from || '?'} → {l.valid_to || 'present'}</span>
+                  <span>confidence {l.confidence}</span>
+                  <Attrs attrs={l.attributes} />
                 </div>
-              </li>
+                {l.evidence && <div className="mt-0.5 text-xs italic text-muted-foreground">“{l.evidence}”</div>}
+              </Removable>
             ))}
           </ul>
-        </Panel>
+        </Section>
       )}
 
       {p.invalidations.length > 0 && (
-        <Panel title={`Changes to existing facts (${p.invalidations.length})`}>
+        <Section title={`Changes to existing facts (${p.invalidations.length})`}>
           <ul className="space-y-3">
             {p.invalidations.map((x) => (
-              <li key={x.index} className="flex gap-2 text-sm">
-                <Check checked={dropInval.includes(x.index)} onChange={() => toggle(dropInval, setDropInval, x.index)} />
-                <div className={dropInval.includes(x.index) ? 'line-through opacity-50' : ''}>
-                  <Badge tone={x.action === 'retract' ? 'border-red-800 text-red-300' : 'border-orange-800 text-orange-300'}>
-                    {x.action === 'retract' ? 'never true' : `ended ${x.at || ''}`}
-                  </Badge>{' '}
-                  <span className="font-mono text-[12px] text-neutral-300">{x.link}</span>
-                  <div className="text-xs text-neutral-400">{x.reason}</div>
-                </div>
-              </li>
+              <Removable key={x.index} removable checked={sel.invalidations.includes(x.index)}
+                onChange={() => toggle('invalidations', x.index)}>
+                <Badge variant={x.action === 'retract' ? 'destructive' : 'warning'}>
+                  {x.action === 'retract' ? 'never true' : `ended ${x.at || ''}`}
+                </Badge>{' '}
+                <span className="font-mono text-xs">{x.link}</span>
+                <div className="text-xs text-muted-foreground">{x.reason}</div>
+              </Removable>
             ))}
           </ul>
-        </Panel>
+        </Section>
       )}
 
       {p.events.length > 0 && (
-        <Panel title={`Encounters (${p.events.length})`}>
-          <ul className="space-y-1 text-sm text-neutral-300">
+        <Section title={`Encounters (${p.events.length})`}>
+          <ul className="space-y-1 text-sm">
             {p.events.map((ev, i) => (
-              <li key={i}>{ev.occurred_on}: {ev.people.join(", ")}{ev.context_name && <span className="text-neutral-500"> @ {ev.context_name}</span>}</li>
+              <li key={i}>{ev.occurred_on}: {ev.people.join(', ')}
+                {ev.context_name && <span className="text-muted-foreground"> @ {ev.context_name}</span>}</li>
             ))}
           </ul>
-        </Panel>
+        </Section>
       )}
 
       {(p.dropped?.length > 0 || p.warnings?.length > 0) && (
-        <details className="text-xs text-neutral-500">
-          <summary className="cursor-pointer">Removed automatically / warnings ({(p.dropped?.length || 0) + (p.warnings?.length || 0)})</summary>
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer">
+            Removed automatically / warnings ({(p.dropped?.length || 0) + (p.warnings?.length || 0)})
+          </summary>
           <ul className="mt-2 space-y-1 font-mono">
             {[...(p.dropped || []), ...(p.warnings || [])].map((d, i) =>
-              <li key={i}>{typeof d === "string" ? d : `${d.entity || d.type || ""} — ${d.why || JSON.stringify(d)}`}</li>)}
+              <li key={i}>{typeof d === 'string' ? d : `${d.entity || d.type || ''} — ${d.why || JSON.stringify(d)}`}</li>)}
           </ul>
         </details>
       )}
 
-      {canEdit && (
-        <div className="space-y-2 rounded-lg border border-neutral-800 p-4">
-          <p className="text-xs text-neutral-500">
-            Tick items above to remove them, then <b>Accept with removals</b>. Reject undoes everything this message added.
+      <Card>
+        <CardContent className="space-y-3 p-4">
+          <p className="text-xs text-muted-foreground">
+            Tick items above to remove them, then <b className="text-foreground">Accept with removals</b>.
+            Reject undoes everything this message added.
           </p>
-          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="w-full" />
+          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" />
           <div className="flex flex-wrap gap-2">
-            <Button variant="good" onClick={() => act('accept')} disabled={!!busy || removals > 0}>
-              {busy === 'accept' ? 'Accepting…' : 'Accept'}
+            <Button variant="success" disabled={busy || removals > 0}
+              onClick={() => decide('accept', p.id, { note: note || null })}>Accept</Button>
+            <Button disabled={busy || removals === 0}
+              onClick={() => decide('edit', p.id, {
+                note: note || null,
+                drop: { drop_links: sel.links, drop_entities: sel.entities, drop_invalidations: sel.invalidations },
+              })}>
+              {removals ? `Accept with ${removals} removal${removals === 1 ? '' : 's'}` : 'Accept with removals'}
             </Button>
-            <Button variant="primary" onClick={() => act('edit')} disabled={!!busy || removals === 0}>
-              {busy === 'edit' ? 'Saving…' : removals ? `Accept with ${removals} removal${removals === 1 ? '' : 's'}` : 'Accept with removals'}
-            </Button>
-            <Button variant="danger" onClick={() => act('reject')} disabled={!!busy}>
-              {busy === 'reject' ? 'Rejecting…' : 'Reject'}
-            </Button>
+            <Button variant="outline" disabled={busy}
+              className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => decide('reject', p.id, { note: note || null })}>Reject</Button>
           </div>
-          <ErrorBox error={error} />
-        </div>
-      )}
+          <ErrorAlert error={error} />
+        </CardContent>
+      </Card>
     </div>
   )
 }

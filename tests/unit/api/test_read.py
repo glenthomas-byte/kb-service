@@ -93,4 +93,5 @@ def test_openapi_operations_are_tools(api):
     paths = api.get("/openapi.json").json()["paths"]
     ops = {d["operationId"]: d for v in paths.values() for d in v.values()}
     assert {"find", "get_node", "schema_get"} <= set(ops)
-    assert all(d["x-mcp"]["readOnlyHint"] for d in ops.values())
+    assert all(ops[n]["x-mcp"]["readOnlyHint"] for n in ("find", "get_node", "schema_get"))
+    assert all("x-mcp" in d for d in ops.values())                  # every operation declares its annotations

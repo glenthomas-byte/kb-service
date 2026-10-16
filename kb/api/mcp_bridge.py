@@ -144,7 +144,9 @@ INSTRUCTIONS = (
     "Personal knowledge base for the user. Use find to look things up by name or description, get_node for "
     "everything known about one thing, schema_get for the types and relations it uses. Facts carry dates "
     "(valid_from / valid_to) and sources; never invent facts the tools did not return. When a tool returns an "
-    "error, follow its hint.")
+    "error, follow its hint. Thinking work (classifying, extracting facts, answering) is done by you as AI tasks: "
+    "when a tool returns `tasks` or `follow_up_tasks`, do them and call submit_task; task_summary shows waiting "
+    "work and next_tasks takes it.")
 
 
 def mount(app: FastAPI, path: str = "/mcp") -> Server:

@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 
 from kb import __version__, config
 from kb.api import mcp_bridge
-from kb.api.routes import read
+from kb.api.routes import read, tasks
 from kb.logging import get_logger
 from kb.services.errors import KbError
 
@@ -38,6 +38,7 @@ def create_app() -> FastAPI:
         return {"status": "ready", "version": __version__, "auth": config.get("auth", "mode", default="local")}
 
     app.include_router(read.router)
+    app.include_router(tasks.router)
     mcp_bridge.mount(app)                       # last: MCP is generated from the routes above
     return app
 

@@ -1,0 +1,179 @@
+"""Task queue (plan 2.7, D-022): users/<id>/tasks/open/<id>.json while waiting or claimed, moved to
+tasks/done/YYYY/MM/<id>.json when finished. Operational state: not knowledge, not content, not in git.
+All changes happen under the tasks lock, so two callers never claim the same task."""
+from dataclasses import dataclass, field
+from datetime import timedelta
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+from kb import config, timeutil
+from kb.ids import uuid7
+from kb.services.errors import KbError
+from kb.store import files
+from kb.store.layout import user_root
+from kb.tasks import kinds as kinds_mod
+from kb.tasks.models import LLMTask
+
+
+@dataclass(frozen=True)
+class TaskPaths:
+    root: Path
+
+    @classmethod
+    def for_user(cls, user_id: str) -> "TaskPaths":
+        return cls(user_root(user_id) / "tasks")
+
+    @property
+    def open(self) -> Path: return self.root / "open"
+    @property
+    def done(self) -> Path: return self.root / "done"
+
+    def open_path(self, task_id: str) -> Path:
+        return self.open / f"{task_id}.json"
+
+    def done_path(self, t: LLMTask) -> Path:
+        ts = t.done_at or t.created_at
+        return self.done / ts.strftime("%Y") / ts.strftime("%m") / f"{t.id}.json"
+
+
+@dataclass
+class SubmitOutcome:
+    task: LLMTask
+    follow_up: list[LLMTask] = field(default_factory=list)
+
+
+def _lease() -> timedelta:
+    return timedelta(seconds=int(config.get("llm_tasks", "lease_seconds", default=600)))
+
+
+def _max_attempts() -> int:
+    return int(config.get("llm_tasks", "max_attempts", default=3))
+
+
+def _read(p: Path) -> LLMTask:
+    return files.read_json(p, LLMTask)
+
+
+def _open_tasks(tp: TaskPaths) -> list[LLMTask]:
+    return sorted((_read(p) for p in tp.open.glob("*.json")), key=lambda t: t.id) if tp.open.exists() else []
+
+
+def _finish(tp: TaskPaths, t: LLMTask) -> None:
+    files.write_json(tp.done_path(t), t)
+    tp.open_path(t.id).unlink(missing_ok=True)
+
+
+def _expire(tp: TaskPaths, now) -> int:
+    """Claimed tasks past their lease go back to waiting; after max_attempts they fail."""
+    n = 0
+    for t in _open_tasks(tp):
+        if t.status == "claimed" and t.lease_until and t.lease_until < now:
+            n += 1
+            if t.attempts >= _max_attempts():
+                t.status, t.error, t.done_at = "failed", f"lease expired {t.attempts} times", now
+                _finish(tp, t)
+            else:
+                t.status, t.executor, t.lease_until = "waiting", None, None
+                files.write_json(tp.open_path(t.id), t)
+    return n
+
+
+# ---------------------------------------------------------------- operations
+def create(user_id: str, kind: str, input: dict, parent_ref: dict | None = None) -> LLMTask:
+    k = kinds_mod.get(kind)
+    if k is None:
+        raise KbError("validation", f"unknown task kind {kind!r}", f"known kinds: {', '.join(kinds_mod.names())}")
+    text, version = k.instructions()
+    t = LLMTask(id=uuid7(), user_id=user_id, kind=kind, instructions=text, prompt_version=version, input=input,
+                output_schema=k.output_schema, parent_ref=parent_ref or {}, created_at=timeutil.now_utc())
+    tp = TaskPaths.for_user(user_id)
+    with files.UserLock(tp.root):
+        files.write_json(tp.open_path(t.id), t)
+    return t
+
+
+def claim(user_id: str, kinds: list[str] | None = None, limit: int = 5, executor: str = "client",
+          task_ids: list[str] | None = None) -> list[LLMTask]:
+    """Claim up to `limit` waiting tasks (oldest first), or exactly `task_ids`. Sets a lease."""
+    tp = TaskPaths.for_user(user_id)
+    now = timeutil.now_utc()
+    out = []
+    with files.UserLock(tp.root):
+        _expire(tp, now)
+        for t in _open_tasks(tp):
+            if len(out) >= limit:
+                break
+            if t.status != "waiting" or (kinds and t.kind not in kinds) or (task_ids and t.id not in task_ids):
+                continue
+            t.status, t.executor, t.lease_until, t.attempts = "claimed", executor, now + _lease(), t.attempts + 1
+            files.write_json(tp.open_path(t.id), t)
+            out.append(t)
+    return out
+
+
+def get(user_id: str, task_id: str) -> LLMTask:
+    tp = TaskPaths.for_user(user_id)
+    p = tp.open_path(task_id)
+    if p.exists():
+        return _read(p)
+    for q in tp.done.glob(f"*/*/{task_id}.json") if tp.done.exists() else []:
+        return _read(q)
+    raise KbError("not_found", f"task {task_id} not found", "call next_tasks to get tasks to work on")
+
+
+def check_result(t: LLMTask, result: dict) -> list[str]:
+    errors = [f"{'/'.join(str(x) for x in e.absolute_path) or 'result'}: {e.message}"
+              for e in sorted(Draft202012Validator(t.output_schema).iter_errors(result), key=lambda e: list(e.path))]
+    if errors:
+        return errors
+    k = kinds_mod.get(t.kind)
+    return k.validate(result, t) if k else [f"task kind {t.kind!r} is no longer registered"]
+
+
+def submit(user_id: str, task_id: str, result: dict, model: str | None = None) -> SubmitOutcome:
+    """Validate and record a result; run the kind's next step. Invalid results leave the task claimed."""
+    tp = TaskPaths.for_user(user_id)
+    now = timeutil.now_utc()
+    with files.UserLock(tp.root):
+        t = get(user_id, task_id)
+        if t.status == "done":
+            if t.result == result:
+                return SubmitOutcome(task=t)                   # idempotent resubmission
+            raise KbError("conflict", f"task {task_id} is already done with a different result")
+        if t.status == "failed":
+            raise KbError("conflict", f"task {task_id} has failed ({t.error})", "it can no longer be submitted")
+        if t.status == "waiting":
+            raise KbError("conflict", f"task {task_id} is not claimed", "claim it with next_tasks first")
+        errors = check_result(t, result)
+        if errors:
+            raise KbError("validation", "result rejected: " + "; ".join(errors),
+                          "fix the result to match output_schema and submit again before the lease ends")
+        t.status, t.result, t.model, t.done_at = "done", result, model, now
+        _finish(tp, t)
+    k = kinds_mod.get(t.kind)
+    follow = k.on_done(user_id, t) if k else []
+    return SubmitOutcome(task=t, follow_up=follow)
+
+
+def release(user_id: str, task_id: str) -> LLMTask:
+    tp = TaskPaths.for_user(user_id)
+    with files.UserLock(tp.root):
+        t = get(user_id, task_id)
+        if t.status != "claimed":
+            raise KbError("conflict", f"task {task_id} is {t.status}, not claimed")
+        t.status, t.executor, t.lease_until = "waiting", None, None
+        files.write_json(tp.open_path(t.id), t)
+    return t
+
+
+def summary(user_id: str) -> dict:
+    """Counts of open tasks by kind and status (e.g. "120 waiting")."""
+    tp = TaskPaths.for_user(user_id)
+    with files.UserLock(tp.root):
+        _expire(tp, timeutil.now_utc())
+        out: dict[str, dict[str, int]] = {}
+        for t in _open_tasks(tp):
+            out.setdefault(t.kind, {}).setdefault(t.status, 0)
+            out[t.kind][t.status] += 1
+    return out

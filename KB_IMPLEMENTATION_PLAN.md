@@ -1651,8 +1651,7 @@ Applied in order; each records a note. Items are dropped or fixed, never the who
 6. **Invalidations must match their fact** (prototype error #1): the invalidated link must be one shown in the
    input, and its evidence must name one of the link's endpoints (name or alias) or its type (or a synonym).
    Otherwise the invalidation is dropped and noted. A correction of an *attribute* ("from Dallas, not Austin") is
-   not an invalidation: it becomes an attribute change on the entity (with `_history`), held for review if the
-   attribute already had a different value.
+   not an invalidation: it becomes an attribute change that touches only that attribute (4.6, attribute claims).
 7. **Dates by code:** when `when_text` is a relative expression — today, tomorrow, yesterday, this/next/last
    <weekday>, next/last week/month/year, in N days/weeks/months, in <Month> (the next one after the reference
    date), this weekend — code computes the date from the reference date and replaces the AI's date (noted if they
@@ -1694,7 +1693,7 @@ becomes **its own pending proposal** linked to the original (`parent_id`, new fi
 | fact with confidence < 0.70 (incl. hedged) | the fact as a **claim** (status `proposed`) | confirmation (see claims below) |
 | new entity type | the entity as `unclassified` (+ `suggested_type`) | a schema proposal; repeats of the same suggested type join it |
 | unknown link type | nothing | the fact + a schema proposal for the type |
-| attribute that changes an existing value | nothing | the change |
+| attribute that changes an existing value | the new value as an **attribute claim**; the old value stays current | confirmation (as for claims) |
 
 **Claims** (owner's design, D-030 item 4): an uncertain fact is stored at once with status `proposed`, so it is
 searchable and used in answers *marked as unconfirmed* ("possibly Maya — from a message that said 'I think'"). It
@@ -1705,6 +1704,12 @@ becomes `confirmed`:
 A later fact that contradicts a claim (same from and type, a different `to` for a one-value relation such as
 `related_to{relation: daughter}` with the same name role, or an explicit "not") marks the claim `disputed` and lists it
 for the owner. Claims never close or retract confirmed facts.
+
+**Attribute claims** (D-030 item 5): a new value for an attribute that already has a different one ("from Dallas,
+not Austin") is stored on the entity under `claims[attribute]` = `{value, source_id, evidence, confidence,
+recorded_at}` (new field `Entity.claims`); the current value is unchanged. When the owner confirms it, or another
+message states the same value, it becomes the value and the old one moves to `_history`. A value that matches the
+current one simply adds the message as a source. An attribute claim never affects links.
 
 `auto_confirm.enabled: false` keeps the old behaviour (the whole proposal waits). Confirming a held schema proposal
 re-types the waiting `unclassified` entities and stores the held facts that depended on it.

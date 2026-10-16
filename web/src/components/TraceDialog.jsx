@@ -20,7 +20,7 @@ export default function TraceDialog() {
         <DialogHeader className="space-y-1 border-b px-6 py-4 pr-14">
           <DialogTitle className="truncate text-base">Path taken — {title}</DialogTitle>
           <DialogDescription className="flex items-center gap-3 text-xs">
-            <span>Every backend component this request touched, in order. Click a step for its full detail.</span>
+            <span>Every backend component this request touched, what each one is, and what it returned. Expand a step for detail.</span>
             <Button variant="link" className="h-auto p-0 text-xs" onClick={() => { close(); openTrace(id) }}>
               open in Traces tab
             </Button>

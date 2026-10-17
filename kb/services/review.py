@@ -546,7 +546,11 @@ def merge(user_id: str, keep_id: str, drop_id: str, reason: str | None = None, b
             attrs[k] = v
         elif attrs[k] != v:
             free.setdefault("_merge_conflicts", {})[k] = [attrs[k], v]
+    claims = {k: list(v) for k, v in (keep.claims or {}).items()}
+    for k, v in (drop.claims or {}).items():
+        claims[k] = [*claims.get(k, []), *(x for x in v if x.value not in {y.value for y in claims.get(k, [])})]
     new_keep = keep.model_copy(update={"aliases": aliases, "attributes": attrs, "free_attributes": free,
+                                       "claims": claims or None,
                                        "encounter_summary": [*keep.encounter_summary, *drop.encounter_summary],
                                        "provenance": [*keep.provenance, *drop.provenance], "updated_at": now})
     new_drop = drop.model_copy(update={"tombstone": True, "merged_into": keep.id, "updated_at": now})
@@ -561,6 +565,8 @@ def merge(user_id: str, keep_id: str, drop_id: str, reason: str | None = None, b
     held = [q.model_copy(update={"status": "superseded", "decided_at": now, "decided_by": by,
                                  "outcome": {"merged_by": pid}})
             for q in _open_targets(c, "merge", lambda t: {t.get("keep_id"), t.get("drop_id")} == {keep.id, drop.id})]
+    held += [q.model_copy(update={"target": {**q.target, "node_id": keep.id}})       # claims now about keep
+             for q in _open_targets(c, "claim", lambda t: t.get("node_id") == drop.id)]
     _commit(c, CommitSet(user_id=user_id, reason=pid, by=by, entities_upsert=[new_keep, new_drop],
                          links_detach=detach, links_upsert=upsert, identity_links_upsert=ident,
                          proposals_update=[prop, *held], refresh_summaries=True))

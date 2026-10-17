@@ -155,6 +155,9 @@ def apply(user_id: str, text: str, checked: ch.Checked, answer=None, node_id: st
                        for q in review._all_proposals(c) if q.status == "open" and q.id != p.id
                        and ({i.link_id for i in q.invalidations} & touched
                             or (q.kind == "claim" and (q.target or {}).get("link_id") in touched))]
+            from kb.extract import review_split
+            settled += [q for q in review_split.settled_claims(user_id, r.confirmed_claims)
+                        if q.id not in {x.id for x in settled}]
             if settled:
                 review.save_proposals(user_id, settled, by="user")
                 out.notes.append(f"{len(settled)} waiting item(s) about the same facts settled")

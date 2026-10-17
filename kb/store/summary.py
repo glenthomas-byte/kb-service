@@ -31,6 +31,8 @@ def _phrase(l: Link, e: Entity, names: dict[str, str]) -> str:
         text += f" ({', '.join(extra)})"
     if l.valid_from and timeutil.period_start(l.valid_from) > timeutil.now_utc().date():
         text += f" from {l.valid_from}"
+    if l.valid_to:
+        text += f" until {l.valid_to}"
     if l.status == Status.proposed:
         text += " (unconfirmed)"
     return text
@@ -44,8 +46,10 @@ def render(e: Entity, names: dict[str, str]) -> str:
                if not str(k).startswith("_") and k != "suggested_type" and attrs[k] not in (None, "")][:3]
     if details:
         parts.append("; ".join(details) + ".")
-    current = [l for l in e.links if l.status != Status.retracted and not l.valid_to
-               and (links_mod.is_current(l) or l.valid_from)]
+    today = timeutil.now_utc().date()
+    current = [l for l in e.links if l.status != Status.retracted
+               and (not l.valid_to or timeutil.period_start(l.valid_to) > today)       # ends later: still current
+               and (links_mod.is_current(l) or l.valid_from or l.valid_to)]
     current.sort(key=lambda l: (l.status == Status.proposed, TYPE_ORDER.index(l.type) if l.type in TYPE_ORDER
                                 else len(TYPE_ORDER), l.type, names.get(l.to_id, ""), l.id))
     facts = [_phrase(l, e, names) for l in current[:MAX_FACTS]]

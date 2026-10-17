@@ -74,8 +74,30 @@ class Gathered(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+def _merged_away(c, ids: set[str]) -> set[str]:
+    """Ids merged into these entries (confirmed same_as identity links, written by merge)."""
+    from kb.schema.models import IdentityLink
+    from kb.store import files
+    d = c.kp.record_dir("identity_links")
+    out = set()
+    for p in d.glob("*.json") if d.exists() else []:
+        il = files.read_json(p, IdentityLink)
+        if il.relation == "same_as" and il.status == "confirmed":
+            if il.a_id in ids:
+                out.add(il.b_id)
+            elif il.b_id in ids:
+                out.add(il.a_id)
+    return out - ids
+
+
 def _ref_day(plan: qp.QueryPlan) -> str:
     return qp.date_bounds(plan.constraints.as_of)[1] if plan.constraints.as_of else timeutil.now_utc().date().isoformat()
+
+
+def _ended(valid_to: str | None, ref: str) -> bool:
+    """Ended once its end period has begun: 'quit in October' has ended on 17 October; 'leaves in November' has
+    not (evaluation 6.C4)."""
+    return bool(valid_to) and (qp.date_bounds(valid_to)[0] or "9999") <= ref
 
 
 def _why_not(l: Link, plan: qp.QueryPlan, wide: bool, ignore_relation: bool = False) -> str | None:
@@ -96,7 +118,7 @@ def _why_not(l: Link, plan: qp.QueryPlan, wide: bool, ignore_relation: bool = Fa
             return f"not yet known on {c.as_of}"
         if not qp.could_overlap(l.valid_from, l.valid_to, day_lo, day_hi):
             return f"not true on {c.as_of}"
-    ended = bool(l.valid_to) and (qp.date_bounds(l.valid_to)[1] or "9999") < _ref_day(plan)
+    ended = _ended(l.valid_to, _ref_day(plan))
     if c.status == "current" and ended:
         return "ended (asked for current)"
     if c.status == "ended" and not ended:
@@ -112,7 +134,7 @@ def _fact(l: Link, names: dict[str, str], ref: str) -> Fact:
     return Fact(id=l.id, text=text + ("" if status == "confirmed" else f" [{status}]"), type=l.type,
                 from_id=l.from_id, to_id=l.to_id, attributes=l.attributes, valid_from=l.valid_from,
                 valid_to=l.valid_to, status=status,
-                ended=bool(l.valid_to) and (qp.date_bounds(l.valid_to)[1] or "9999") < ref,
+                ended=_ended(l.valid_to, ref),
                 planned=bool(l.valid_from) and (qp.date_bounds(l.valid_from)[0] or "") > ref,
                 source_ids=list(dict.fromkeys(p.source_id for p in l.provenance)),
                 evidence=next((p.evidence for p in l.provenance if p.evidence), None))
@@ -209,6 +231,7 @@ def gather(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
         years = range(int(lo[:4]), int(hi[:4]) + 1) if lo and hi else \
             range(this_year - NO_WINDOW_YEARS + 1, this_year + 1)
         people = (main | context) - ({me_id} if not alone else set())   # the user is in all their encounters
+        people |= _merged_away(c, people)                                 # Devin's encounters are Dev's now
         evs = []
         for y in years:
             for ev in events_mod.read_year(c.kp, str(y)):

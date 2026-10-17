@@ -169,7 +169,7 @@ agent (needs the owner's Claude account). Tests: 90.
   malformed confidence / clarification (2 tests). Known data issues left in `samples` from run 2 (Dev's rail job
   dated 2027-07; Theo's Austin retraction waiting for the owner) — both fixed in code for new extractions.
 
-## Phase 6 — Corrections ◐
+## Phase 6 — Corrections ☑
 - ☑ 0. Specified in full (plan Phase 6, 6.1–6.8); choices for review in D-032
 - ☑ 1. Correction operations (`kb/correct/changes.py`): retract_fact, end_fact, add_fact, set_detail,
   remove_detail, confirm_claim, not_same, same, split, answer_only, ask_owner (alone); checks — ids exist, a fact
@@ -189,7 +189,12 @@ agent (needs the owner's Claude account). Tests: 90.
   the task (the answer, its entries with their facts and claims, the format and examples); its result checked and
   applied exactly like a client's changes; the submit reply carries the outcome (`refs.correction`). The Phase 2
   shorthand `key=value` now applies at once (D-032) (2 tests)
-- ☐ 5. Evaluation + live check
+- ☑ 5. Evaluation: a helper agent made 9 corrections on `samples` the way Claude Code does (ask → answer →
+  correct → answer again): job ending, two different Theos, a wrong detail, quitting a club, an unclear one (asked
+  the owner first), confirming a claim, a wrong birthday, answer-only, a merge — **all 9 applied as expected**.
+  Fixes from it: a fact has ended once its end month has begun ("quit in October"); summaries keep facts that end
+  later ("until 2026-11"); confirmed detail claims leave the unconfirmed list; merges carry detail claims and their
+  waiting items over, and encounters of merged entries count for the kept one (1 test)
 
 ## Later phases (summaries in the plan, Appendix A)
 7 Timeline · 8 Connectors · 9 Quality ·

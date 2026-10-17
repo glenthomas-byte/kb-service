@@ -2008,9 +2008,9 @@ CLI: `kb corrections <user>` (recent corrections).
 Unit: each operation; ids that do not exist or belong elsewhere refused; a correction never touches other facts;
 disputed messages; undo of each operation; test case written; material returned for the original question.
 
-- [ ] Corrections as checked operations from the caller's AI; the task loop for others.
-- [ ] Applied at once in one commit; undo works; messages of wrong facts marked disputed.
-- [ ] Test case per correction; the original question answered again.
+- [x] Corrections as checked operations from the caller's AI; the task loop for others.
+- [x] Applied at once in one commit; undo works; messages of wrong facts marked disputed.
+- [x] Test case per correction; the original question answered again.
 
 ---
 

@@ -155,3 +155,43 @@ def test_correcting_an_answer_keeps_a_test_case_and_answers_again(user, world, e
     only = review.correct(user, "The facts are right, you just phrased it badly.", answer_id=rec.answer_id,
                           changes={"operations": [{"op": "answer_only", "why": "phrasing"}]})
     assert only.status == "nothing_to_change" and only.test_case_id and only.answer_again
+
+
+def test_evaluation_fixes(user, world, emb):
+    """Correction evaluation (Phase 6 step 5): ended-this-month, summaries with future ends, claims settled and
+    carried over by merges, encounters of merged entries."""
+    from kb import timeutil
+    from kb.extract import review_split
+    from kb.retrieve.gather import _ended
+    from kb.schema.models import AttributeClaim, Proposal
+    from tests.conftest import event
+    today = timeutil.now_utc().date()
+    this_month, next_year = today.strftime("%Y-%m"), str(today.year + 1)
+    assert _ended(this_month, today.isoformat()) and not _ended(next_year, today.isoformat())
+    e, ls, _ = world
+    fix(user, "Priya leaves Acme next year.", [{"op": "end_fact", "link_id": ls["priya"].id, "node_id": e["priya"].id,
+                                                "ended": next_year}])
+    assert f"until {next_year}" in node(user, e["acme"].id).summary          # still there until then
+    # a detail claim confirmed by the owner leaves the unconfirmed list
+    leo = node(user, e["leo"].id).model_copy(update={"claims": {"school": [AttributeClaim(
+        value="Lincoln", source_id=uuid7(), recorded_at=NOW)]}})
+    commit(cs(entities_upsert=[leo]), embedder=emb)
+    q = Proposal(id=uuid7(), kind="claim", source_ids=[], created_at=NOW, flags=["claim", "detail"],
+                 target={"node_id": e["leo"].id, "attribute": "school", "value": "Lincoln"})
+    review.save_proposals(user, [q])
+    fix(user, "Yes, Leo goes to Lincoln.", [{"op": "confirm_claim", "node_id": e["leo"].id, "key": "school"}])
+    assert review.unconfirmed(user).proposals == [] and node(user, e["leo"].id).free_attributes["school"] == "Lincoln"
+    # merging moves claims and encounters along
+    devin = ent("person", "Devin", claims={"notes": [AttributeClaim(value="game winner", source_id=uuid7(),
+                                                                     recorded_at=NOW)]})
+    me = ent("person", "Glen Thomas", aliases=["me"])
+    commit(cs(entities_upsert=[devin, me], events_append=[event("2026-08-18", me, devin)]), embedder=emb)
+    c2 = Proposal(id=uuid7(), kind="claim", source_ids=[], created_at=NOW, flags=["claim", "detail"],
+                  target={"node_id": devin.id, "attribute": "notes", "value": "game winner"})
+    review.save_proposals(user, [c2])
+    fix(user, "Devin is Dev.", [{"op": "same", "keep": e["dev"].id, "drop": devin.id}])
+    assert node(user, e["dev"].id).claims["notes"][0].value == "game winner"
+    assert review.load_proposal(context.ctx(user), c2.id).target["node_id"] == e["dev"].id
+    m = rmod.retrieve(user, {"question": "How do I know Dev?", "mentions": [{"text": "me"}, {"text": "Dev",
+                                                                                            "type": "person"}]})
+    assert "2026-08-18" in [x.occurred_on for x in m.encounters]

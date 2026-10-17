@@ -219,6 +219,8 @@ def get_source(user_id: str, id: str) -> SourceOut:
 class IngestStatusOut(BaseModel):
     tiers: dict[str, int]                                      # messages per tier
     triage_tasks: dict[str, int] = Field(default_factory=dict)  # waiting / claimed
+    extract_tasks: dict[str, int] = Field(default_factory=dict)
+    dedupe_tasks: dict[str, int] = Field(default_factory=dict)
     oldest_inbox_minutes: float | None = None
     oldest_staged_minutes: float | None = None
     untriaged_policy: str
@@ -242,7 +244,9 @@ def ingest_status(user_id: str) -> IngestStatusOut:
     c = ctx(user_id)
     m = content_store.load_manifest(c.cp)
     now = timeutil.now_utc()
-    return IngestStatusOut(tiers=m.tiers, triage_tasks=queue.summary(user_id).get("triage", {}),
+    q = queue.summary(user_id)
+    return IngestStatusOut(tiers=m.tiers, triage_tasks=q.get("triage", {}), extract_tasks=q.get("extract", {}),
+                           dedupe_tasks=q.get("dedupe", {}),
                            oldest_inbox_minutes=_oldest_minutes(c.cp.inbox, now),
                            oldest_staged_minutes=_oldest_minutes(c.cp.staged, now),
                            untriaged_policy=config.get("tiers", "untriaged_policy", default="wait"),

@@ -3,12 +3,13 @@
 
   1. expire AI-task leases
   2. follow knowledge-feed merges / deletions in the mentions index
-  3. triage tasks for inbox messages that have none (stored before triage existed, or their task failed)
+  3. triage tasks for inbox messages that have none (stored before triage existed, or their task failed);
+     extract tasks for kept (staged) messages that have none and no open extraction (Phase 4.8)
   4. untriaged_policy (move on unsorted after inbox_max_age_minutes, when set to `stage`)
   5. prune the recent-messages vectors (hot table) and old traces
   6. run connectors that are due (content/connectors.json)
   7. record last_sweep and a job record with counts"""
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field
 
@@ -31,6 +32,7 @@ class SweepReport(BaseModel):
     mentions_tombstoned: int = 0
     triage_tasks_created: int = 0
     messages_given_triage: int = 0
+    extract_tasks_created: int = 0
     moved_on_unsorted: int = 0
     traces_pruned: int = 0
     connector_runs: int = 0
@@ -81,6 +83,22 @@ def sweep(user_id: str, now=None, channel: str = "scheduler") -> SweepReport:
             r.triage_tasks_created, r.messages_given_triage = len(made), len(todo)
             return f"{len(todo)} messages without a task → {len(made)} task(s)"
 
+        def missing_extract():
+            from kb.extract import extract
+            from kb.services.review import _all_proposals
+            grace = timedelta(minutes=int(config.get("sweep", "triage_grace_minutes", default=2)))
+            covered = queue.open_parent_ids(user_id, extract.KIND, "source_ids") | \
+                {sid for p in _all_proposals(c) if p.status == "open" and p.kind == "extraction"
+                 and p.parent_id is None for sid in p.source_ids}
+            todo = []
+            for p in sorted(c.cp.staged.glob("*.json")):              # staged is short-lived too
+                moved = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
+                s = src_mod.read_file(p)
+                if s.id not in covered and moved < now - grace:
+                    todo.append(s)
+            r.extract_tasks_created = len(extract.create_tasks(user_id, todo)) if todo else 0
+            return f"{len(todo)} kept message(s) without an extraction → task(s)"
+
         def untriaged():
             moved = triage.stage_overdue(user_id, now)
             r.moved_on_unsorted = len(moved)
@@ -104,6 +122,7 @@ def sweep(user_id: str, now=None, channel: str = "scheduler") -> SweepReport:
 
         for name, fn in (("expire task leases", leases), ("follow merges in the mentions index", mentions),
                          ("triage tasks for messages without one", missing_triage),
+                         ("extract tasks for kept messages without one", missing_extract),
                          ("untriaged policy", untriaged), ("prune", prune), ("connectors", connectors)):
             _part(r, name, fn)
 
@@ -117,7 +136,8 @@ def sweep(user_id: str, now=None, channel: str = "scheduler") -> SweepReport:
                     name="sweep", started_at=started, ended_at=timeutil.now_utc(),
                     outcome="partial" if r.errors else "ok",
                     detail=(f"inbox {r.inbox}, staged {r.staged}, triage waiting {r.triage_waiting}, "
-                            f"new triage tasks {r.triage_tasks_created}, moved on {r.moved_on_unsorted}"
+                            f"new triage tasks {r.triage_tasks_created}, new extract tasks {r.extract_tasks_created}, "
+                            f"moved on {r.moved_on_unsorted}"
                             + (f"; errors: {'; '.join(r.errors)}" if r.errors else ""))[:500])][-100:]
                 files.write_json(c.cp.manifest, m)
             st["output"] = r.model_dump()

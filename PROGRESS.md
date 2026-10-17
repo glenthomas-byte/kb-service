@@ -112,7 +112,11 @@ agent (needs the owner's Claude account). Tests: 90.
   entry (released when the type is approved). A fact stated again adds a source instead of a copy, and confirms a
   claim (its waiting item settles). `undo_proposal` (tool) reverses one extraction. Fixes found live: possessives
   ("Dev's") now find the name; claims read as sentences; undo puts re-opened claims back on the list (10 tests)
-- ☐ 5. After storing: archive with node_ids, mentions, summaries; sweep extract tasks (4.7, 4.8)
+- ☑ 5. After storing: the archived message's passages are tagged with the entities whose quotes they contain; the
+  entities the extraction used join its "who's in it" list (`how=extracted`); template summaries
+  (`kb/store/summary.py`) rebuilt inside the same commit for every entity a change touches (extraction, merge,
+  claim, undo, re-type); the sweep gives kept messages without an extraction a task (2-minute grace);
+  `ingest_status` shows extract and dedupe tasks (3 tests)
 - ☐ 6. propose_facts, reextract, learn kind; tools and CLI (4.9, 4.10)
 - ☐ 7. End-to-end, prototype samples re-run, live check
 

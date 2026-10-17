@@ -218,8 +218,14 @@ class ConfirmOut(BaseModel):
     reinforced_link_ids: list[str] = Field(default_factory=list)
 
 
-def _archive_sources(c: UserCtx, source_ids: list[str], proposal_id: str | None, by: str) -> list[str]:
-    """Record the proposal on its sources and move them to the archive (content area). Missing sources are skipped."""
+def _archive_sources(c: UserCtx, source_ids: list[str], proposal_id: str | None, by: str,
+                     quotes: list[tuple[str, list[str]]] | None = None, used: list[str] | None = None) -> list[str]:
+    """Record the proposal on its sources and move them to the archive (content area). Missing sources are skipped.
+    Phase 4.7: passages are tagged with the entities whose evidence they contain (`quotes`: evidence → entity ids),
+    and the entities the extraction used are added to the source's mentions (how=extracted)."""
+    from kb.content import chunks as chunks_mod
+    from kb.extract.checks import is_quote
+    from kb.schema.models import SourceMention
     put, warnings = [], []
     for sid in source_ids:
         try:
@@ -230,7 +236,16 @@ def _archive_sources(c: UserCtx, source_ids: list[str], proposal_id: str | None,
         ids = s.extraction_ids + ([proposal_id] if proposal_id and proposal_id not in s.extraction_ids else [])
         if s.tier == "archive":
             continue                                   # archive is append-only; extraction ids stay on the proposal
-        put.append(s.model_copy(update={"extraction_ids": ids, "tier": "archive"}))
+        upd = {"extraction_ids": ids, "tier": "archive"}
+        if quotes:
+            cs_ = chunks_mod.chunks_for(s)
+            upd["chunks"] = [ch.model_copy(update={"node_ids": sorted({i for q, ent in quotes if is_quote(q, ch.text)
+                                                                       for i in ent})}) for ch in cs_]
+        if used:
+            have = {m.entity_id for m in s.mentions}
+            upd["mentions"] = [*s.mentions, *(SourceMention(entity_id=i, how="extracted")
+                                              for i in dict.fromkeys(used) if i not in have)]
+        put.append(s.model_copy(update=upd))
     if put:
         commit_content(ContentCommitSet(user_id=c.user_id, reason=proposal_id or "archive", by=by, sources_put=put),
                        embedder=embedder())
@@ -316,8 +331,12 @@ def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, 
     done = p.model_copy(update={"status": final_status, "decided_at": now, "decided_by": by, "flags": a.flags,
                                 "edits": edits.model_dump(exclude_defaults=True) if edits else None, "outcome": outcome})
     a.cs.proposals_update = [done]
+    a.cs.refresh_summaries = True
     r = _commit(c, a.cs)
-    warnings = list(r.warnings) + _archive_sources(c, p.source_ids, p.id, by)
+    eid = lambda ref: a.ref_ids.get(ref, ref)
+    quotes = [(pl.evidence, [eid(pl.from_ref), eid(pl.to_ref)]) for pl in p2.links if not pl.hold]
+    used = [*(i for _, ids in quotes for i in ids), *(eid(x) for ev in p2.proposed_events for x in ev.participants)]
+    warnings = list(r.warnings) + _archive_sources(c, p.source_ids, p.id, by, quotes, used)
     return ConfirmOut(proposal_id=p.id, status=final_status, git_sha=r.sha, feed_seq_range=r.feed_seq_range,
                       warnings=warnings, **outcome)
 
@@ -330,7 +349,7 @@ def _settle_claim(c: UserCtx, p: Proposal, accept: bool, by: str, reason: str | 
     e = _node(c, t["node_id"], follow=True) if t.get("node_id") else None
     pv = Provenance(source_id=p.source_ids[0] if p.source_ids else uuid7(), recorded_at=now, recorded_by="user",
                     evidence=("confirmed by the owner" if accept else f"rejected by the owner: {reason or ''}")[:300])
-    cs = CommitSet(user_id=c.user_id, reason=p.id, by=by)
+    cs = CommitSet(user_id=c.user_id, reason=p.id, by=by, refresh_summaries=True)
     if t.get("link_id"):
         from kb.extract.apply import _find_link_owner
         owner = e if e and any(l.id == t["link_id"] for l in e.links) else _find_link_owner(c.kp, t["link_id"], [])
@@ -399,7 +418,8 @@ def retype(user_id: str, node_id: str, new_type: str, by: str = "user") -> str:
         upsert.append(_repoint(l, old.id, new))
     gone = old.model_copy(update={"tombstone": True, "merged_into": new.id, "updated_at": now, "links": []})
     _commit(c, CommitSet(user_id=user_id, reason=f"retype {old.id}", by=by, entities_upsert=[new, gone],
-                         links_detach=detach, links_upsert=upsert, reembed_entity_ids=[new.id]))
+                         links_detach=detach, links_upsert=upsert, reembed_entity_ids=[new.id],
+                         refresh_summaries=True))
     return new.id
 
 
@@ -529,7 +549,7 @@ def merge(user_id: str, keep_id: str, drop_id: str, reason: str | None = None, b
             for q in _open_targets(c, "merge", lambda t: {t.get("keep_id"), t.get("drop_id")} == {keep.id, drop.id})]
     _commit(c, CommitSet(user_id=user_id, reason=pid, by=by, entities_upsert=[new_keep, new_drop],
                          links_detach=detach, links_upsert=upsert, identity_links_upsert=ident,
-                         proposals_update=[prop, *held]))
+                         proposals_update=[prop, *held], refresh_summaries=True))
     return MergeOut(proposal_id=pid, kept_id=keep.id, dropped_id=drop.id, moved_link_count=moved,
                     deduplicated_link_count=dedup, removed_self_link_count=selfl)
 
@@ -637,7 +657,7 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
     done = p.model_copy(update={"status": "undone", "decided_at": now, "decided_by": by})
     _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=touched,
                          links_upsert=list(links.values()), proposals_update=[done, *children],
-                         reembed_entity_ids=[e.id for e in touched if not e.tombstone]))
+                         reembed_entity_ids=[e.id for e in touched if not e.tombstone], refresh_summaries=True))
     return out
 
 

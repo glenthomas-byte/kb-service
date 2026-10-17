@@ -46,6 +46,7 @@ class CommitSet(Model):
     feed: list[feed_mod.FeedEntry] = []         # empty → generated from the changes
     feed_extra: list[feed_mod.FeedEntry] = []   # appended to the generated entries (e.g. entity.split)
     reembed_entity_ids: list[str] = []
+    refresh_summaries: bool = False             # rebuild the template summary of every entity this touches (4.7)
 
 
 class CommitResult(BaseModel):
@@ -175,6 +176,11 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
                     names_of[other] = nodes.load_node(kp, other, follow_merges=False, manifest=manifest).name
                 except nodes.NodeNotFound:
                     pass
+    if cs.refresh_summaries:
+        from kb.store import summary
+        for e in work.values():
+            if not e.tombstone:
+                e.summary = summary.render(e, names_of)
     for e in work.values():
         for p, data in nodes.node_files(kp, e, manifest, names_of).items():
             staged.add(p, data)

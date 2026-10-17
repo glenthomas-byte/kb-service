@@ -42,6 +42,7 @@ class TextHit:
     received_at: datetime | None = None
     tier: str = ""
     domain: str = ""
+    text: str = ""                    # the whole passage
 
 
 def _schema() -> tantivy.Schema:
@@ -145,7 +146,7 @@ class TextIndex:
     def _hit(d, score: float, snippet: str) -> TextHit:
         return TextHit(chunk_id=d["chunk_id"][0], source_id=d["source_id"][0], score=round(score, 4), snippet=snippet,
                        channel=d["channel"][0], received_at=d["received_at"][0], tier=d["tier"][0],
-                       domain=(d.get_all("domain") or [""])[0])
+                       domain=(d.get_all("domain") or [""])[0], text=d["text"][0])
 
     def search(self, query: str | None, since: datetime | None = None, until: datetime | None = None,
                channels: list[str] | None = None, domain: str | None = None, source_ids: list[str] | None = None,

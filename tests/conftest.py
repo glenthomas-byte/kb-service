@@ -14,6 +14,7 @@ from kb.schema.models import Entity, Event, Link, Provenance
 def users_root(tmp_path, monkeypatch):
     root = tmp_path / "users"
     monkeypatch.setenv("KB_USERS_ROOT", str(root))
+    monkeypatch.setenv("KB_RERANKER", "fake")          # word overlap: no model download in tests
     return root
 
 

@@ -144,7 +144,11 @@ agent (needs the owner's Claude account). Tests: 90.
   not true as of a date, ended / current; claims kept and marked unconfirmed; ended and planned facts marked; the
   user's own facts only where they meet the question; context things only via the subject; encounters in the
   period that involve the people asked about; things with details and unconfirmed details (5 tests)
-- ☐ 4–8. See plan 5.11
+- ☑ 4. Message search for a question (`kb/retrieve/messages.py`, `kb/retrieve/rerank.py`): words + meaning over
+  the question, its expansions and the names found, inside received-time / channel / domain; messages involving the
+  things asked about first, all messages below 3 passages (D-031 item 3); local cross-encoder re-ranking (fastembed
+  `Xenova/ms-marco-MiniLM-L-6-v2`; `none` / `fake` settings); unprocessed messages marked (4 tests)
+- ☐ 5–8. See plan 5.11
 
 ## Later phases (summaries in the plan, Appendix A)
 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·

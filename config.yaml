@@ -67,6 +67,8 @@ retrieval:
   hot_tiers_always: true
   rrf_k: 60
   rerank_pool: 30                  # fused candidates passed to the cross-encoder
+  reranker: Xenova/ms-marco-MiniLM-L-6-v2   # local cross-encoder (fastembed); "none" = fused order; "fake" in tests
+  widen_below: 3                   # messages of the people asked about first; all messages if fewer passages
   passages: 6                      # original-message passages given to compose (D-016)
   retry_below: 0.5                 # second pass when answer confidence is lower or nothing is cited
   learn_min_confidence: 0.7        # learn from answers (D-021) only above this

@@ -257,3 +257,13 @@ def test_owner_note_is_recognised(user, world):
     assert "owner_note" in extract.to_proposal(mk(base), empty).flags
     slack = {**base, "source": {**base["source"], "channel": "slack", "author": {"name": "Ana"}}}
     assert "owner_note" not in extract.to_proposal(mk(slack), empty).flags
+
+
+def test_a_full_name_replaces_a_first_name(user, world, emb):
+    lena = ent("person", "Lena")
+    commit(cs(entities_upsert=[lena]), embedder=emb)
+    pe_ = ProposedEntity(ref=lena.id, type="person", name="Lena Park", resolution=Resolution(decision="match",
+                                                                                             matched_id=lena.id))
+    run(user, entities=[pe_])
+    n = node(user, lena.id)
+    assert n.name == "Lena Park" and n.aliases == ["Lena"]

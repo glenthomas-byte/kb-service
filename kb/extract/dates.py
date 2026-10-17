@@ -80,6 +80,14 @@ def resolve(when_text: str | None, ref: date) -> str | None:
     return None
 
 
+def month_only(when_text: str | None) -> bool:
+    """'in July', 'this October' — a month whose year depends on tense, which only the reader can tell."""
+    w = " ".join(re.sub(r"[^\w\s]", " ", (when_text or "").lower()).split())
+    w = re.sub(r"^(on|from|starting|since|until|by|as of) ", "", w)
+    m = re.fullmatch(r"(in|this) (\w+)", w)
+    return bool(m and m.group(2) in MONTHS)
+
+
 def valid_partial(value: str | None) -> bool:
     """YYYY, YYYY-MM or YYYY-MM-DD that exists on the calendar."""
     if not value:

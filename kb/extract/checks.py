@@ -67,7 +67,7 @@ KIND_WORDS = {                      # words that talk about a kind of fact (besi
 
 def _names(ev: str, names: list[str], is_user: bool) -> bool:
     """The evidence names this entity: a significant word of its name or an alias (or I / me / my for the user)."""
-    words = set(re.findall(r"[\w@.'-]+", ev))
+    words = {re.sub(r"['’]s$", "", w) for w in re.findall(r"[\w@.'’-]+", ev)}      # "Priya's" names Priya
     if is_user and words & {"i", "me", "my", "i'm", "i've", "myself"}:
         return True
     for n in names:
@@ -156,8 +156,10 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
                     continue
         # 7. dates
         resolved = dates.resolve(pl.when_text, ref)
+        field = "valid_to" if pl.valid_to and not pl.valid_from else "valid_from"
+        if resolved and dates.month_only(pl.when_text) and (getattr(pl, field) or "")[5:7] == resolved[5:7]:
+            resolved = None                   # "in July" past or future: the AI sees the tense, keep its year
         if resolved:
-            field = "valid_to" if pl.valid_to and not pl.valid_from else "valid_from"
             if getattr(pl, field) != resolved:
                 note(item, "relative_date", "fixed",
                      f"{pl.when_text!r} from {ref.strftime('%A')} {ref}: {getattr(pl, field)} → {resolved}")
@@ -229,6 +231,24 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
             note(f"event {i}", "user_missing", "fixed", "the user's own note: the user added to the encounter")
         keep_ev.append(ev)
     p.proposed_events = keep_ev
+
+    # 2a. typed details must fit their type (samples run 2: event.date "2025 (summer)" broke storing)
+    for pe in p.entities:
+        types_ = schema.entity_types.get(type_of(pe.ref) or pe.type, {}).get("attributes", {})
+        for k, v in list(pe.attributes.items()):
+            at = types_.get(k)
+            if not at or k == "suggested_type":
+                continue
+            try:
+                pe.attributes[k] = registry._coerce(v, at, f"{pe.name}.{k}")
+            except registry.SchemaError:
+                m = re.search(r"\d{4}(-\d{2}(-\d{2})?)?", str(v)) if at == "partial_date" else None
+                if m and dates.valid_partial(m.group(0)):
+                    pe.attributes[k] = m.group(0)
+                    note(f"entity {pe.ref}", "bad_value", "fixed", f"{k} {v!r} is not a {at}: kept {m.group(0)}")
+                else:
+                    del pe.attributes[k]
+                    note(f"entity {pe.ref}", "bad_value", "dropped", f"{k} {v!r} is not a {at}")
 
     # 2b. details need a quote too (owner, Phase 4 step 7): without one found in the message they become claims
     for pe in p.entities:

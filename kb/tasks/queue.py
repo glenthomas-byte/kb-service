@@ -156,7 +156,17 @@ def submit(user_id: str, task_id: str, result: dict, model: str | None = None) -
         t.status, t.result, t.model, t.done_at = "done", result, model, now
         _finish(tp, t)
     k = kinds_mod.get(t.kind)
-    follow = k.on_done(user_id, t) if k else []
+    try:
+        follow = k.on_done(user_id, t) if k else []
+    except Exception as e:                    # storing failed: the task goes back to the caller to fix and resubmit
+        with files.UserLock(tp.root):
+            tp.done_path(t).unlink(missing_ok=True)
+            t.status, t.result, t.done_at = "claimed", None, None
+            t.lease_until = max(t.lease_until or now, now + _lease())
+            files.write_json(tp.open_path(t.id), t)
+        msg = e.message if isinstance(e, KbError) else f"{type(e).__name__}: {e}"
+        raise KbError("validation", f"the result could not be stored: {msg}"[:500],
+                      "fix the result and submit again; the task is still yours") from e
     return SubmitOutcome(task=t, follow_up=follow)
 
 

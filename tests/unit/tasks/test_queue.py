@@ -98,3 +98,18 @@ def test_summary_counts(user):
         queue.create(user, "test.echo", {"text": str(i)})
     queue.claim(user, limit=1)
     assert queue.summary(user) == {"test.echo": {"claimed": 1, "waiting": 2}}
+
+
+def test_a_failing_next_step_gives_the_task_back(user, monkeypatch):
+    """Samples run 2: storing failed after the task was marked done, and the fixed result was refused."""
+    from kb.services.errors import KbError
+    from kb.tasks import kinds, queue
+    t = queue.create(user, "test.echo", {"text": "ab"})
+    queue.claim(user, task_ids=[t.id])
+    k = kinds.get("test.echo")
+    monkeypatch.setattr(k, "on_done", lambda u, task: (_ for _ in ()).throw(ValueError("bad date")))
+    with pytest.raises(KbError, match="could not be stored: ValueError: bad date"):
+        queue.submit(user, t.id, {"reversed": "ba"})
+    assert queue.get(user, t.id).status == "claimed"
+    monkeypatch.setattr(k, "on_done", lambda u, task: [])
+    assert queue.submit(user, t.id, {"reversed": "ba"}).task.status == "done"

@@ -159,3 +159,17 @@ def test_first_names_bring_up_known_people(user, world, emb):
     commit(cs(entities_upsert=[ent("person", "Tom Henderson")]), embedder=emb)
     _, t = _extract_task(user, text="Ran into Tom from next door at his practice.")
     assert "Tom Henderson" in {c["name"] for c in t.input["candidates"]}
+
+
+def test_cards_show_every_detail_and_claims(user, world, emb):
+    e, _ = world
+    d = nodes.load_node(KnowledgePaths.for_user(user), e["dev"].id)
+    from kb.schema.models import AttributeClaim
+    from tests.conftest import NOW as now
+    d = d.model_copy(update={"free_attributes": {"schema": "main.x", "_history": {}},
+                             "claims": {"city": [AttributeClaim(value="Denver", source_id=e["dev"].id, recorded_at=now)]}})
+    commit(cs(entities_upsert=[d]), embedder=emb)
+    _, t = _extract_task(user)
+    card = next(c for c in t.input["candidates"] if c["id"] == e["dev"].id)
+    assert card["attributes"]["schema"] == "main.x" and "_history" not in card["attributes"]
+    assert card["claims"] == {"city": ["Denver"]}

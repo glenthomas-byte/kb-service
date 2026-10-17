@@ -130,7 +130,9 @@ def _card(kp, e, names_cache: dict) -> dict:
              timeutil.period_end(l.valid_to) >= (now - ENDED_WITHIN).date())]
     keep.sort(key=lambda l: (not links_mod.is_current(l), l.type, l.id))
     return {"id": e.id, "type": e.type, "name": e.name, "aliases": e.aliases[:10],
-            "attributes": {k: v for k, v in e.attributes.items()}, "summary": e.summary[:300],
+            "attributes": {k: v for k, v in {**e.free_attributes, **e.attributes}.items() if not str(k).startswith("_")},
+            **({"claims": {k: [c.value for c in v] for k, v in e.claims.items()}} if e.claims else {}),
+            "summary": e.summary[:300],
             "facts": [_fact(kp, e.id, l, names_cache) for l in keep[:FACTS_PER_ENTITY]]}
 
 

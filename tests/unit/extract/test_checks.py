@@ -168,3 +168,37 @@ def test_a_new_job_ends_the_old_one(schema):
     assert len(keep.invalidations) == 1 and ("replacement", "noted") in rules(keep)
     alone = checks.run(prop(invalidations=[inv]), inp, schema)            # no new job in the message: refused
     assert alone.invalidations == []
+
+
+def test_typed_details_must_fit_their_type(schema):
+    """Samples run 2, message 50: event.date '2025 (summer)' broke storing."""
+    ev = ent("n1", "event", "Triple Bypass", attributes={"date": "2025 (summer)", "end_date": "soon"},
+             attribute_evidence={"date": "the Triple Bypass", "end_date": "the Triple Bypass"})
+    p = checks.run(prop(entities=[ev], links=[lk(THEO, "member_of", "n1", "rode the Triple Bypass")]),
+                   _input("Theo rode the Triple Bypass last summer."), schema)
+    assert p.entities[0].attributes == {"date": "2025"}
+    assert ("bad_value", "fixed") in rules(p) and ("bad_value", "dropped") in rules(p)
+
+
+def test_possessive_names_count_for_invalidations(schema):
+    PRIYA, ACME_JOB = "01a14648-da2e-7255-9722-de4f676ef5c0", "01a14648-da2e-7255-9722-de4f676ef6c0"
+    inp = _input("Priya's moving to Globex in November.")
+    inp["candidates"].append({"id": PRIYA, "type": "person", "name": "Priya Raman", "aliases": ["Priya"], "facts": [
+        {"link_id": ACME_JOB, "from": "Priya Raman", "type": "works_at", "to": "Acme"}]})
+    p = checks.run(prop(entities=[ent("n1", "organization", "Globex")],
+                        invalidations=[Invalidation(link_id=ACME_JOB, action="close", at="2026-11",
+                                                    reason="Priya's moving to Globex in November.")],
+                        links=[lk(PRIYA, "works_at", "n1", "Priya's moving to Globex")]), inp, schema)
+    assert len(p.invalidations) == 1
+
+
+def test_a_month_keeps_the_ais_year(schema):
+    """Samples run 2: 'started at a rail company in July', said in September, was dated July 2027 by code."""
+    text = "Dev started at Rail Company in July."
+    inp = _input(text, ref="2026-09-10")
+    p = checks.run(prop(links=[lk(DEV, "works_at", RAIL, "Dev started at Rail Company in July",
+                                  valid_from="2026-07", when_text="in July")]), inp, schema)
+    assert p.links[0].valid_from == "2026-07"
+    q = checks.run(prop(links=[lk(DEV, "works_at", RAIL, "Dev started at Rail Company in July",
+                                  valid_from=None, when_text="in July")]), inp, schema)
+    assert q.links[0].valid_from == "2027-07"                          # no date from the AI: code's best guess

@@ -1774,12 +1774,12 @@ schema approval releases held entities and facts; undo; reextract keeps the old 
 E2E: capture over MCP → triage → extract → facts on `get_node` with the message as source; the 54 prototype
 samples: no fewer facts than the prototype on the 10 personal questions, the three known errors not repeated.
 
-- [ ] Extract is an AI task, follow-up of triage, with code-enforced checks from every prototype finding.
-- [ ] Resolution by lookups; dedupe task only for close names; suspected duplicates wait.
-- [ ] Review by exception: ordinary facts stored at once; each risky item waits on its own; undo works.
-- [ ] Messages archived with passages tagged by entity; summaries rebuilt; mentions extended.
-- [ ] Client-proposed facts and the `learn` kind use the same path.
-- [ ] Every step traced; tests above pass.
+- [x] Extract is an AI task, follow-up of triage, with code-enforced checks from every prototype finding.
+- [x] Resolution by lookups; dedupe task only for close names; suspected duplicates wait.
+- [x] Review by exception: ordinary facts stored at once; each risky item waits on its own; undo works.
+- [x] Messages archived with passages tagged by entity; summaries rebuilt; mentions extended.
+- [x] Client-proposed facts and the `learn` kind use the same path.
+- [x] Every step traced; tests above pass.
 
 ---
 

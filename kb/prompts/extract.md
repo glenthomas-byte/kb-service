@@ -1,6 +1,6 @@
 ---
 name: extract
-version: 1.2.0
+version: 1.3.0
 model_hint: large
 adapted_from: prototype/prompts/extract.md 0.1.1 + prototype FINDINGS (errors 1–5) + D-030
 ---
@@ -50,8 +50,9 @@ Return:
      new fact as a link.
    - It was never true ("I had it wrong", "actually not X") → `retract`; also add the correct fact.
    - `evidence` must quote the words that contradict it and name the people or things in that fact.
-   - A corrected detail ("from Dallas, not Austin") is an attribute on the entity, **not** an invalidation of some
-     other fact.
+   - A correction ("from Dallas, not Austin"): if the wrong thing is a fact listed in `candidates[].facts` (e.g.
+     lives_in Austin), retract that exact fact and add the correct one; if it is a detail (an attribute), give the
+     corrected attribute. Never invalidate some other fact of the same person.
 4. `events`: when the message describes the user meeting or spending time with people on a date: an `encounter`
    with `occurred_on`, `when_text`, `participants` (refs; include `me.id` for the user's own notes) and
    `context_ref` (the group, event or place, or null).

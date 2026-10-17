@@ -158,6 +158,10 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                 raise KbError("not_found", f"matched entity {pe.resolution.matched_id} no longer exists") from None
             e = e.model_copy(deep=True)
             changed = False
+            if pe.name.casefold().startswith(e.name.casefold() + " ") and len(e.name.split()) == 1:
+                e.aliases = [*e.aliases, e.name]                        # "Lena" → "Lena Park": the full name wins
+                e.name = pe.name
+                changed = True
             known = {e.name.casefold(), *(a.casefold() for a in e.aliases)}
             new_aliases = [a for a in dict.fromkeys([pe.name, *pe.aliases]) if a.casefold() not in known]
             if new_aliases:                                             # a new way of naming a known entity

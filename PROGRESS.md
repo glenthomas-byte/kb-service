@@ -84,7 +84,7 @@ agent (needs the owner's Claude account). Tests: 90.
   indexes after merges, noise and archiving; sweep run by the scheduler. Fix found: only kept messages teach
   domains. Live MCP walkthrough on the demo user (3 tests; 143 total)
 
-## Phase 4 — Extraction and review ◐
+## Phase 4 — Extraction and review ☑
 - ☑ 0. Specified in full (plan Phase 4, 4.1–4.12); choices for review in D-030
 - ☑ 1. Proposal fields (`notes`, `parent_id`, `proposed_events`, statuses `auto_applied` / `undone`),
   `Entity.claims`, `ProposedEntity.aliases`, `ProposedLink.when_text`; extract task (`kb/extract/extract.py`,
@@ -123,11 +123,14 @@ agent (needs the owner's Claude account). Tests: 90.
   as a source), `learn` task kind + prompt (cited passages, focused on the question; each passage once, recorded in
   `content/learned.jsonl`; started by Phase 5), `kb undo` CLI; one shared `process()` for every way in;
   descriptions show other details too (6 tests)
-- ◐ 7. Details need a quote (or become claims); end-to-end over MCP (`tests/e2e/test_phase4.py`); rebuild equality;
-  prototype samples re-run #1 (`scripts/run_samples.py`, a helper agent as the client AI, 54 messages, user
-  `samples`): all accepted first time; fixes from it — a new job ends the old one (replacement), dotted table names
-  always match, first names bring up known people, prompt 1.2.0 (relationships as facts). Pending: owner decisions
-  on review load, then re-run #2
+- ☑ 7. Details need a quote (or become claims); end-to-end over MCP (`tests/e2e/test_phase4.py`); rebuild equality;
+  prototype samples re-run twice (`scripts/run_samples.py`, a helper agent as the client AI, 54 messages, user
+  `samples`). Fixes from run 1: a new job ends the old one, dotted table names always match, first names bring up
+  known people, relationships as facts (prompt 1.2.0); owner decisions D-030 items 9 (own corrections apply) and 10
+  (claims on their own list). Fixes from run 2: typed details checked (a bad date no longer breaks storing), a
+  failed store gives the task back for a corrected resubmit, possessives count when ending facts, cards show every
+  detail and claim, a full name replaces a first name, "in July" keeps the AI's year, corrections of facts vs
+  details (prompt 1.3.0) (13 tests)
 
 ## Later phases (summaries in the plan, Appendix A)
 5 Answering questions · 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·

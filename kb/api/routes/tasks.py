@@ -38,11 +38,13 @@ def get_task(task_id: str, user: str = Depends(current_user)):
 def submit_task(task_id: str, result: dict[str, Any] = Body(..., embed=True, description="JSON matching the task's "
                                                                                          "output_schema"),
                 model: str | None = Body(None, embed=True, description="the model that did the task"),
+                usage: dict[str, int] | None = Body(None, embed=True, description="optional: tokens used, "
+                                                    "{input, output} — shown in quality reports"),
                 user: str = Depends(current_user)):
     """The result is checked against output_schema and the task's own rules before anything is saved; a rejected
     result comes back as a validation error listing every problem, and the task stays yours until its lease ends.
     `follow_up_tasks` are new tasks this result created for you."""
-    return tasks.submit_task(user, task_id, result, model)
+    return tasks.submit_task(user, task_id, result, model, usage)
 
 
 @router.post("/{task_id}/release", operation_id="release_task", response_model=LLMTask,

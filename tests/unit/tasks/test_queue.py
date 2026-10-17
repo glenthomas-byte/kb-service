@@ -14,8 +14,9 @@ def test_round_trip(user):
     assert t.status == "waiting" and "Reverse" in t.instructions and t.prompt_version == "1.0.0"
     [c] = queue.claim(user)
     assert c.id == t.id and c.status == "claimed" and c.executor == "client" and c.lease_until and c.attempts == 1
-    out = queue.submit(user, t.id, {"reversed": "cba"}, model="claude-x")
+    out = queue.submit(user, t.id, {"reversed": "cba"}, model="claude-x", usage={"input": 120, "output": 9, "x": 1})
     assert out.task.status == "done" and out.task.model == "claude-x" and out.task.result == {"reversed": "cba"}
+    assert out.task.usage == {"input": 120, "output": 9}                  # tokens kept when reported (Phase 9)
     tp = TaskPaths.for_user(user)
     assert not tp.open_path(t.id).exists() and list(tp.done.rglob(f"{t.id}.json"))
     assert queue.submit(user, t.id, {"reversed": "cba"}).task.status == "done"         # idempotent

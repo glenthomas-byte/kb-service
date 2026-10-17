@@ -22,6 +22,7 @@ class LLMTask(Model):
     attempts: int = 0
     result: dict[str, Any] | None = None
     model: str | None = None                  # as reported by the executor
+    usage: dict[str, int] | None = None       # tokens, when the executor reports them (Phase 9): input, output
     error: str | None = None
     parent_ref: dict[str, Any] = Field(default_factory=dict)
     created_at: Timestamp

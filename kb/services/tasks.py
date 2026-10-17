@@ -50,9 +50,10 @@ def get_task(user_id: str, task_id: str) -> LLMTask:
     return queue.get(user_id, task_id)
 
 
-def submit_task(user_id: str, task_id: str, result: dict[str, Any], model: str | None = None) -> SubmitOut:
+def submit_task(user_id: str, task_id: str, result: dict[str, Any], model: str | None = None,
+                usage: dict[str, int] | None = None) -> SubmitOut:
     ctx(user_id)
-    o = queue.submit(user_id, task_id, result, model)
+    o = queue.submit(user_id, task_id, result, model, usage)
     ids = [t.id for t in o.follow_up][:FOLLOW_UP_MAX]          # the rest wait for next_tasks
     follow = queue.claim(user_id, task_ids=ids, limit=len(ids)) if ids else []
     refs = {k: o.task.parent_ref[k] for k in ("answer_id", "caveats", "proposal_id", "correction")

@@ -247,6 +247,34 @@ def restore_cmd(backup_dir: str, as_user: str = typer.Option(..., "--as", help="
         raise typer.Exit(2)
 
 
+quality_app = typer.Typer(no_args_is_help=True, help="Quality: expectations, recordings, runs (Phase 9)")
+app.add_typer(quality_app, name="quality")
+
+
+@quality_app.command("check")
+def quality_check_cmd(set_file: str):
+    """Load an expectations set and report problems (nothing is run)."""
+    from kb.quality.expect import ExpectationError, load
+    try:
+        s = load(set_file)
+    except ExpectationError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1)
+    print(json.dumps({"set": s.set, **s.count()}, indent=2))
+
+
+@quality_app.command("record")
+def quality_record_cmd(user_id: str, set_file: str,
+                       out: str = typer.Option(None, "--out", help="default: <set>.recording.json beside the set")):
+    """Save the AI's answers from a user's run (done tasks and recorded answers) as the set's recording."""
+    from kb.quality import expect, record
+    s = expect.load(set_file)
+    rec = record.record(user_id, s)
+    path = record.save(rec, out or Path(set_file).with_suffix(".recording.json"))
+    print(json.dumps({"path": str(path), "answers": rec.counts(), "ids": len(rec.ids), "skipped": rec.skipped},
+                     indent=2))
+
+
 connectors_app = typer.Typer(no_args_is_help=True, help="Connectors (pull new items from a source)")
 app.add_typer(connectors_app, name="connectors")
 

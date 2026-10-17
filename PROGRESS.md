@@ -265,7 +265,15 @@ agent (needs the owner's Claude account). Tests: 90.
   operations naming entries (@Name, @fact, @from, @event). Personal set in the repo (`quality/personal/`: the 27
   fictional notes, 99 message checks, 22 questions incl. timeline, 10 corrections); business set outside the repo
   (`samples/quality/`: 55 checks, 10 questions, 1 correction). Sample reading shared (`kb/quality/samples.py`) (14 tests)
-- ☐ 2–5. See plan 9.8
+- ☑ 2. Recordings (`kb/quality/record.py`, `kb quality record <user> <set>`): the AI's answers kept under keys that
+  survive a replay (per message for triage / extraction — batches split — per name pair for duplicate checks, per
+  question for answers, all answers to a question in order); ids inside answers saved with what they stood for
+  (entry, message, fact, event, schedule); an id-free digest of each input to spot "input changed". Tasks keep
+  tokens when the executor reports them (`usage` on submit_task). First recordings from `samples`: personal (27
+  triage, 24 extractions, 3 duplicate verdicts, 18 questions; in the repo) and business (27, 26, 10, 10; outside).
+  T6 has no recorded answer (answered without record_answer in Phase 7). Business thread 04 check removed (an open
+  investigation: storing nothing is fine) (4 tests)
+- ☐ 3–5. See plan 9.8
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors ·

@@ -131,7 +131,8 @@ def check_result(t: LLMTask, result: dict) -> list[str]:
     return k.validate(result, t) if k else [f"task kind {t.kind!r} is no longer registered"]
 
 
-def submit(user_id: str, task_id: str, result: dict, model: str | None = None) -> SubmitOutcome:
+def submit(user_id: str, task_id: str, result: dict, model: str | None = None,
+           usage: dict[str, int] | None = None) -> SubmitOutcome:
     """Validate and record a result; run the kind's next step. Invalid results leave the task claimed."""
     tp = TaskPaths.for_user(user_id)
     now = timeutil.now_utc()
@@ -154,6 +155,7 @@ def submit(user_id: str, task_id: str, result: dict, model: str | None = None) -
             raise KbError("validation", "result rejected: " + "; ".join(errors),
                           "fix the result to match output_schema and submit again before the lease ends")
         t.status, t.result, t.model, t.done_at = "done", result, model, now
+        t.usage = {k: int(v) for k, v in (usage or {}).items() if k in ("input", "output") and int(v) >= 0} or None
         _finish(tp, t)
     k = kinds_mod.get(t.kind)
     try:

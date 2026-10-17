@@ -310,6 +310,17 @@ claims) · **Date:** 2026-10-16 · **Plan:** Phase 4
 3. When it is unclear whether something was never true or is just no longer true, the AI asks the owner one short
    question instead of guessing. **Accepted 2026-10-17.**
 
+## D-033 — Phase 7 specification: the timeline
+
+**Status:** pending review (one at a time with the owner) · **Date:** 2026-10-17 · **Plan:** Phase 7
+
+1. Planned events are stored as planned; once their date passes they are not assumed to have happened — shown as
+   "was planned, not confirmed" until a later message or the owner settles them.
+2. Recurring things are one schedule with a rule ("monthly: 2nd thu"), not one event per occurrence; the timeline
+   works out the dates when asked; a change ends the old schedule and starts a new one.
+3. A fact that ended at an unknown date ("my old job") is stored as "ended by <message date>" rather than current.
+4. A starter list of event kinds; new kinds need the owner's approval, like new entity types.
+
 ---
 
 ## Open (from plan Appendix D)

@@ -2014,7 +2014,96 @@ disputed messages; undo of each operation; test case written; material returned 
 
 ---
 
-# Appendix A — Phases 7–13 (summaries; each is specified in full before it is built)
+# Phase 7 — Timeline
+
+**Goal:** memory knows **what happened, what is planned and what recurs** — not only who met whom. Meetings, calls,
+meals, trips, visits, celebrations, appointments; planned ones that may or may not happen; recurring schedules
+("book club, second Thursday"); and facts that ended at an unknown date ("my old job at Northwind"). Questions like
+"when did I last see Dev?", "how often do we play basketball?", "what's coming up with Claire?", "what happened on
+Friday?" are answered from the timeline.
+
+**Done when:** "Claire and the kids are visiting over Thanksgiving" is a **planned** visit on 2026-11-26 (not an
+encounter that happened); "had a great Thanksgiving with Claire" afterwards turns it into one that happened; "book
+club moved to the second Thursday" is a schedule whose next dates the timeline can list; "my old job at Northwind"
+is a works_at fact that **ended by** the message date; `timeline(period, kinds, entity)` and the question path
+answer "when last / how often / what's coming up / what happened on".
+
+## 7.1 Events, generalised (`Event`, extends 1.1.4 — existing events stay valid)
+
+| field | meaning |
+|---|---|
+| `kind` | encounter, meeting, call, meal, trip, visit, celebration, appointment, email_exchange, run, other — plus kinds the owner approves (like entity types, D-015) |
+| `title` | short text ("Thanksgiving visit", "Q3 review call") |
+| `occurred_on` / `ends_on` | partial dates; `at` time of day when known |
+| `status` | `happened` · `planned` · `cancelled` |
+| `participants`, `place_id`, `context_id` | entities (the user included in their own) |
+| `series_id` | the schedule it is an occurrence of, if any |
+| `attributes`, `provenance` | as now |
+
+Monthly partitions and yearly archives as now (D-008); year summaries gain counts per kind.
+
+## 7.2 Planned events
+
+Extraction (prompt + checks) records future things as `planned` (code checks: an event dated after the message's
+reference date is planned; "visiting over Thanksgiving" → the date by code where possible). A later message that
+describes the same event (same kind or compatible, overlapping participants, date within 3 days) **marks it
+happened** instead of adding a second one (like claims, Phase 4). "It got cancelled" → `cancelled`. A planned event
+whose date has passed stays planned and is shown as "was planned — not confirmed" until a message or the owner
+settles it; corrections gain `event_happened` / `event_cancelled` operations.
+
+## 7.3 Recurring schedules (`Series`, `knowledge/events/series/`)
+
+A schedule is a record of its own: `{id, title, kind, rule, participants, place_id, context_id, valid_from,
+valid_to, provenance}` with a small **rule** language: `weekly: tue 19:00` · `monthly: 2nd thu` · `monthly: day 1` ·
+`yearly: 03-14` (birthdays, anniversaries). A change ("moved to the second Thursday") ends the old series and starts
+a new one (like a job change). The timeline **projects** occurrences inside a period when asked; nothing is stored
+per occurrence (occurrences that are mentioned — "basketball tonight" — are ordinary events with `series_id`).
+
+## 7.4 Ended, date unknown
+
+`Link.ended_by` (partial date): the fact ended at the latest by then — "my old job at Northwind" in a 2026-08 note →
+`works_at Northwind, ended_by 2026-08`. Gather treats it as ended (5.4) and answers say "used to … (ended before
+<date>)". Extraction prompt and checks: past-tense relationships without an end date get `ended_by` = the reference
+date.
+
+## 7.5 The timeline tool and questions
+
+`timeline(since, until, kinds, entity, status)` → events (and projected schedule occurrences, marked as such) in date
+order, with counts per kind. The question path (Phase 5) uses it: `answer_shape` timeline / count, and a plan field
+`constraints.event_kinds`; gather includes events of every kind (not only encounters) and the next occurrences of
+schedules for "when is / what's coming up" questions.
+
+## 7.6 Tools
+
+| Tool | Purpose |
+|---|---|
+| `timeline(since, until, kinds, entity, status)` | what happened / is planned / recurs, in order |
+| `query_schema` (updated) | event kinds, `event_kinds` constraint |
+| `correction_schema` (updated) | `event_happened`, `event_cancelled`, `end_series` operations |
+
+## 7.7 Build steps
+
+1. Event model generalised; kinds registry (approval for new kinds); `Link.ended_by`; migration-free (defaults).
+2. Extraction: event kinds, planned status, ended_by — prompt + checks; planned → happened matching.
+3. Series: model, rule language, storage, projection; extraction of schedules; ending and replacing.
+4. `timeline` tool; gather / query plan support; answers ("was planned", "used to").
+5. Corrections for events and series; evaluation on samples (Claire's visit, book club, Northwind, basketball
+   Tuesdays) and new timeline questions; live check.
+
+## 7.8 Tests and acceptance
+
+Unit: event kinds and approvals; planned status by date; planned → happened matching (and not matching distant or
+different events); cancelled; rule parsing and projection (2nd Thursday, weekly, yearly, month ends); series replace;
+ended_by in gather; timeline filters and counts.
+
+- [ ] Events of every kind, planned / happened / cancelled; planned ones settled by later messages.
+- [ ] Recurring schedules with projected dates; changes replace the schedule.
+- [ ] Facts that ended at an unknown date are not current.
+- [ ] Timeline tool and questions: when last, how often, what's coming up, what happened on.
+
+---
+
+# Appendix A — Phases 8–13 (summaries; each is specified in full before it is built)
 
 ## A.4 Extraction and review (Phase 4)
 
@@ -2030,12 +2119,7 @@ Specified in full in Phase 6 above.
 
 ## A.7 Timeline (Phase 7)
 
-Generalize `Event` from person encounters to anything that happened: `kind ∈ encounter | meeting | call | meal |
-email_exchange | trip | run | custom`, participants, place, context, duration, source ids. Written by extraction and
-by connectors (calendar entries, call metadata) without deep extraction. Monthly partitions as now; per-year
-summaries per participant and per kind; tools `timeline(period, kinds, entity)` and question-plan support for
-"how often / when did I last / what happened on". The schema of kinds is extensible like entity types (D-015
-approval).
+Specified in full in Phase 7 above.
 
 ## A.8 Connectors (Phase 8)
 

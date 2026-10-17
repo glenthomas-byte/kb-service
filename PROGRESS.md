@@ -196,7 +196,11 @@ agent (needs the owner's Claude account). Tests: 90.
   later ("until 2026-11"); confirmed detail claims leave the unconfirmed list; merges carry detail claims and their
   waiting items over, and encounters of merged entries count for the kept one (1 test)
 
+## Phase 7 — Timeline ◐
+- ☑ 0. Specified in full (plan Phase 7, 7.1–7.8); choices for review in D-033
+- ☐ 1–5. See plan 7.7
+
 ## Later phases (summaries in the plan, Appendix A)
-7 Timeline · 8 Connectors · 9 Quality ·
+8 Connectors · 9 Quality ·
 10 Background jobs and schema governance · 11 Web app · 12 Server AI executor (optional) · 13 Scale and operations.
 Deferred: chat channels, voice client.

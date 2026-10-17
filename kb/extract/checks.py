@@ -152,8 +152,15 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
                     pl.from_ref, pl.to_ref = pl.to_ref, pl.from_ref
                     note(item, "direction", "fixed", f"{lt} goes {d.get('from')} → {d.get('to')}: reversed")
                 else:
-                    note(item, "direction", "dropped", f"{lt} cannot link {fa} to {ta}")
-                    continue
+                    bad = [(side, t_) for side, t_ in (("from", fa), ("to", ta))
+                           if t_ != "unclassified" and not ok_end(t_, side)]
+                    if len(bad) == 1 and bad[0][1] in schema.entity_types:   # only a widening is missing
+                        pl.hold = "endpoint_not_allowed"
+                        note(item, "endpoint_not_allowed", "held", f"{lt} does not allow {bad[0][1]} at its "
+                                                                   f"{bad[0][0]} end; waits for the owner to widen it")
+                    else:
+                        note(item, "direction", "dropped", f"{lt} cannot link {fa} to {ta}")
+                        continue
         # 7. dates
         resolved = dates.resolve(pl.when_text, ref)
         field = "valid_to" if pl.valid_to and not pl.valid_from else "valid_from"

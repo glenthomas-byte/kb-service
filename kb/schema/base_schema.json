@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.3.0",
   "entity_types": {
     "unclassified": {
       "reserved": true,
@@ -335,6 +335,40 @@
         "document"
       ],
       "attributes": {}
+    },
+    "derived_from": {
+      "from": [
+        "table",
+        "metric"
+      ],
+      "to": [
+        "table",
+        "metric"
+      ],
+      "attributes": {},
+      "description": "built from another table or metric (lineage)"
+    },
+    "reads_from": {
+      "from": [
+        "process",
+        "step"
+      ],
+      "to": [
+        "table"
+      ],
+      "attributes": {},
+      "description": "a process or step reads this table"
+    },
+    "writes_to": {
+      "from": [
+        "process",
+        "step"
+      ],
+      "to": [
+        "table"
+      ],
+      "attributes": {},
+      "description": "a process or step writes this table"
     }
   },
   "attribute_types": [
@@ -361,7 +395,13 @@
       "employed_by": "works_at",
       "belongs_to": "member_of",
       "attended": "member_of",
-      "met": "encountered"
+      "met": "encountered",
+      "defined_in": "defined_by",
+      "built_from": "derived_from",
+      "sourced_from": "derived_from",
+      "loads_into": "writes_to",
+      "reads": "reads_from",
+      "writes": "writes_to"
     },
     "event_kinds": {
       "lunch": "meal",

@@ -103,6 +103,15 @@ def test_types_synonyms_new_types_and_directions(schema):
             ("unused_entity", "dropped")} <= set(rules(p))
 
 
+def test_one_end_not_allowed_waits_for_a_widening(schema):
+    """Phase 10 (D-034 item 4): when only one end's kind is not allowed, the fact waits for the owner to widen the
+    relation instead of being dropped; both ends wrong is still dropped."""
+    text = "Dev knows the Tuesday night basketball league well."
+    p = checks.run(prop(links=[lk(DEV, "knows", LEAGUE, "Dev knows the Tuesday night basketball league")]),
+                   _input(text), schema)
+    assert p.links[0].hold == "endpoint_not_allowed" and ("endpoint_not_allowed", "held") in rules(p)
+
+
 def test_wrong_retraction_is_refused(schema):
     """Prototype error #1: 'Actually Theo moved from Dallas, not Austin' retracted Theo's league membership."""
     text = "Actually Theo moved from Dallas, not Austin. Dev left Rail Company in September."

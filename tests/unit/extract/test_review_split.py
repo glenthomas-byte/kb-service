@@ -177,9 +177,16 @@ def test_new_entity_type_waits_and_retypes_on_approval(user, world):
     assert len(sp.source_ids) == 2 and "extraction:waits_for_new_type" in w   # the second suggestion joined
     r = review.confirm(user, sp.id)
     assert sum("unclassified → pet" in x for x in r.warnings) == 2
-    assert any("still waits" in x for x in r.warnings)                # related_to does not allow a pet: owner decides
-    assert node(user, rex_id).type == "pet" and node(user, rex_id).name == "Rex"      # old id redirects
+    assert any("still waits: related_to must allow pet" in x for x in r.warnings)   # a widening is suggested
+    assert node(user, rex_id).type == "pet" and node(user, rex_id).id == rex_id       # re-typed in place
     assert {l.to_type for l in node(user, e["dev"].id).links if l.type == "owns"} == {"pet"}
+    w = waiting(user)
+    widen = next(q for q in w.values() if q.kind == "schema")
+    assert widen.schema_change == {"add_link_endpoint": {"link_type": "related_to", "side": "to", "entity_type": "pet"}}
+    assert "extraction:waits_for_new_type,waits_for_widening" in w
+    r = review.confirm(user, widen.id)                                 # the owner widens it: the fact is stored
+    assert any("held fact released" in x for x in r.warnings)
+    assert any(l.type == "related_to" and l.to_type == "pet" for l in node(user, e["dev"].id).links)
 
 
 def test_new_relation_type_waits_for_the_schema(user, world):

@@ -283,8 +283,10 @@ def _bump(version: str) -> str:
 def _apply_schema_change(ext: dict, change: dict) -> dict:
     ext = {"base_version": ext.get("base_version"), "version": ext.get("version", "0"),
            "entity_types": dict(ext.get("entity_types") or {}), "link_types": dict(ext.get("link_types") or {}),
-           "synonyms": ext.get("synonyms") or {"entity_types": {}, "link_types": {}},
-           "event_kinds": dict(ext.get("event_kinds") or {})}
+           "synonyms": {k: dict(v) for k, v in (ext.get("synonyms") or {}).items()},
+           "event_kinds": dict(ext.get("event_kinds") or {}),
+           "link_endpoints": {k: {s: list(v.get(s) or []) for s in ("from", "to")}
+                              for k, v in (ext.get("link_endpoints") or {}).items()}}
     if "add_entity_type" in change:
         d = change["add_entity_type"]
         ext["entity_types"][d["name"]] = {"attributes": dict(d.get("attributes") or {})}
@@ -299,6 +301,39 @@ def _apply_schema_change(ext: dict, change: dict) -> dict:
         d = change["add_link_type"]
         ext["link_types"][d["name"]] = {"from": list(d["from"]), "to": list(d["to"]),
                                         "attributes": dict(d.get("attributes") or {})}
+    elif "add_link_endpoint" in change:                  # widening (Phase 10, D-034 item 4)
+        d = change["add_link_endpoint"]
+        sides = ext["link_endpoints"].setdefault(d["link_type"], {"from": [], "to": []})
+        if d["entity_type"] not in sides[d["side"]]:
+            sides[d["side"]].append(d["entity_type"])
+    elif "rename" in change:                             # only the owner's own terms; the old name stays a synonym
+        d = change["rename"]
+        kind, a, b = d["kind"], d["from"], d["to"]
+        syn = ext["synonyms"]
+        if kind == "entity_type":
+            if a not in ext["entity_types"]:
+                raise KeyError(f"{a!r} is not one of your own types (the shared vocabulary cannot be renamed)")
+            ext["entity_types"][b] = ext["entity_types"].pop(a)
+            for lt in [*ext["link_types"].values(), *ext["link_endpoints"].values()]:
+                for side in ("from", "to"):
+                    lt[side] = [b if t == a else t for t in lt.get(side, [])]
+            syn["entity_types"] = {**{k: (b if v == a else v) for k, v in syn.get("entity_types", {}).items()}, a: b}
+        elif kind == "link_type":
+            if a not in ext["link_types"]:
+                raise KeyError(f"{a!r} is not one of your own relations (the shared vocabulary cannot be renamed)")
+            ext["link_types"][b] = ext["link_types"].pop(a)
+            if a in ext["link_endpoints"]:
+                ext["link_endpoints"][b] = ext["link_endpoints"].pop(a)
+            syn["link_types"] = {**{k: (b if v == a else v) for k, v in syn.get("link_types", {}).items()}, a: b}
+        elif kind == "attribute":
+            t = (ext["entity_types"].get(d.get("type", "")) or {}).get("attributes") or {}
+            if a not in t:
+                raise KeyError(f"{d.get('type')}.{a} is not one of your own details (the shared vocabulary cannot "
+                               f"be renamed)")
+            t[b] = t.pop(a)
+            syn["attributes"] = {**syn.get("attributes", {}), f"{d['type']}.{a}": b}
+        else:
+            raise KeyError(f"rename kind must be entity_type, link_type or attribute, not {kind!r}")
     ext["version"] = _bump(ext["version"])
     return ext
 
@@ -322,8 +357,12 @@ def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, 
             registry.merge(registry.load_base(), registry.Schema.from_dict(new_ext))
         except (registry.SchemaError, KeyError) as e:
             raise KbError("validation", f"schema change cannot be applied: {e}") from None
-        done = p.model_copy(update={"status": "confirmed", "decided_at": now, "decided_by": by, "outcome": {}})
-        r = _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, schema_update=new_ext, proposals_update=[done]))
+        cs = CommitSet(user_id=user_id, reason=p.id, by=by, schema_update=new_ext)
+        moved = _rename_migration(c, (p.schema_change or {}).get("rename"), cs)
+        done = p.model_copy(update={"status": "confirmed", "decided_at": now, "decided_by": by,
+                                    "outcome": {"migrated": moved} if moved else {}})
+        cs.proposals_update = [done]
+        r = _commit(c, cs)
         warnings = _after_schema(user_id, p, by)
         return ConfirmOut(proposal_id=p.id, status="confirmed", git_sha=r.sha, feed_seq_range=r.feed_seq_range,
                           warnings=warnings)
@@ -413,8 +452,11 @@ def _after_schema(user_id: str, sp: Proposal, by: str) -> list[str]:
         for path in sorted(folder.rglob("*.json")) if folder.exists() else []:
             e = nodes._read(path)
             if not e.tombstone and e.attributes.get("suggested_type") == name:
-                new = retype(user_id, e.id, name, by)
-                out.append(f"{e.name}: unclassified → {name} ({new})")
+                try:
+                    retype(user_id, e.id, name, by="job")
+                    out.append(f"{e.name}: unclassified → {name}")
+                except KbError as err:                 # a fact on it would break: kept unclassified, owner decides
+                    out.append(f"{e.name} stays unclassified: {err.message}")
     if "add_event_kind" in change:                      # events kept as "other" take the approved kind
         from kb.schema.models import Event
         from kb.store import events as events_mod
@@ -426,36 +468,90 @@ def _after_schema(user_id: str, sp: Proposal, by: str) -> list[str]:
         if moved:
             _commit(c, CommitSet(user_id=user_id, reason=f"event kind {name}", by=by, events_append=moved))
             out.append(f"{len(moved)} event(s): other → {name}")
+    c = ctx(user_id)
     for q in _open_targets(c, "extraction", lambda t: t.get("after_schema") == sp.id):
+        gap = next((g for pl in q.links if (g := endpoint_gap(c, pl.type, pl.from_ref, pl.to_ref))), None)
+        if gap:                                  # e.g. related_to does not allow a pet yet: suggest widening it
+            w = schema_propose(user_id, {"add_link_endpoint": gap}, reason="a fact waits for it", by="job",
+                               source_ids=q.source_ids)
+            save_proposals(user_id, [q.model_copy(update={"target": {**(q.target or {}), "after_schema": w.proposal_id},
+                                                          "flags": sorted({*q.flags, "waits_for_widening"})})], by)
+            out.append(f"held fact {q.id} still waits: {gap['link_type']} must allow {gap['entity_type']} "
+                       f"(suggested: {w.proposal_id})")
+            continue
         try:
             confirm(user_id, q.id, by=by)
             out.append(f"held fact released: {q.id}")
-        except KbError as e:                     # e.g. the relation does not allow the new type: owner decides
+        except KbError as e:
             out.append(f"held fact {q.id} still waits: {e.message}")
     return out
 
 
+def endpoint_gap(c: UserCtx, link_type: str, from_id: str, to_id: str) -> dict | None:
+    """The one change that lets this relation link these two entries, if only a widening is missing."""
+    d = c.schema.link_types.get(link_type)
+    if not d:
+        return None
+    for side, i in (("from", from_id), ("to", to_id)):
+        try:
+            t = nodes.load_node(c.kp, i).type
+        except (nodes.NodeNotFound, ValueError):
+            continue
+        if t != "unclassified" and "*" not in d[side] and t not in d[side]:
+            return {"link_type": link_type, "side": side, "entity_type": t}
+    return None
+
+
+def _rename_migration(c: UserCtx, d: dict | None, cs: CommitSet) -> int:
+    """Stored data follows a rename in the same commit as the schema change (plan 10.2). Returns entries/facts moved."""
+    if not d:
+        return 0
+    kind, a, b = d["kind"], d["from"], d["to"]
+    if kind == "entity_type":
+        cs.retype = {i: b for i, t in nodes.read_ids(c.kp).items() if t == a}
+        cs.reembed_entity_ids = list(cs.retype)
+        return len(cs.retype)
+    seen: dict[str, Link] = {}
+    for path in nodes.iter_node_paths(c.kp):           # a rare, owner-approved change: a full pass is fine
+        e = nodes._read(path)
+        if kind == "link_type":
+            for l in e.links:
+                if l.type == a:
+                    seen.setdefault(l.id, l.model_copy(update={"type": b}))
+        elif e.type == d["type"] and not e.tombstone and (a in e.attributes or a in (e.claims or {})):
+            attrs = {(b if k == a else k): v for k, v in e.attributes.items()}
+            claims = {(b if k == a else k): v for k, v in e.claims.items()} if e.claims else e.claims
+            cs.entities_upsert.append(e.model_copy(update={"attributes": attrs, "claims": claims, "links": []}))
+    cs.links_upsert = list(seen.values())
+    return len(cs.links_upsert) + len(cs.entities_upsert)
+
+
 def retype(user_id: str, node_id: str, new_type: str, by: str = "user") -> str:
-    """Give an entry a new type: a new entry of that type takes its name, details and facts, and the old id points
-    to it (as a merge does), so links, mentions and lookups follow."""
+    """Give an entry a new type in place (Phase 10, plan 10.2): same id; its files, the ids map, the name index, its
+    vector and the type on every fact (both ends) change in one commit."""
     c = ctx(user_id)
     old = _node(c, node_id)
-    if new_type not in c.schema.entity_types:
+    if new_type not in c.schema.entity_types or new_type == "unclassified":
         raise KbError("validation", f"unknown type {new_type!r}")
+    if old.type == new_type:
+        return old.id
     now = timeutil.now_utc()
     attrs = {k: v for k, v in old.attributes.items() if k != "suggested_type"}
-    new = Entity(id=uuid7(), type=new_type, name=old.name, aliases=old.aliases, attributes=attrs,
-                 free_attributes=old.free_attributes, summary=old.summary, claims=old.claims,
-                 schema_version=c.schema.schema_version, created_at=now, updated_at=now, provenance=old.provenance)
-    detach, upsert = [], []
-    for l in old.links:
-        detach.append((old.id, l.id))
-        upsert.append(_repoint(l, old.id, new))
-    gone = old.model_copy(update={"tombstone": True, "merged_into": new.id, "updated_at": now, "links": []})
-    _commit(c, CommitSet(user_id=user_id, reason=f"retype {old.id}", by=by, entities_upsert=[new, gone],
-                         links_detach=detach, links_upsert=upsert, reembed_entity_ids=[new.id],
-                         refresh_summaries=True))
-    return new.id
+    known = c.schema.entity_types[new_type].get("attributes", {})
+    free = {**old.free_attributes, **{k: v for k, v in attrs.items() if k not in known}}
+    new = old.model_copy(update={"type": new_type, "attributes": {k: v for k, v in attrs.items() if k in known},
+                                 "free_attributes": free, "updated_at": now,
+                                 "schema_version": c.schema.schema_version})
+    try:
+        _commit(c, CommitSet(user_id=user_id, reason=f"retype {old.id} {old.type} → {new_type}", by=by,
+                             retype={old.id: new_type}, entities_upsert=[new], reembed_entity_ids=[old.id],
+                             refresh_summaries=True))
+    except KbError as e:
+        if "breaks a fact" in e.message:
+            raise KbError("conflict", e.message, "widen the relation first (schema_propose add_link_endpoint)") \
+                from None
+        raise
+    return old.id
 
 
 class RejectOut(BaseModel):
@@ -491,7 +587,12 @@ def reject(user_id: str, proposal_id: str, reason: str | None = None, save_test_
                       source_ids=p.source_ids, expected={"rejected": True, "reason": reason, "proposal": dump(p)},
                       created_from=p.id, schema_version=c.schema.schema_version,
                       prompt_version=p.prompt_version or "none", created_at=now)
-    _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, proposals_update=[done], tests_upsert=[tc] if tc else []))
+    waiting = [q.model_copy(update={"status": "rejected", "decided_at": now, "decided_by": by,
+                                    "edits": {"reason": f"waited for {p.id}, which was rejected"}})
+               for q in _open_targets(c, "extraction", lambda t: t.get("after_schema") == p.id)] \
+        if p.kind == "schema" else []
+    _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, proposals_update=[done, *waiting],
+                         tests_upsert=[tc] if tc else []))
     still_open = {sid for q in _all_proposals(c) if q.status == "open" for sid in q.source_ids}
     to_archive = [sid for sid in p.source_ids if sid not in still_open]
     _archive_sources(c, to_archive, None, by)
@@ -840,15 +941,31 @@ class SchemaProposeOut(BaseModel):
     joined_existing: bool = False
 
 
-def schema_propose(user_id: str, change: dict, reason: str | None = None, by: str = "user") -> SchemaProposeOut:
+SCHEMA_KINDS = ("add_entity_type", "add_attribute", "add_link_type", "add_event_kind", "add_link_endpoint", "rename")
+
+
+def schema_propose(user_id: str, change: dict, reason: str | None = None, by: str = "user",
+                   source_ids: list[str] | None = None) -> SchemaProposeOut:
     c = ctx(user_id)
-    kinds = [k for k in ("add_entity_type", "add_attribute", "add_link_type", "add_event_kind", "rename")
-             if k in change]
+    kinds = [k for k in SCHEMA_KINDS if k in change]
     if len(kinds) != 1:
-        raise KbError("validation", "change must contain exactly one of add_entity_type, add_attribute, "
-                                    "add_link_type, add_event_kind, rename")
+        raise KbError("validation", f"change must contain exactly one of {', '.join(SCHEMA_KINDS)}")
+    if kinds[0] == "add_link_endpoint":
+        d = change["add_link_endpoint"] or {}
+        lt = c.schema.link_types.get(d.get("link_type", ""))
+        if lt is None or d.get("side") not in ("from", "to") or d.get("entity_type") not in c.schema.entity_types:
+            raise KbError("validation", "add_link_endpoint needs an existing link_type, side from|to and an existing "
+                                        "entity_type")
+        if "*" in lt[d["side"]] or d["entity_type"] in lt[d["side"]]:
+            raise KbError("conflict", f"{d['link_type']} already allows {d['entity_type']} at its {d['side']} end")
     if kinds[0] == "rename":
-        raise KbError("not_ready", "renames need migrations (Phase 9)")
+        d = change["rename"] or {}
+        pool = {"entity_type": c.schema.entity_types, "link_type": c.schema.link_types,
+                "attribute": c.schema.entity_types.get(d.get("type", ""), {}).get("attributes", {})}.get(d.get("kind"))
+        if pool is not None and d.get("to") in pool:
+            raise KbError("conflict", f"{d.get('to')!r} is already in use")
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", str(d.get("to", ""))):
+            raise KbError("validation", "the new name must be lower_case_with_underscores")
     try:
         candidate = _apply_schema_change(registry.load_user(c.kp.root).to_dict(), change)
         registry.merge(registry.load_base(), registry.Schema.from_dict(candidate))
@@ -864,8 +981,10 @@ def schema_propose(user_id: str, change: dict, reason: str | None = None, by: st
         if p.status == "open" and p.kind == "schema" and p.schema_change == change:
             return SchemaProposeOut(proposal_id=p.id, preview=preview, joined_existing=True)
     now = timeutil.now_utc()
-    flag = {"add_entity_type": "new_entity_type", "add_event_kind": "new_event_kind"}.get(kinds[0], "schema_change")
-    prop = Proposal(id=uuid7(), kind="schema", origin="user", source_ids=[], flags=[flag], created_at=now,
+    flag = {"add_entity_type": "new_entity_type", "add_event_kind": "new_event_kind",
+            "add_link_endpoint": "widen_relation", "rename": "rename"}.get(kinds[0], "schema_change")
+    prop = Proposal(id=uuid7(), kind="schema", origin="user" if by == "user" else "job",
+                    source_ids=list(source_ids or []), flags=[flag], created_at=now,
                     schema_change=change, edits={"reason": reason} if reason else None)
     _commit(c, CommitSet(user_id=user_id, reason=prop.id, by=by, proposals_update=[prop]))
     return SchemaProposeOut(proposal_id=prop.id, preview=preview)

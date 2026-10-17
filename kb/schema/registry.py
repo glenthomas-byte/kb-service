@@ -1,7 +1,8 @@
 """Schema registry (plan 1.2): base schema + per-user extension, merged; validation of entities and links.
 
-The extension (`knowledge/schema.json`) may add entity types, link types, attributes and synonyms; it may never
-remove or redefine base definitions, and may not touch the reserved `unclassified` type.
+The extension (`knowledge/schema.json`) may add entity types, link types, attributes and synonyms, and widen a
+relation to more kinds of entry (`link_endpoints`, Phase 10); it may never remove or redefine base definitions,
+and may not touch the reserved `unclassified` type.
 """
 import json
 import re
@@ -27,9 +28,10 @@ class Schema:
     entity_types: dict[str, dict] = field(default_factory=dict)
     link_types: dict[str, dict] = field(default_factory=dict)
     synonyms: dict[str, dict[str, str]] = field(default_factory=lambda: {"entity_types": {}, "link_types": {},
-                                                                        "event_kinds": {}})
+                                                                        "event_kinds": {}, "attributes": {}})
     event_kinds: dict[str, dict] = field(default_factory=dict)              # Phase 7 (D-033)
     base_version: str | None = None           # extensions only
+    link_endpoints: dict[str, dict[str, list[str]]] = field(default_factory=dict)   # extensions only: widenings
 
     @classmethod
     def from_dict(cls, d: dict) -> "Schema":
@@ -38,14 +40,19 @@ class Schema:
                    link_types=dict(d.get("link_types") or {}),
                    synonyms={"entity_types": dict(syn.get("entity_types") or {}),
                              "link_types": dict(syn.get("link_types") or {}),
-                             "event_kinds": dict(syn.get("event_kinds") or {})},
-                   event_kinds=dict(d.get("event_kinds") or {}), base_version=d.get("base_version"))
+                             "event_kinds": dict(syn.get("event_kinds") or {}),
+                             "attributes": dict(syn.get("attributes") or {})},
+                   event_kinds=dict(d.get("event_kinds") or {}), base_version=d.get("base_version"),
+                   link_endpoints={k: {s: list(v.get(s) or []) for s in ("from", "to")}
+                                   for k, v in (d.get("link_endpoints") or {}).items()})
 
     def to_dict(self) -> dict:
         out = {"version": self.version, "entity_types": self.entity_types, "link_types": self.link_types,
                "synonyms": self.synonyms, **({"event_kinds": self.event_kinds} if self.event_kinds else {})}
         if self.base_version is not None:
             out["base_version"] = self.base_version
+        if self.link_endpoints:
+            out["link_endpoints"] = self.link_endpoints
         return out
 
 
@@ -93,16 +100,28 @@ def merge(base: Schema, ext: Schema) -> MergedSchema:
             m.entity_types[name] = {"attributes": {a: _check_attr_type(t, f"{name}.{a}")
                                                    for a, t in (d.get("attributes") or {}).items()}}
     for name, d in ext.link_types.items():
-        if name in m.link_types:
-            if set(d.get("from", [])) != set(m.link_types[name]["from"]) or set(d.get("to", [])) != set(m.link_types[name]["to"]):
-                raise SchemaError(f"extension redefines the endpoints of link type {name}")
+        if name in m.link_types:          # the same name in the base (e.g. added there later): the owner's kinds of
+            for end in ("from", "to"):    # entry are kept as a widening; the base's are never removed
+                have = m.link_types[name][end]
+                if "*" not in have:
+                    m.link_types[name][end] = [*have, *(t for t in d.get(end, []) if t not in have)]
             for a, t in (d.get("attributes") or {}).items():
                 m.link_types[name].setdefault("attributes", {})[a] = _check_attr_type(t, f"{name}.{a}")
         else:
             m.link_types[name] = {"from": list(d["from"]), "to": list(d["to"]),
                                   "attributes": {a: _check_attr_type(t, f"{name}.{a}")
                                                  for a, t in (d.get("attributes") or {}).items()}}
-    for kind in ("entity_types", "link_types", "event_kinds"):
+    for name, sides in ext.link_endpoints.items():   # widenings: a relation may link more kinds of entry
+        if name not in m.link_types:
+            raise SchemaError(f"widening an unknown link type {name!r}")
+        for end in ("from", "to"):
+            have = m.link_types[name][end]
+            for t in sides.get(end, []):
+                if t == "unclassified":
+                    raise SchemaError("a relation cannot be widened to 'unclassified'")
+                if "*" not in have and t not in have:
+                    m.link_types[name][end] = have = [*have, t]
+    for kind in ("entity_types", "link_types", "event_kinds", "attributes"):
         m.synonyms.setdefault(kind, {}).update(ext.synonyms.get(kind, {}))
     for name, d in m.link_types.items():          # endpoints must be existing types (or "*")
         for end in ("from", "to"):
@@ -170,7 +189,9 @@ def validate_entity(e: Entity, schema: MergedSchema) -> tuple[Entity, list[str]]
         raise SchemaError(f"entity {e.id}: unknown type {e.type!r}")
     typed = schema.entity_types[e.type].get("attributes", {})
     attrs, free = {}, dict(e.free_attributes)
+    syn = schema.synonyms.get("attributes", {})
     for k, v in e.attributes.items():
+        k = syn.get(f"{e.type}.{k}", k)                 # a renamed detail (Phase 10)
         if k in typed:
             attrs[k] = _coerce(v, typed[k], f"{e.type}.{k}")
         else:

@@ -74,16 +74,17 @@ def split(user_id: str, p: Proposal) -> tuple[Proposal, list[dict]]:
 def _schema_proposal(c, open_: list[Proposal], change: dict, source_ids: list[str], made: list[Proposal]) -> Proposal:
     """One open schema proposal per suggested name: repeats add their sources to it."""
     key = next(iter(change))
-    name = change[key]["name"]
+    same = (lambda d: d == change[key]) if key == "add_link_endpoint" else \
+        (lambda d: (d or {}).get("name") == change[key]["name"])
     for q in [*made, *open_]:
-        if q.kind == "schema" and q.status == "open" and (q.schema_change or {}).get(key, {}).get("name") == name:
+        if q.kind == "schema" and q.status == "open" and key in (q.schema_change or {}) and same(q.schema_change[key]):
             q.source_ids = sorted({*q.source_ids, *source_ids})
             if q not in made:
                 made.append(q)
             return q
     q = Proposal(id=uuid7(), kind="schema", origin="message", source_ids=list(source_ids), schema_change=change,
-                 flags=[{"add_entity_type": "new_entity_type", "add_event_kind": "new_event_kind"}.get(key,
-                                                                                                   "new_link_type")],
+                 flags=[{"add_entity_type": "new_entity_type", "add_event_kind": "new_event_kind",
+                         "add_link_endpoint": "widen_relation"}.get(key, "new_link_type")],
                  created_at=timeutil.now_utc())
     made.append(q)
     return q
@@ -124,6 +125,17 @@ def held_proposals(user_id: str, p: Proposal, held: list[dict], outcome: dict) -
                                          "to_ref": ids.get(pl.to_ref, pl.to_ref), "hold": None})
             made.append(Proposal(id=uuid7(), kind="extraction", links=[link], target={"after_schema": sp.id},
                                  flags=["waits_for_new_type"], **base))
+        elif k == "endpoint_not_allowed":               # a widening of the relation is suggested (D-034 item 4)
+            from kb.services.review import endpoint_gap
+            pl = h["link"]
+            a, b = ids.get(pl.from_ref, pl.from_ref), ids.get(pl.to_ref, pl.to_ref)
+            gap = endpoint_gap(c, pl.type, a, b)
+            if gap is None:
+                continue
+            sp = _schema_proposal(c, open_, {"add_link_endpoint": gap}, p.source_ids, made)
+            link = pl.model_copy(update={"from_ref": a, "to_ref": b, "hold": None})
+            made.append(Proposal(id=uuid7(), kind="extraction", links=[link], target={"after_schema": sp.id},
+                                 flags=["waits_for_widening"], **base))
         elif k == "new_link_type":
             pl = h["link"]
             a, b = ids.get(pl.from_ref, pl.from_ref), ids.get(pl.to_ref, pl.to_ref)

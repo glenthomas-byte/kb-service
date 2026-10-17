@@ -237,7 +237,14 @@ agent (needs the owner's Claude account). Tests: 90.
   → yearly summaries (people's `encounter_summary`, following merges) and the month's events (all versions)
   compressed into the archive; late events folded in on the next run; idempotent; events and answers identical
   before and after. Live on `samples`: August closed, 13 timeline items before and after (3 tests)
-- ☐ 3–5. See plan 10.5
+- ☑ 3. Vocabulary changes applied properly: entries are re-typed in place (same id; files, ids map, name index,
+  vector and the type on every fact at both ends change in one commit; refused with a reason if a fact would
+  break); relations widened by approval (`add_link_endpoint`), suggested automatically when a fact waits only for
+  that (after a new type is approved, or when one end's kind is not allowed) and the waiting facts released on
+  approval (let go if it is rejected); renames of the owner's own terms (old name kept as a synonym, data moved in
+  the same commit); base schema 1.3.0 (`derived_from`, `reads_from`, `writes_to`; `defined_in` → `defined_by`).
+  Live on a copy of `samples`: Biscuit re-typed to pet in place, related_to widened, pet → animal renamed (8 tests)
+- ☐ 4–5. See plan 10.5
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 9 Quality ·

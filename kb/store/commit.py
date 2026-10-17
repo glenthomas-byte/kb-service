@@ -47,6 +47,7 @@ class CommitSet(Model):
     feed: list[feed_mod.FeedEntry] = []         # empty → generated from the changes
     feed_extra: list[feed_mod.FeedEntry] = []   # appended to the generated entries (e.g. entity.split)
     reembed_entity_ids: list[str] = []
+    retype: dict[str, str] = {}                 # entity id → new type, changed in place (Phase 10, plan 10.2)
     refresh_summaries: bool = False             # rebuild the template summary of every entity this touches (4.7)
 
 
@@ -112,7 +113,28 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
         work[eid] = e
         return e
 
+    retyped: dict[str, str] = {}                  # entity id → its type before this commit
     try:
+        for eid, new_type in cs.retype.items():   # files move, link copies on both ends follow, ids stay
+            if new_type not in schema.entity_types or new_type == "unclassified":
+                raise CommitValidationError(f"entity {eid}: cannot re-type to {new_type!r}")
+            e = get(eid)
+            if e.type == new_type:
+                continue
+            retyped[eid] = e.type
+            work[eid] = e = e.model_copy(update={"type": new_type})
+            for l in list(e.links):
+                nl = l.model_copy(update={"from_type": new_type if l.from_id == eid else l.from_type,
+                                          "to_type": new_type if l.to_id == eid else l.to_type})
+                if l.status != Status.retracted:
+                    try:
+                        registry.validate_link(nl, schema)
+                    except registry.SchemaError as err:
+                        raise CommitValidationError(f"entity {eid}: re-typing to {new_type} breaks a fact: {err}") \
+                            from None
+                for x in {eid, l.from_id, l.to_id}:
+                    o = get(x)
+                    o.links = [nl if y.id == l.id else y for y in o.links]
         for e in cs.entities_upsert:
             v, w = registry.validate_entity(e, schema)
             warnings += w
@@ -124,9 +146,10 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
             old = before[v.id]
             if v.links:
                 warnings.append(f"entity {v.id}: links in entities_upsert are ignored; use links_upsert")
-            if old is not None and old.type != v.type:
+            if old is not None and old.type != v.type and cs.retype.get(v.id) != v.type:
                 raise CommitValidationError(f"entity {v.id}: type change {old.type} → {v.type} needs a migration")
-            v = v.model_copy(update={"links": list(old.links) if old else [],
+            cur = work.get(v.id, old)                    # a re-typed entry already carries its updated link copies
+            v = v.model_copy(update={"links": list(cur.links) if cur else [],
                                      "links_external": old.links_external if old else False})
             work[v.id] = v
 
@@ -203,6 +226,12 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
     if cs.schema_update is not None:
         staged.add_json(kp.schema, cs.schema_update)
     written = staged.run(fail_at)
+    for eid, old_type in retyped.items():            # the files under the old type folder go
+        op = nodes.locate(kp, eid, old_type, manifest)
+        for f in (op, op.with_suffix(".md"), op.with_name(f"{eid}.links.jsonl")):
+            if f.exists():
+                f.unlink()
+                written.append(f)
     if cs.events_append:
         written += events_mod.append_events(kp, cs.events_append)
 
@@ -214,6 +243,7 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
         for eid, e in work.items():
             old = before.get(eid)
             if old is None or names.keys_for(old) != names.keys_for(e) or old.tombstone != e.tombstone \
+                    or old.type != e.type \
                     or (old.summary or old.name)[:80] != (e.summary or e.name)[:80]:
                 names.update_files(kp, old, e, split, pending)
             ids[eid] = e.type
@@ -222,13 +252,15 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
 
         vec = EntityVectors(kp.vectors, embedder.model_name, embedder.dimensions)
         todo: list[tuple[Entity, str]] = []
+        for eid, old_type in retyped.items():
+            vec.delete(old_type, [eid])
         for eid, e in work.items():
             if e.tombstone:
                 vec.delete(e.type, [eid])
                 continue
             text = nodes.render_sidecar(e, names_of)
             old = before.get(eid)
-            changed = old is None or _sidecar_hash(nodes.render_sidecar(old, names_of)) != _sidecar_hash(text)
+            changed = old is None or eid in retyped or _sidecar_hash(nodes.render_sidecar(old, names_of)) != _sidecar_hash(text)
             if changed or eid in cs.reembed_entity_ids:
                 todo.append((e, text))
         if todo:
@@ -244,7 +276,11 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
         log.warning("derived update failed", user=cs.user_id, error=f"{type(e).__name__}: {e}")
 
     # ---------------------------------------------------------- 4. feed
-    entries = cs.feed or (_feed_for(cs, before, work, link_changes, now) + list(cs.feed_extra))
+    entries = cs.feed or (_feed_for(cs, before, work, link_changes, now) + list(cs.feed_extra)
+                          + [feed_mod.entry(feed_mod.FeedOp.entity_retyped, cs.by, now,
+                                            cs.reason if cs.proposals_update else None,
+                                            entity=eid, **{"from": t, "to": work[eid].type})
+                             for eid, t in retyped.items()])
     seq = feed_mod.append_feed(kp.feed, entries)
     written.append(kp.feed)
 
@@ -254,7 +290,10 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
         old = before.get(eid)
         was = old is not None and not old.tombstone
         now_live = not e.tombstone
-        if was and not now_live:
+        if was and now_live and old.type != e.type:
+            counts[old.type] -= 1
+            counts[e.type] += 1
+        elif was and not now_live:
             counts[e.type] -= 1
         elif now_live and not was:
             counts[e.type] += 1

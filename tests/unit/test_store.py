@@ -56,9 +56,9 @@ def test_schema_merge_and_validate():
         registry.validate_link(link(a, "works_at", b), m)          # works_at needs an organization
     with pytest.raises(registry.SchemaError):
         registry.validate_entity(ent("spaceship", "x"), m)
-    with pytest.raises(registry.SchemaError):
-        registry.merge(base, registry.Schema.from_dict({"version": "1", "link_types": {
-            "works_at": {"from": ["group"], "to": ["organization"]}}}))  # redefines endpoints
+    w = registry.merge(base, registry.Schema.from_dict({"version": "1", "link_types": {
+        "works_at": {"from": ["group"], "to": ["organization"]}}}))      # same name as the base: a widening (Phase 10)
+    assert w.link_types["works_at"]["from"] == ["person", "group"]
 
 
 def test_unclassified_link_endpoints():

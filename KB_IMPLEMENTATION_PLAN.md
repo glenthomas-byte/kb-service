@@ -2145,7 +2145,11 @@ and traced:
 
 New relations for the business data seen in the samples: `derived_from` (table / metric → table / metric),
 `reads_from` and `writes_to` (process / step → table), `defined_in` (metric / business_rule → document) — the
-schema proposals the prototype and the sample runs kept needing.
+schema proposals the prototype and the sample runs kept needing. *As built:* `defined_in` is a synonym of the existing
+`defined_by` (any → document) rather than a second relation with the same meaning; `built_from`/`sourced_from` →
+`derived_from`, `reads`/`writes`/`loads_into` → `reads_from`/`writes_to`. An owner's relation that the base later
+adds under the same name keeps the owner's kinds of entry as a widening (a base upgrade never breaks a user).
+Renames apply to the owner's own terms only; the shared vocabulary is not renamed per user.
 
 ## 10.4 Restore
 
@@ -2165,7 +2169,7 @@ schema proposals the prototype and the sample runs kept needing.
 
 - [ ] Jobs registered, idempotent, recorded; reminders and detail promotions reach the owner's list once.
 - [ ] Months close into summaries and archives with nothing lost (answers unchanged before/after).
-- [ ] Re-typing in place, widening relations and renames migrate existing data in one commit.
+- [x] Re-typing in place, widening relations and renames migrate existing data in one commit.
 - [ ] Backups made daily; a restore rebuilds an identical user.
 
 ---

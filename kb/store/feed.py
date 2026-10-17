@@ -16,6 +16,7 @@ class FeedOp(StrEnum):
     entity_merged = "entity.merged"
     entity_split = "entity.split"
     entity_tombstoned = "entity.tombstoned"
+    entity_retyped = "entity.retyped"                # the type changed in place (Phase 10)
     link_created = "link.created"
     link_closed = "link.closed"
     link_retracted = "link.retracted"

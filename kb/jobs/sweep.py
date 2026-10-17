@@ -109,6 +109,8 @@ def sweep(user_id: str, now=None, channel: str = "scheduler") -> SweepReport:
             with files.UserLock(c.cp.root):
                 content_store.vectors(c.cp, embedder()).hot_prune(timeutil.iso(now - timedelta(days=days)))
             r.traces_pruned = trace.prune(user_id)
+            from kb.retrieve import retrieve as retrieve_mod
+            retrieve_mod.prune(user_id, now)                        # answer material older than 7 days
             return f"recent-message vectors older than {days} days dropped; {r.traces_pruned} old traces removed"
 
         def connectors():

@@ -6,7 +6,9 @@ from fastapi import APIRouter, Body, Depends, Query
 
 from kb.api.deps import current_user, mcp
 from kb.extract.apply import ProposalEdits
+from kb.retrieve import retrieve as retrieve_mod
 from kb.retrieve.query_plan import QueryPlan
+from kb.retrieve.retrieve import Material
 from kb.schema.models import ContentPointer
 from kb.ingest.raw import RawItem
 from kb.services import ingest as ingest_svc
@@ -173,11 +175,17 @@ def ask_structured(plan: QueryPlan = Body(..., embed=True), search_messages: boo
     misc.not_ready("ask_structured", 5)
 
 
-@router.post("/retrieve", operation_id="retrieve", openapi_extra=RO,
-             summary="The material an answer would be built from, for a breakdown you supply — no server AI (Phase 5)")
-def retrieve(plan: QueryPlan = Body(..., embed=True), search_messages: bool = Body(True, embed=True),
+@router.post("/retrieve", operation_id="retrieve", response_model=Material, openapi_extra=mcp(read_only=True, idempotent=False),
+             summary="The material to answer a question from: the things meant, the facts that fit, encounters and "
+                     "message passages, each with an id to cite — no server AI")
+def retrieve(plan: QueryPlan = Body(..., embed=True, description="the question broken down (format: query_schema)"),
+             search_messages: bool = Body(True, embed=True, description="also search the original messages"),
+             wide: bool = Body(False, embed=True, description="second try: drop the relation / period / status "
+                                                             "filters and search all messages"),
              user: str = Depends(current_user)):
-    misc.not_ready("retrieve", 5)
+    """The default way to ask (D-031): break the question down with query_schema, call this, write the answer from
+    the returned items citing their ids, then call record_answer. Excluded facts are counted with their reasons."""
+    return retrieve_mod.retrieve(user, plan, search_messages, wide)
 
 
 @router.post("/search", operation_id="search", openapi_extra=RO, summary="Same as ask (the plan's original name)")

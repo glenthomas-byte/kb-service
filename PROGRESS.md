@@ -148,7 +148,11 @@ agent (needs the owner's Claude account). Tests: 90.
   the question, its expansions and the names found, inside received-time / channel / domain; messages involving the
   things asked about first, all messages below 3 passages (D-031 item 3); local cross-encoder re-ranking (fastembed
   `Xenova/ms-marco-MiniLM-L-6-v2`; `none` / `fake` settings); unprocessed messages marked (4 tests)
-- ☐ 5–8. See plan 5.11
+- ☑ 5. `retrieve` tool end to end (`kb/retrieve/retrieve.py`): breakdown → resolve → gather → message search →
+  material with citable ids (facts, encounters, passages), excluded-fact counts, notes, warnings, how_to; kept 7
+  days for citation checks (pruned by the sweep); live over MCP on `samples`: Sam (both), Claire's visit (Leo's
+  allergy), Loomwork (Theo as a fact, Raj from a message) (4 tests)
+- ☐ 6–8. See plan 5.11
 
 ## Later phases (summaries in the plan, Appendix A)
 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·

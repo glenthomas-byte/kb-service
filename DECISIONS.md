@@ -331,7 +331,7 @@ standup / sync → meeting, zoom → call, party / birthday → celebration, …
 **Status:** pending review (one at a time with the owner) · **Date:** 2026-10-17 · **Plan:** Phase 10, A.14
 
 1. Backups: daily, to a local `backups/` folder beside the service, keeping the last 14, with a weekly automatic
-   restore check.
+   restore check. **Accepted 2026-10-17** (the folder is a setting, so it can point at a synced location later).
 2. A possible duplicate left unanswered for 14 days comes back to the owner's list (at most once a month each).
 3. A detail the AI keeps using (on ≥ 5 entries of one type) is suggested as a vocabulary addition, for approval.
 4. Relations can be widened to new kinds of entry, by approval, like new types.

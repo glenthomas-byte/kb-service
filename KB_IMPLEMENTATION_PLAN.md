@@ -1783,7 +1783,143 @@ samples: no fewer facts than the prototype on the 10 personal questions, the thr
 
 ---
 
-# Appendix A — Phases 5–13 (summaries; each is specified in full before it is built)
+# Phase 5 — Answering questions
+
+**Goal:** ask memory a question in plain words and get a **cited answer**: facts first (with their dates and
+corrections), original messages when the facts are silent (D-016), unconfirmed claims marked as such. The question
+is broken down first (D-017); everything after the breakdown is lookups and searches, never scans. The caller's AI
+does the thinking (D-022): it breaks the question down and writes the answer; the server finds the material, checks
+the answer's citations, records it, and learns from messages the answer relied on (D-021).
+
+**Done when:** from Claude Code, "Where did Dev work in June 2026?" is answered "the freight company" citing the
+fact, and "Where does Dev work?" "the rail company since July 2026"; "Who is Sam?" names both Sams apart; a question
+only a message can answer is answered from the message and, afterwards, from a stored fact (learned); an answer that
+cites something it was not given is refused; the 10 personal answer-key questions and the business questions pass on
+the `samples` user.
+
+## 5.1 Ways to ask — one backend
+
+| Tool | Who breaks the question down | Who writes the answer | Round trips |
+|---|---|---|---|
+| `retrieve(plan)` → `record_answer(...)` | the caller's AI (format from `query_schema`) | the caller's AI | 2 tool calls |
+| `ask_structured(plan)` | the caller's AI | the caller's AI, via a `compose` task | task loop |
+| `ask(question)` | via a `decompose` task | via a `compose` task | task loop |
+
+All three run the same stages 2–4 and the same checks. With a server executor configured (Phase 12) `ask` answers
+in one call; until then it hands back tasks like capture does. `search` stays as an alias of `ask`.
+
+## 5.2 Stage 1 — the breakdown (`kb/retrieve/query_plan.py`)
+
+The QueryPlan carried over from the prototype: `mentions[{text, type, role}]`, `ask{what, relation, attribute,
+target_type}`, `constraints{time, message_time, as_of, status, sources, domain}`, `answer_shape`, `expansions`.
+Validated the same way whoever made it: unknown types or relations dropped with a warning (types and relations from
+the user's merged schema, synonyms applied), dates normalised (partial allowed), inverted windows swapped, limits
+capped (8 mentions, 10 expansions). "I / me / my" → the owner's entry. `query_schema` publishes the format, the
+vocabulary and worked examples. The `decompose` task (for `ask`) returns exactly this format.
+
+## 5.3 Stage 2 — resolve (`kb/retrieve/resolve.py`)
+
+Each mention → up to 5 entities, lookups only (D-018): exact name or nickname of the preferred type, then any type
+(lower score), then names that start the same, near-spellings, meaning search. Merged ids are followed; a
+**suspected duplicate** of a match is included as "possibly the same" (from identity links). Several matches of
+similar score are all kept and marked **ambiguous** ("Sam" → Sam Okafor and Sam Patel) so the answer can tell them
+apart or ask. `target_type` ("which table…"): the answer is looked for among the things linked to the subjects.
+
+## 5.4 Stage 3 — gather facts (`kb/retrieve/gather.py`)
+
+From the resolved entities only:
+- **facts** (their links), each kept or excluded with a reason: retracted → never true (excluded); relation ≠
+  `ask.relation` → excluded (if that leaves none, any relation is kept and a note says so); outside `time` → a fact
+  counts if it **could** have been true in the period (partial dates are whole months/years); `as_of` → what was true
+  and believed then; `status` current / ended. **Claims** (`proposed`) are kept and marked unconfirmed.
+- **details** of each thing, with open detail claims marked unconfirmed.
+- **encounters** in the period (events by year), with the user's own entry.
+- the other ends of kept facts (names only); one hop further only when `target_type` asks for it.
+Limits: 60 facts, 30 encounters, 20 things.
+
+## 5.5 Stage 4 — search messages (`kb/retrieve/messages.py`; skipped with `search_messages=false`)
+
+Words + meaning (the Phase 3 indexes) for the question, its `expansions` and the resolved names, inside
+`message_time`, `sources` and `domain`; **first only messages involving the resolved entities** (mentions index), and
+all messages if that finds fewer than 3. The top 30 passages are **re-ranked by a small local model** (cross-encoder
+`Xenova/ms-marco-MiniLM-L-6-v2` through fastembed, ~80 MB, on this machine, no AI cost — D-016) → top 6. Passages
+from messages not yet processed (inbox / staged) are marked so.
+
+## 5.6 The material (what `retrieve` returns)
+
+`{material_id, plan (validated), warnings, resolved[], things[], facts[], encounters[], passages[], excluded_facts,
+notes}` — every fact, encounter and passage has an **id the answer cites** (link id, event id, chunk id). The
+material is kept for 7 days (`users/<id>/answers/material/<material_id>.json`, operational, not git) so the answer's
+citations can be checked.
+
+## 5.7 Stage 6 — the answer (`compose` task, or the caller's own)
+
+Output: `{answer, cited[ids], confidence 0–1, needs_clarification: str | null}`. Instructions (prototype answer
+prompt 0.3.1 + D-030): use only the material; lead with the direct answer, then one supporting sentence; respect the
+period and as-of date; an ended fact is history, a future `valid_from` is a plan; **say "unconfirmed" for claims**;
+say when an answer comes only from a message not yet processed; two things with the same name → answer for each or
+ask.
+
+## 5.8 Checks on an answer (code)
+
+- every cited id must be in the material (else refused; the caller fixes and resubmits);
+- an empty answer, or one citing nothing while the material had something → refused unless `needs_clarification`;
+- **caveats** added by code and returned with the answer: which cited facts are unconfirmed claims, which cited
+  passages are unprocessed messages, which possible duplicates were involved;
+- **second pass, once**: when the answer cites nothing or confidence < 0.5, wider material (no relation, period or
+  status filters; all messages) and a second compose task (for `ask` / `ask_structured`; `retrieve` callers may call
+  `retrieve` again with `wide: true`).
+
+## 5.9 Recording and learning
+
+`record_answer(material_id, answer, cited, confidence)` (the `retrieve` path) and the compose task's `on_done` both:
+- save an **Answer** record (knowledge `answers/`, git): question, plan, answer, cited ids, confidence, caveats,
+  executor, model, time — so a later `correct(answer_id, …)` (Phase 6) knows what was said and from what;
+- when cited **passages** carried the answer (no cited fact covers the same entity) and confidence ≥
+  `retrieval.learn_min_confidence` (0.7): one **learn task** per cited message, with the cited chunk ids and the
+  question (Phase 4.9), returned as a follow-up — the next time the answer comes from a stored fact. Each passage is
+  learned from once.
+
+## 5.10 Tools and CLI
+
+| Tool | Purpose |
+|---|---|
+| `query_schema` (updated) | the breakdown format, the user's vocabulary, examples |
+| `retrieve(plan, search_messages=true, wide=false)` | the material, no AI |
+| `record_answer(material_id, answer, cited, confidence)` | check, record, learn (follow-up learn tasks) |
+| `ask(question, as_of)` / `ask_structured(plan)` | the task loop (decompose → compose) |
+| `get_answer(id)` | a recorded answer with its material |
+
+CLI: `kb retrieve <user> --plan plan.json`, `kb answers <user>` (recent answers).
+
+## 5.11 Build steps
+
+1. Plan validation against the user's schema; `query_schema` with examples.
+2. Resolve (5.3).
+3. Gather (5.4).
+4. Message search with widening and re-ranking (5.5).
+5. `retrieve` end to end: material + ids, kept for checking (5.6) — live check through Claude Code.
+6. `record_answer`: checks, caveats, Answer records, learn follow-ups (5.8, 5.9).
+7. `compose` / `decompose` tasks, `ask`, `ask_structured`, second pass.
+8. Evaluation on `samples`: the 10 personal answer-key questions and 10 business questions, asked by a helper agent
+   through MCP as Claude Code would; compare with the prototype (17/17 there); live check on your own memory.
+
+## 5.12 Tests and acceptance
+
+Unit: plan validation (unknown type dropped, dates, me); resolve exact / nickname / ambiguous / merged / suspected;
+gather filters each with its reason (relation fallback, could-overlap periods, as_of, status, claims kept and marked);
+message widening; re-rank order; citations outside the material refused; caveats; second pass; learn follow-ups once
+per passage. E2E over MCP: retrieve → record_answer → learn → the same question answered from a fact.
+
+- [ ] One backend for retrieve, ask_structured and ask; the breakdown validated the same way.
+- [ ] Facts filtered by relation, period (could-have-been-true), as-of and status; claims marked unconfirmed.
+- [ ] Messages searched (restricted, then wide), re-ranked locally; unprocessed messages marked.
+- [ ] Answers checked (citations), recorded, and learned from when they relied on messages.
+- [ ] Answer-key and business questions pass on `samples`; every step traced.
+
+---
+
+# Appendix A — Phases 6–13 (summaries; each is specified in full before it is built)
 
 ## A.4 Extraction and review (Phase 4)
 
@@ -1791,16 +1927,7 @@ Specified in full in Phase 4 above.
 
 ## A.5 Answering questions (Phase 5)
 
-Stages (prototype "path taken"): **1 understand** — `decompose` task → QueryPlan (or supplied by the caller) ·
-**2 resolve** — name index, type-preferred, nickname/typo/meaning fallbacks, `target_type` search · **3 gather** —
-the resolved entities' facts filtered by relation, period (a fact counts if it *could* have been true), as-of and
-status; encounters in the period; source excerpts · **4 search messages** (unless `search_messages=false`) —
-restricted to the entities' sources via mentions (D-020), widening to all content if that finds nothing; keyword +
-meaning → RRF → local cross-encoder re-rank → top 6 · **5 build the prompt** · **6 compose** task → cited answer ·
-**7 check & retry** once with wider filters if confidence < 0.5 or nothing cited · **record** the answer and trace;
-when it relied only on messages, start a learn task (D-021). Routes: `ask` (1–7), `ask_structured` (2–7),
-`retrieve` (2–4, no AI). The time window for messages (`message_time`) filters by received date; the fact period
-(`time`) filters validity. Answers mark unprocessed (inbox / staged) material.
+Specified in full in Phase 5 above.
 
 ## A.6 Corrections (Phase 6)
 

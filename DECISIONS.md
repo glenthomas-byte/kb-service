@@ -288,6 +288,17 @@ claims) · **Date:** 2026-10-16 · **Plan:** Phase 4
     and used with a warning, and confirm themselves when a later message agrees. Prompted by the samples re-run: 47
     of 57 waiting items were claims. **Accepted 2026-10-16.**
 
+## D-031 — Phase 5 specification: choices beyond D-016 / D-017 / D-021 / D-022
+
+**Status:** pending review (one at a time with the owner) · **Date:** 2026-10-16 · **Plan:** Phase 5
+
+1. How the owner's Claude asks by default: `retrieve` (it breaks the question down and writes the answer itself,
+   2 tool calls) rather than the `ask` task loop.
+2. Every answer is recorded in memory (question, answer, what it cited), for corrections and learning.
+3. Messages are searched first among those involving the people/things asked about, then all messages if fewer than
+   3 are found.
+4. Material kept 7 days so citations can be checked; an answer citing something it was not given is refused.
+
 ---
 
 ## Open (from plan Appendix D)

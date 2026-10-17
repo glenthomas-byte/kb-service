@@ -132,7 +132,11 @@ agent (needs the owner's Claude account). Tests: 90.
   detail and claim, a full name replaces a first name, "in July" keeps the AI's year, corrections of facts vs
   details (prompt 1.3.0) (13 tests)
 
+## Phase 5 — Answering questions ◐
+- ☑ 0. Specified in full (plan Phase 5, 5.1–5.12); choices for review in D-031
+- ☐ 1–8. See plan 5.11
+
 ## Later phases (summaries in the plan, Appendix A)
-5 Answering questions · 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·
+6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·
 10 Background jobs and schema governance · 11 Web app · 12 Server AI executor (optional) · 13 Scale and operations.
 Deferred: chat channels, voice client.

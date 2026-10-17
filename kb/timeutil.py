@@ -16,6 +16,20 @@ def to_utc(dt: datetime) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def local_date(dt: datetime, tz_name: str | None = None) -> date:
+    """The calendar day `dt` falls on where the user is (config time.timezone, IANA name; default: this computer's
+    timezone). "Today" in a note written at 7 pm in Denver is that day, not the next day in UTC."""
+    if dt.tzinfo is None:
+        raise ValueError("timestamps must be timezone-aware")
+    if tz_name is None:
+        from kb import config
+        tz_name = config.get("time", "timezone", default=None)
+    if tz_name:
+        from zoneinfo import ZoneInfo
+        return dt.astimezone(ZoneInfo(tz_name)).date()
+    return dt.astimezone().date()                  # the computer's local timezone
+
+
 def iso(dt: datetime) -> str:
     return to_utc(dt).isoformat().replace("+00:00", "Z")
 

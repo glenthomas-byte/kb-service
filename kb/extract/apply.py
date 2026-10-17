@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from kb import timeutil
 from kb.ids import uuid7
 from kb.schema import registry
-from kb.schema.models import Entity, Event, Link, Proposal, Provenance, Status
+from kb.schema.models import Entity, Event, IdentityLink, Link, Proposal, Provenance, Status
 from kb.services.errors import KbError
 from kb.store import links as links_mod
 from kb.store import nodes
@@ -107,6 +107,7 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
     # 1. map refs
     refmap: dict[str, Entity] = {}
     upserts: dict[str, Entity] = {}
+    idents: list[IdentityLink] = []
     conflicts = False
     out = Applied(cs=CommitSet(user_id=user_id, reason=p.id, by=by), source_ids=list(p.source_ids))
     for pe in p.entities:
@@ -123,6 +124,16 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                        attributes=dict(pe.attributes),
                        schema_version=schema.schema_version, created_at=now, updated_at=now, provenance=[prov()])
             out.created_entity_ids.append(e.id)
+            r = pe.resolution                                       # Phase 4.5: what the duplicate check said
+            for other in r.suspected_same_as:
+                idents.append(IdentityLink(id=uuid7(), a_id=e.id, b_id=other, relation="same_as",
+                                           confidence=r.verdict_confidence or 0.5, status="suspected",
+                                           reason=(r.verdict_reason or "possible duplicate")[:300], created_at=now))
+            for other in r.not_same_as:
+                idents.append(IdentityLink(id=uuid7(), a_id=e.id, b_id=other, relation="not_same_as",
+                                           confidence=r.verdict_confidence or 0.5, status="confirmed",
+                                           reason=("duplicate check: " + (r.verdict_reason or "different"))[:300],
+                                           created_at=now))
         else:
             if not pe.resolution.matched_id:
                 raise KbError("validation", f"entity {pe.ref}: decision 'match' needs matched_id")
@@ -206,7 +217,7 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
 
     out.flags = sorted(set(p.flags) | ({"attribute_conflict"} if conflicts else set()))
     out.cs = CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=list(upserts.values()),
-                       links_upsert=new_links + changed_links, events_append=events,
+                       links_upsert=new_links + changed_links, events_append=events, identity_links_upsert=idents,
                        reembed_entity_ids=sorted(upserts))
     return out
 

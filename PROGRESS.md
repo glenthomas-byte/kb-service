@@ -99,7 +99,12 @@ agent (needs the owner's Claude account). Tests: 90.
   dropped; unused new entities dropped; a retraction / ending must name both ends of its fact or one end plus words
   about that kind of fact (prototype error #1 refused); hedged or < 0.70 facts become claims (stored as `proposed`);
   the user added to encounters in their own notes; every change recorded as a note on the proposal (8 tests)
-- ☐ 3. Resolution + dedupe task (4.5)
+- ☑ 3. Resolution (`kb/extract/resolve.py`): exact name / alias with the same type, dotted table names by their
+  last part (both ways) → matched by code; close names (the AI's guess, several exact matches, longer names that
+  start the same, first name, near-spellings, meaning ≥ 0.80, business rules ≥ 0.92) → a `dedupe` AI task
+  (`kb/prompts/dedupe.md`) as a follow-up; the extraction waits for it; same ≥ 0.97 → matched (the new name becomes
+  a nickname), same below / unsure → new + suspected duplicate link, different → not-same link. Fix found live:
+  "today" is now the user's day (`time.timezone`, default this computer's), not UTC's (9 tests)
 - ☐ 4. Review by exception: split_held, auto commit, undo (4.6)
 - ☐ 5. After storing: archive with node_ids, mentions, summaries; sweep extract tasks (4.7, 4.8)
 - ☐ 6. propose_facts, reextract, learn kind; tools and CLI (4.9, 4.10)

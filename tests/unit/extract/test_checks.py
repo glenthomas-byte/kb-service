@@ -135,3 +135,11 @@ def test_encounters_include_the_user_in_their_own_notes(schema):
     assert p.proposed_events[0].occurred_on == "2026-10-15" and p.proposed_events[0].participants == [ME, DEV]
     other = checks.run(prop(proposed_events=[ev]), _input(text, channel="slack", author={"name": "Ana"}), schema)
     assert other.proposed_events[0].participants == [DEV]               # someone else's message: unchanged
+
+
+def test_reference_date_is_the_users_day_not_utc():
+    from datetime import datetime, timezone
+    from kb import timeutil
+    evening_in_denver = datetime(2026, 10, 17, 1, 30, tzinfo=timezone.utc)          # Fri 16 Oct, 7:30 pm MDT
+    assert timeutil.local_date(evening_in_denver, "America/Denver") == date(2026, 10, 16)
+    assert timeutil.local_date(evening_in_denver, "Europe/London") == date(2026, 10, 17)

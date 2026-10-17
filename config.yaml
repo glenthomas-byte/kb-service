@@ -84,6 +84,10 @@ sweep:
   every_minutes: 15                # the scheduler runs sweep(user) for every user this often (kb serve)
   triage_grace_minutes: 2          # an inbox message this old without a triage task gets one
 
+time:
+  timezone: null                   # IANA name, e.g. America/Denver; null = this computer's timezone. Used to date
+                                   # "today", "next Monday" … in the user's own day (Phase 4 checks)
+
 tracing:
   keep_days: 30
 

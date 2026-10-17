@@ -98,7 +98,7 @@ def reference_date(s: Source) -> dict:
     if s.reference_time and len(s.reference_time) == 10:
         d = timeutil.period_start(s.reference_time)
     else:
-        d = timeutil.to_utc(s.received_at).date()
+        d = timeutil.local_date(s.received_at)     # the user's day, not UTC's
     return {"date": d.isoformat(), "weekday": d.strftime("%A")}
 
 
@@ -271,8 +271,7 @@ def to_proposal(task: LLMTask, result: dict) -> Proposal:
 
 
 def on_done(user_id: str, task: LLMTask) -> list[LLMTask]:
-    """Step 1: the proposal is saved and waits for the owner as a whole. Phase 4 steps 2–4 add the checks,
-    resolution and review by exception (ordinary facts stored at once)."""
+    """Checks (4.4) → resolution (4.5) → saved; a duplicate check comes back as a follow-up task when needed."""
     from kb.services.review import save_proposal
     from kb.extract import checks
     with trace.step("pipeline", "turn the extract result into a proposal", task_id=task.id) as st:
@@ -281,10 +280,26 @@ def on_done(user_id: str, task: LLMTask) -> list[LLMTask]:
             p = checks.run(p, task.input, ctx(user_id).schema)
             cs["output"] = [n.model_dump() for n in p.notes]
             cs["summary"] = f"{len(p.notes)} change(s)" if p.notes else "nothing to change"
+        from kb.extract import resolve
+        with trace.step("entity_match", "is it someone we know? (names, nicknames, meaning)") as rs:
+            p, pairs = resolve.resolve(user_id, p)
+            rs["output"] = [{"ref": pe.ref, "name": pe.name, "decision": pe.resolution.decision,
+                             "matched": pe.resolution.matched_id,
+                             "to_check": [i for i, _ in pe.resolution.candidates]} for pe in p.entities]
+            rs["summary"] = f"{len(pairs)} pair(s) need a duplicate check"
         save_proposal(user_id, p)
-        st["output"] = {"proposal_id": p.id, "entities": len(p.entities), "links": len(p.links), "notes": len(p.notes),
+        st["output"] = {"proposal_id": p.id, "duplicate_checks": len(pairs), "entities": len(p.entities), "links": len(p.links), "notes": len(p.notes),
                         "invalidations": len(p.invalidations), "events": len(p.proposed_events)}
         st["summary"] = f"proposal {p.id}: {len(p.links)} facts, {len(p.entities)} entities"
+    if pairs:                                     # the extraction waits for the duplicate check (a follow-up task)
+        return [resolve.create_task(user_id, p, pairs, task.input["source"]["text"],
+                                    task.input["source"]["reference_date"])]
+    return after_resolution(user_id, p)
+
+
+def after_resolution(user_id: str, p: Proposal) -> list[LLMTask]:
+    """Everything is resolved. Phase 4 step 4 stores ordinary items here (review by exception); until then the
+    proposal waits for the owner."""
     return []
 
 

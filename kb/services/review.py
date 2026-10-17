@@ -220,6 +220,9 @@ def _apply_schema_change(ext: dict, change: dict) -> dict:
 
 
 def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, by: str = "user") -> ConfirmOut:
+    if "awaiting_dedupe" in load_proposal(ctx(user_id), proposal_id).flags:
+        raise KbError("conflict", "this proposal waits for its duplicate check",
+                      "do the dedupe task (next_tasks kinds=['dedupe']) first")
     c = ctx(user_id)
     p = load_proposal(c, proposal_id)
     if p.status == "confirmed":

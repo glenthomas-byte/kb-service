@@ -217,6 +217,8 @@ class Resolution(Model):
     candidates: list[tuple[Id, float]] = []
     verdict_confidence: float | None = None
     verdict_reason: str | None = None
+    suspected_same_as: list[Id] = []          # Phase 4.5: stored as new + a suspected identity link to each
+    not_same_as: list[Id] = []                # judged different: recorded so the pair is not asked again
 
 
 class ProposedEntity(Model):

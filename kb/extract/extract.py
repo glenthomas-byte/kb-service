@@ -298,8 +298,11 @@ def on_done(user_id: str, task: LLMTask) -> list[LLMTask]:
 
 
 def after_resolution(user_id: str, p: Proposal) -> list[LLMTask]:
-    """Everything is resolved. Phase 4 step 4 stores ordinary items here (review by exception); until then the
-    proposal waits for the owner."""
+    """Everything is resolved: store the ordinary items now and queue each risky one for the owner (review by
+    exception, D-015). With auto_confirm.enabled false the whole proposal waits instead."""
+    from kb.extract import review_split
+    if review_split.enabled():
+        review_split.store(user_id, p)
     return []
 
 

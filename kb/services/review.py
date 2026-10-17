@@ -12,7 +12,9 @@ from kb.content.store import ContentCommitSet, commit_content
 from kb.extract.apply import ProposalEdits, apply_edits, apply_proposal
 from kb.ids import uuid7
 from kb.schema import registry
-from kb.schema.models import (Entity, IdentityLink, Link, Proposal, ProposedEntity, Resolution, TestCase, dump)
+from kb.schema.models import (Entity, IdentityLink, Link, Proposal, ProposedEntity, Provenance, Resolution, Status,
+                              TestCase, dump)
+from kb.store import links as links_mod
 from kb.services.context import UserCtx, ctx, embedder
 from kb.services.errors import KbError, not_found
 from kb.store import feed as feed_mod
@@ -39,8 +41,17 @@ def _all_proposals(c: UserCtx) -> list[Proposal]:
 
 
 def save_proposal(user_id: str, p: Proposal, by: str = "auto") -> None:
-    """Record a new or updated proposal (one knowledge commit; feed entry proposal.created)."""
-    _commit(ctx(user_id), CommitSet(user_id=user_id, reason=p.id, by=by, proposals_update=[p]))
+    """Record a new or updated proposal (one knowledge commit)."""
+    save_proposals(user_id, [p], by)
+
+
+def save_proposals(user_id: str, ps: list[Proposal], by: str = "auto") -> None:
+    if ps:
+        _commit(ctx(user_id), CommitSet(user_id=user_id, reason=ps[0].id, by=by, proposals_update=ps))
+
+
+def _open_targets(c: UserCtx, kind: str, match) -> list[Proposal]:
+    return [q for q in _all_proposals(c) if q.kind == kind and q.status == "open" and match(q.target or {})]
 
 
 def _identity_links(c: UserCtx) -> list[IdentityLink]:
@@ -84,7 +95,14 @@ class PendingOut(BaseModel):
     totals: dict[str, Any]
 
 
-def _summary_line(p: Proposal) -> str:
+def _summary_line(p: Proposal, c: UserCtx | None = None) -> str:
+    t = p.target or {}
+    if p.kind == "merge" and t:
+        return f"possible duplicate: {_name(c, t.get('drop_id'))} may be {_name(c, t.get('keep_id'))}"
+    if p.kind == "claim" and t.get("attribute"):
+        return f"claim: {_name(c, t.get('node_id'))} {t['attribute']} = {t.get('value')!r} (unconfirmed)"
+    if p.kind == "claim":
+        return f"claim: {_fact_line(c, t.get('node_id'), t.get('link_id'))} (unconfirmed)"
     if p.kind == "schema":
         ch = p.schema_change or {}
         k = next(iter(ch), "change")
@@ -92,6 +110,30 @@ def _summary_line(p: Proposal) -> str:
     names = ", ".join(e.name for e in p.entities[:3]) + ("…" if len(p.entities) > 3 else "")
     return f"{p.kind}: {names or 'no entities'} · {len(p.links)} facts" + (
         f" · {len(p.invalidations)} changes" if p.invalidations else "")
+
+
+def _fact_line(c: UserCtx | None, node_id: str | None, link_id: str | None) -> str:
+    """'Dev Patel related_to Maya (relation: daughter)' for a stored fact."""
+    if c is not None and node_id and link_id:
+        try:
+            l = next((x for x in nodes.load_node(c.kp, node_id).links if x.id == link_id), None)
+        except nodes.NodeNotFound:
+            l = None
+        if l is not None:
+            attrs = ", ".join(f"{k}: {v}" for k, v in l.attributes.items())
+            return f"{_name(c, l.from_id)} {l.type} {_name(c, l.to_id)}" + (f" ({attrs})" if attrs else "")
+    return f"fact {link_id}"
+
+
+def _name(c: UserCtx | None, eid: str | None) -> str:
+    if not eid:
+        return "?"
+    if c is not None:
+        try:
+            return nodes.load_node(c.kp, eid).name
+        except nodes.NodeNotFound:
+            pass
+    return eid[-6:]
 
 
 def pending(user_id: str, kinds: list[str] | None = None, flags: list[str] | None = None,
@@ -115,7 +157,7 @@ def pending(user_id: str, kinds: list[str] | None = None, flags: list[str] | Non
             except KeyError:
                 pass
         items.append(PendingItem(id=p.id, kind=p.kind, origin=p.origin, created_at=p.created_at,
-                                 summary_line=_summary_line(p), confidence=p.confidence, flags=p.flags,
+                                 summary_line=_summary_line(p, c), confidence=p.confidence, flags=p.flags,
                                  source_channel=channel, entity_count=len(p.entities), link_count=len(p.links)))
     nxt = start + limit
     return PendingOut(proposals=items,
@@ -168,6 +210,12 @@ class ConfirmOut(BaseModel):
     retracted_link_ids: list[str] = Field(default_factory=list)
     feed_seq_range: tuple[int, int] | None = None
     warnings: list[str] = Field(default_factory=list)
+    ref_ids: dict[str, str] = Field(default_factory=dict)
+    added_attributes: dict[str, list[str]] = Field(default_factory=dict)
+    attribute_claims: list[dict] = Field(default_factory=list)
+    claim_link_ids: list[str] = Field(default_factory=list)
+    confirmed_claims: list[dict] = Field(default_factory=list)
+    reinforced_link_ids: list[str] = Field(default_factory=list)
 
 
 def _archive_sources(c: UserCtx, source_ids: list[str], proposal_id: str | None, by: str) -> list[str]:
@@ -219,14 +267,15 @@ def _apply_schema_change(ext: dict, change: dict) -> dict:
     return ext
 
 
-def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, by: str = "user") -> ConfirmOut:
-    if "awaiting_dedupe" in load_proposal(ctx(user_id), proposal_id).flags:
-        raise KbError("conflict", "this proposal waits for its duplicate check",
-                      "do the dedupe task (next_tasks kinds=['dedupe']) first")
+def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, by: str = "user",
+            final_status: str = "confirmed") -> ConfirmOut:
     c = ctx(user_id)
     p = load_proposal(c, proposal_id)
-    if p.status == "confirmed":
-        return ConfirmOut(**{**(p.outcome or {}), "proposal_id": p.id, "status": "confirmed",
+    if "awaiting_dedupe" in p.flags:
+        raise KbError("conflict", "this proposal waits for its duplicate check",
+                      "do the dedupe task (next_tasks kinds=['dedupe']) first")
+    if p.status in ("confirmed", "auto_applied"):
+        return ConfirmOut(**{**(p.outcome or {}), "proposal_id": p.id, "status": p.status,
                              "git_sha": _sha_for(c, p.id)})
     if p.status != "open":
         raise KbError("conflict", f"proposal {p.id} is {p.status}", "only open proposals can be confirmed")
@@ -239,20 +288,119 @@ def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, 
             raise KbError("validation", f"schema change cannot be applied: {e}") from None
         done = p.model_copy(update={"status": "confirmed", "decided_at": now, "decided_by": by, "outcome": {}})
         r = _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, schema_update=new_ext, proposals_update=[done]))
-        return ConfirmOut(proposal_id=p.id, status="confirmed", git_sha=r.sha, feed_seq_range=r.feed_seq_range)
+        warnings = _after_schema(user_id, p, by)
+        return ConfirmOut(proposal_id=p.id, status="confirmed", git_sha=r.sha, feed_seq_range=r.feed_seq_range,
+                          warnings=warnings)
+    if p.kind == "merge" and p.target:
+        m = merge(user_id, p.target["keep_id"], p.target["drop_id"], p.target.get("reason"), by=by)
+        out = {"merged": {"kept_id": m.kept_id, "dropped_id": m.dropped_id, "moved_link_count": m.moved_link_count}}
+        save_proposals(user_id, [p.model_copy(update={"status": "confirmed", "decided_at": now, "decided_by": by,
+                                                      "outcome": out})], by)
+        return ConfirmOut(proposal_id=p.id, status="confirmed")
+    if p.kind == "claim" and p.target:
+        return _settle_claim(c, p, True, by, None)
+    if (p.target or {}).get("after_schema"):
+        sp = load_proposal(c, p.target["after_schema"])
+        if sp.status != "confirmed":
+            raise KbError("conflict", "this fact uses a relation type that is not approved yet",
+                          f"confirm schema proposal {sp.id} first (it releases this fact)")
     if p.kind not in ("extraction", "correction", "import"):
         raise KbError("conflict", f"{p.kind} proposals are applied by their own tool", "use merge() or split()")
     p2 = apply_edits(p, edits)
     a = apply_proposal(user_id, c.kp, p2, c.schema, by=by)
     outcome = {"created_entity_ids": a.created_entity_ids, "created_link_ids": a.created_link_ids,
-               "closed_link_ids": a.closed_link_ids, "retracted_link_ids": a.retracted_link_ids}
-    done = p.model_copy(update={"status": "confirmed", "decided_at": now, "decided_by": by, "flags": a.flags,
+               "closed_link_ids": a.closed_link_ids, "retracted_link_ids": a.retracted_link_ids,
+               "ref_ids": a.ref_ids, "added_attributes": a.added_attributes, "attribute_claims": a.attribute_claims,
+               "claim_link_ids": a.claim_link_ids, "confirmed_claims": a.confirmed_claims,
+               "reinforced_link_ids": a.reinforced_link_ids}
+    done = p.model_copy(update={"status": final_status, "decided_at": now, "decided_by": by, "flags": a.flags,
                                 "edits": edits.model_dump(exclude_defaults=True) if edits else None, "outcome": outcome})
     a.cs.proposals_update = [done]
     r = _commit(c, a.cs)
     warnings = list(r.warnings) + _archive_sources(c, p.source_ids, p.id, by)
-    return ConfirmOut(proposal_id=p.id, status="confirmed", git_sha=r.sha, feed_seq_range=r.feed_seq_range,
+    return ConfirmOut(proposal_id=p.id, status=final_status, git_sha=r.sha, feed_seq_range=r.feed_seq_range,
                       warnings=warnings, **outcome)
+
+
+def _settle_claim(c: UserCtx, p: Proposal, accept: bool, by: str, reason: str | None) -> ConfirmOut:
+    """The owner confirms a claim (it becomes a fact / the value) or rejects it (retracted / removed)."""
+    from kb.extract.apply import _replace_attribute
+    now = timeutil.now_utc()
+    t = p.target
+    e = _node(c, t["node_id"], follow=True) if t.get("node_id") else None
+    pv = Provenance(source_id=p.source_ids[0] if p.source_ids else uuid7(), recorded_at=now, recorded_by="user",
+                    evidence=("confirmed by the owner" if accept else f"rejected by the owner: {reason or ''}")[:300])
+    cs = CommitSet(user_id=c.user_id, reason=p.id, by=by)
+    if t.get("link_id"):
+        from kb.extract.apply import _find_link_owner
+        owner = e if e and any(l.id == t["link_id"] for l in e.links) else _find_link_owner(c.kp, t["link_id"], [])
+        if owner is None:
+            raise KbError("not_found", f"fact {t['link_id']} not found")
+        l = next(x for x in owner.links if x.id == t["link_id"])
+        if accept:
+            l = l.model_copy(update={"status": Status.confirmed, "provenance": [*l.provenance, pv]})
+        else:
+            l = links_mod.retract(l, now, pv)
+        cs.links_upsert = [l]
+    else:
+        e = e.model_copy(deep=True)
+        if accept:
+            _replace_attribute(e, t["attribute"], t["value"], now, p.id)
+        elif e.claims and t["attribute"] in e.claims:
+            rest = [x for x in e.claims[t["attribute"]] if x.value != t["value"]]
+            e.claims = {**{k: v for k, v in e.claims.items() if k != t["attribute"]},
+                        **({t["attribute"]: rest} if rest else {})} or None
+        e.updated_at = now
+        cs.entities_upsert, cs.reembed_entity_ids = [e], [e.id]
+    status = "confirmed" if accept else "rejected"
+    cs.proposals_update = [p.model_copy(update={"status": status, "decided_at": now, "decided_by": by,
+                                                "edits": {"reason": reason} if reason else None})]
+    r = _commit(c, cs)
+    return ConfirmOut(proposal_id=p.id, status=status, git_sha=r.sha, feed_seq_range=r.feed_seq_range)
+
+
+def _after_schema(user_id: str, sp: Proposal, by: str) -> list[str]:
+    """A new type was approved: re-type the entries waiting as unclassified, and store facts that waited for it."""
+    c = ctx(user_id)
+    out = []
+    change = sp.schema_change or {}
+    if "add_entity_type" in change:
+        name = change["add_entity_type"]["name"]
+        folder = c.kp.root / "entities" / "unclassified"
+        for path in sorted(folder.rglob("*.json")) if folder.exists() else []:
+            e = nodes._read(path)
+            if not e.tombstone and e.attributes.get("suggested_type") == name:
+                new = retype(user_id, e.id, name, by)
+                out.append(f"{e.name}: unclassified → {name} ({new})")
+    for q in _open_targets(c, "extraction", lambda t: t.get("after_schema") == sp.id):
+        try:
+            confirm(user_id, q.id, by=by)
+            out.append(f"held fact released: {q.id}")
+        except KbError as e:                     # e.g. the relation does not allow the new type: owner decides
+            out.append(f"held fact {q.id} still waits: {e.message}")
+    return out
+
+
+def retype(user_id: str, node_id: str, new_type: str, by: str = "user") -> str:
+    """Give an entry a new type: a new entry of that type takes its name, details and facts, and the old id points
+    to it (as a merge does), so links, mentions and lookups follow."""
+    c = ctx(user_id)
+    old = _node(c, node_id)
+    if new_type not in c.schema.entity_types:
+        raise KbError("validation", f"unknown type {new_type!r}")
+    now = timeutil.now_utc()
+    attrs = {k: v for k, v in old.attributes.items() if k != "suggested_type"}
+    new = Entity(id=uuid7(), type=new_type, name=old.name, aliases=old.aliases, attributes=attrs,
+                 free_attributes=old.free_attributes, summary=old.summary, claims=old.claims,
+                 schema_version=c.schema.schema_version, created_at=now, updated_at=now, provenance=old.provenance)
+    detach, upsert = [], []
+    for l in old.links:
+        detach.append((old.id, l.id))
+        upsert.append(_repoint(l, old.id, new))
+    gone = old.model_copy(update={"tombstone": True, "merged_into": new.id, "updated_at": now, "links": []})
+    _commit(c, CommitSet(user_id=user_id, reason=f"retype {old.id}", by=by, entities_upsert=[new, gone],
+                         links_detach=detach, links_upsert=upsert, reembed_entity_ids=[new.id]))
+    return new.id
 
 
 class RejectOut(BaseModel):
@@ -270,6 +418,15 @@ def reject(user_id: str, proposal_id: str, reason: str | None = None, save_test_
         return RejectOut(proposal_id=p.id, status="rejected")
     if p.status != "open":
         raise KbError("conflict", f"proposal {p.id} is {p.status}", "only open proposals can be rejected")
+    if p.kind == "claim" and p.target:
+        _settle_claim(c, p, False, by, reason)
+        return RejectOut(proposal_id=p.id, status="rejected")
+    if p.kind == "merge" and p.target:
+        reject_merge(user_id, p.target["keep_id"], p.target["drop_id"], reason or "the owner says they are different",
+                     by=by)
+        save_proposals(user_id, [p.model_copy(update={"status": "rejected", "decided_at": timeutil.now_utc(),
+                                                      "decided_by": by})], by)
+        return RejectOut(proposal_id=p.id, status="rejected")
     now = timeutil.now_utc()
     done = p.model_copy(update={"status": "rejected", "decided_at": now, "decided_by": by,
                                 "edits": {"reason": reason} if reason else None})
@@ -367,10 +524,121 @@ def merge(user_id: str, keep_id: str, drop_id: str, reason: str | None = None, b
                     decided_at=now, decided_by=by, edits={"keep_id": keep.id, "drop_id": drop.id, "reason": reason},
                     outcome={"moved_link_count": moved, "deduplicated_link_count": dedup,
                              "removed_self_link_count": selfl})
+    held = [q.model_copy(update={"status": "superseded", "decided_at": now, "decided_by": by,
+                                 "outcome": {"merged_by": pid}})
+            for q in _open_targets(c, "merge", lambda t: {t.get("keep_id"), t.get("drop_id")} == {keep.id, drop.id})]
     _commit(c, CommitSet(user_id=user_id, reason=pid, by=by, entities_upsert=[new_keep, new_drop],
-                         links_detach=detach, links_upsert=upsert, identity_links_upsert=ident, proposals_update=[prop]))
+                         links_detach=detach, links_upsert=upsert, identity_links_upsert=ident,
+                         proposals_update=[prop, *held]))
     return MergeOut(proposal_id=pid, kept_id=keep.id, dropped_id=drop.id, moved_link_count=moved,
                     deduplicated_link_count=dedup, removed_self_link_count=selfl)
+
+
+# ---------------------------------------------------------------- undo (Phase 4.6, D-030 item 6)
+class UndoOut(BaseModel):
+    proposal_id: str
+    status: str
+    retracted_link_ids: list[str] = Field(default_factory=list)
+    reopened_link_ids: list[str] = Field(default_factory=list)
+    hidden_entity_ids: list[str] = Field(default_factory=list)
+    removed_attributes: list[str] = Field(default_factory=list)
+    withdrawn_proposal_ids: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
+    """Undo everything one stored extraction added, in one commit; nothing is deleted (history and git keep it)."""
+    from kb.extract.apply import _find_link_owner
+    c = ctx(user_id)
+    p = load_proposal(c, proposal_id)
+    if p.status == "undone":
+        return UndoOut(proposal_id=p.id, status="undone")
+    if p.status not in ("auto_applied", "confirmed") or p.kind not in ("extraction", "correction", "import"):
+        raise KbError("conflict", f"only a stored extraction can be undone (this is a {p.status} {p.kind})")
+    o, now = p.outcome or {}, timeutil.now_utc()
+    source = p.source_ids[0] if p.source_ids else None
+    pv = Provenance(source_id=source or uuid7(), recorded_at=now, recorded_by="user", evidence=f"undone: {p.id}")
+    ids = {*o.get("created_entity_ids", []), *o.get("ref_ids", {}).values(), *o.get("added_attributes", {}),
+           *(x["node_id"] for x in o.get("attribute_claims", []))}
+    ents: dict[str, Entity] = {}
+    for i in ids:
+        try:
+            ents[i] = nodes.load_node(c.kp, i, follow_merges=False).model_copy(deep=True)
+        except nodes.NodeNotFound:
+            pass
+    out = UndoOut(proposal_id=p.id, status="undone")
+    links: dict[str, Link] = {}
+
+    def link(lid):
+        if lid in links:
+            return links[lid]
+        owner = _find_link_owner(c.kp, lid, list(ents.values()))
+        return next((l for l in owner.links if l.id == lid), None) if owner else None
+
+    for lid in o.get("created_link_ids", []):
+        l = link(lid)
+        if l is not None and l.status != Status.retracted:
+            links[lid] = links_mod.retract(l, now, pv)
+            out.retracted_link_ids.append(lid)
+    for lid in o.get("closed_link_ids", []):
+        l = link(lid)
+        if l is not None:
+            links[lid] = l.model_copy(update={"valid_to": None, "provenance": [*l.provenance, pv]})
+            out.reopened_link_ids.append(lid)
+    for lid in o.get("retracted_link_ids", []):
+        l = link(lid)
+        if l is not None:
+            links[lid] = l.model_copy(update={"status": Status.confirmed, "expired_at": None,
+                                              "provenance": [*l.provenance, pv]})
+            out.reopened_link_ids.append(lid)
+    for x in [*o.get("confirmed_claims", []), *({"link_id": i} for i in o.get("reinforced_link_ids", []))]:
+        l = link(x["link_id"]) if x.get("link_id") else None
+        if l is not None:
+            rest = [v for v in l.provenance if v.source_id != source] or l.provenance[:1]
+            links[l.id] = l.model_copy(update={"provenance": rest, **(
+                {"status": Status.proposed} if x in o.get("confirmed_claims", []) else {})})
+    for eid, keys in o.get("added_attributes", {}).items():
+        e = ents.get(eid)
+        for k in keys if e else []:
+            e.attributes.pop(k, None)
+            e.free_attributes.pop(k, None)
+            out.removed_attributes.append(f"{e.name}.{k}")
+    for ac in o.get("attribute_claims", []):
+        e = ents.get(ac["node_id"])
+        if e and e.claims and ac["attribute"] in e.claims:
+            rest = [x for x in e.claims[ac["attribute"]] if x.proposal_id != p.id]
+            e.claims = {**{k: v for k, v in e.claims.items() if k != ac["attribute"]},
+                        **({ac["attribute"]: rest} if rest else {})} or None
+            out.removed_attributes.append(f"{e.name}.{ac['attribute']} (claim)")
+    for eid in o.get("created_entity_ids", []):
+        e = ents.get(eid)
+        if e is None:
+            continue
+        live = [l for l in e.links if (links.get(l.id) or l).status != Status.retracted]
+        if not live:
+            e.tombstone = True
+            out.hidden_entity_ids.append(eid)
+    if o.get("confirmed_claims"):
+        out.notes.append("claims this message had confirmed are unconfirmed again")
+    children = [q.model_copy(update={"status": "superseded", "decided_at": now, "decided_by": by,
+                                     "outcome": {"undone_with": p.id}})
+                for q in _all_proposals(c) if q.parent_id == p.id and q.status == "open"]
+    unconfirmed = {x["link_id"] for x in o.get("confirmed_claims", []) if x.get("link_id")}
+    reopened = [q.model_copy(update={"status": "open", "decided_at": None, "decided_by": None, "outcome": None})
+                for q in _all_proposals(c) if q.kind == "claim" and q.status == "superseded"
+                and (q.target or {}).get("link_id") in unconfirmed]          # back on the owner's list
+    out.withdrawn_proposal_ids = [q.id for q in children]
+    if reopened:
+        out.notes.append(f"{len(reopened)} claim(s) wait for you again")
+    children += reopened
+    touched = [e.model_copy(update={"updated_at": now}) for e in ents.values()
+               if e.id in {*o.get("added_attributes", {}), *out.hidden_entity_ids,
+                           *(x["node_id"] for x in o.get("attribute_claims", []))}]
+    done = p.model_copy(update={"status": "undone", "decided_at": now, "decided_by": by})
+    _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=touched,
+                         links_upsert=list(links.values()), proposals_update=[done, *children],
+                         reembed_entity_ids=[e.id for e in touched if not e.tombstone]))
+    return out
 
 
 class RejectMergeOut(BaseModel):
@@ -389,6 +657,10 @@ def reject_merge(user_id: str, a_id: str, b_id: str, reason: str, by: str = "use
     superseded = []
     for p in _all_proposals(c):
         if p.status != "open":
+            continue
+        if p.kind == "merge" and p.target and {p.target.get("keep_id"), p.target.get("drop_id")} == {a.id, b.id}:
+            superseded.append(p.model_copy(update={"status": "superseded", "decided_at": now, "decided_by": by,
+                                                   "outcome": {"different": True}}))
             continue
         for pe in p.entities:
             cands = {pe.resolution.matched_id, *(i for i, _ in pe.resolution.candidates)}

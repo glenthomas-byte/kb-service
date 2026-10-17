@@ -105,7 +105,13 @@ agent (needs the owner's Claude account). Tests: 90.
   (`kb/prompts/dedupe.md`) as a follow-up; the extraction waits for it; same ≥ 0.97 → matched (the new name becomes
   a nickname), same below / unsure → new + suspected duplicate link, different → not-same link. Fix found live:
   "today" is now the user's day (`time.timezone`, default this computer's), not UTC's (9 tests)
-- ☐ 4. Review by exception: split_held, auto commit, undo (4.6)
+- ☑ 4. Review by exception (`kb/extract/review_split.py`): ordinary items stored at once (`auto_applied`, message
+  archived); each risky item waits on its own, linked to its extraction: claims (facts and changed details), possible
+  duplicates (merge), retractions, ending a fact the owner stated, new entity types (entry kept `unclassified`;
+  repeats join one schema proposal; approval re-types it), new relation types and facts touching an unclassified
+  entry (released when the type is approved). A fact stated again adds a source instead of a copy, and confirms a
+  claim (its waiting item settles). `undo_proposal` (tool) reverses one extraction. Fixes found live: possessives
+  ("Dev's") now find the name; claims read as sentences; undo puts re-opened claims back on the list (10 tests)
 - ☐ 5. After storing: archive with node_ids, mentions, summaries; sweep extract tasks (4.7, 4.8)
 - ☐ 6. propose_facts, reextract, learn kind; tools and CLI (4.9, 4.10)
 - ☐ 7. End-to-end, prototype samples re-run, live check

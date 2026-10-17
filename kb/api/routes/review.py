@@ -52,6 +52,15 @@ def reject(id: str, reason: str | None = Body(None, embed=True, max_length=500),
     return review.reject(user, id, reason, save_test_case)
 
 
+@router.post("/proposals/{id}/undo", operation_id="undo_proposal", response_model=review.UndoOut,
+             openapi_extra=mcp(read_only=False, destructive=True, idempotent=True),
+             summary="Undo everything one automatically stored extraction added (nothing is deleted)")
+def undo_proposal(id: str, user: str = Depends(current_user)):
+    """Its facts are withdrawn, entries only it created are hidden, details it added are removed, facts it ended are
+    current again, and its waiting items are withdrawn. The message stays; history keeps what happened."""
+    return review.undo_proposal(user, id)
+
+
 @router.post("/merge", operation_id="merge", response_model=review.MergeOut,
              openapi_extra=mcp(read_only=False, destructive=True, idempotent=False),
              summary="Merge two entries that are the same thing (e.g. a nickname and a full name)")

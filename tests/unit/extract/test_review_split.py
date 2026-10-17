@@ -1,0 +1,229 @@
+"""Phase 4 step 4: review by exception — ordinary items stored at once, each risky item waits on its own; claims;
+undo (plan 4.6, D-015, D-030)."""
+import pytest
+
+from kb import config
+from kb.content import sources as src_mod
+from kb.content.layout import ContentPaths
+from kb.extract import review_split
+from kb.ids import uuid7
+from kb.ingest.raw import RawItem
+from kb.schema.models import (Invalidation, Proposal, ProposedEntity, ProposedLink, Provenance, Resolution, Status)
+from kb.services import context, review
+from kb.services.ingest import ingest
+from kb.store import nodes
+from kb.store.commit import commit
+from kb.store.layout import KnowledgePaths
+from tests.conftest import NOW, cs, ent, link
+
+
+@pytest.fixture
+def world(user, emb):
+    context.set_embedder(emb)
+    e = {"dev": ent("person", "Dev Patel"), "theo": ent("person", "Theo Brooks", attributes={"notes": "x"},
+                                                        free_attributes={"city": "Austin"}),
+         "rail": ent("organization", "Rail Company"), "league": ent("group", "Tuesday league"),
+         "acme": ent("organization", "Acme")}
+    owner_said = Provenance(source_id=uuid7(), recorded_at=NOW, recorded_by="user")
+    extracted = lambda: [Provenance(source_id=uuid7(), recorded_at=NOW, recorded_by="extract")]
+    ls = {"rail": link(e["dev"], "works_at", e["rail"], provenance=extracted()),
+          "league": link(e["theo"], "member_of", e["league"], provenance=extracted()),
+          "acme": link(e["dev"], "works_at", e["acme"], provenance=[owner_said])}
+    commit(cs(entities_upsert=list(e.values()), links_upsert=list(ls.values())), embedder=emb)
+    return e, ls
+
+
+def _src(user, text="a message"):
+    return ingest(user, [RawItem(text=text)]).items[0].source_id
+
+
+def m(eid, name, type_="person"):
+    return ProposedEntity(ref=eid, type=type_, name=name, resolution=Resolution(decision="match", matched_id=eid))
+
+
+def new(ref, name, type_="person", **res):
+    return ProposedEntity(ref=ref, type=type_, name=name, resolution=Resolution(decision="new", **res))
+
+
+def lk(f, type_, t, evidence="x", conf=0.95, **kw):
+    return ProposedLink(from_ref=f, type=type_, to_ref=t, evidence=evidence, confidence=conf, **kw)
+
+
+def run(user, **kw):
+    p = Proposal(id=uuid7(), kind="extraction", source_ids=[kw.pop("source", None) or _src(user, str(uuid7()))],
+                 created_at=NOW, **kw)
+    return review_split.store(user, p)
+
+
+def kp(user):
+    return KnowledgePaths.for_user(user)
+
+
+def node(user, eid):
+    return nodes.load_node(kp(user), eid)
+
+
+def waiting(user):
+    return {q.kind + ":" + ",".join(sorted(q.flags)): q for q in
+            (review.load_proposal(context.ctx(user), x.id) for x in review.pending(user).proposals)}
+
+
+def test_ordinary_facts_are_stored_and_the_message_archived(user, world):
+    e, _ = world
+    sid = _src(user, "Dev's son Arjun")
+    out = run(user, source=sid, entities=[m(e["dev"].id, "Dev Patel"), new("n1", "Arjun")],
+              links=[lk(e["dev"].id, "related_to", "n1", "his son Arjun", attributes={"relation": "son"})])
+    assert out["stored_facts"] == 1 and out["waiting"] == [] and review.pending(user).proposals == []
+    s = src_mod.load(ContentPaths.for_user(user), sid)
+    assert s.tier == "archive" and s.extraction_ids == [out["proposal_id"]]
+
+
+def test_claims_wait_and_are_confirmed_by_another_message(user, world):
+    e, _ = world
+    run(user, entities=[m(e["dev"].id, "Dev Patel"), m(e["league"].id, "Tuesday league", "group")],
+        links=[lk(e["dev"].id, "member_of", e["league"].id, "I think Dev joined", 0.69, claim=True)])
+    [claim] = waiting(user).values()
+    assert claim.kind == "claim"
+    l = next(x for x in node(user, e["dev"].id).links if x.to_id == e["league"].id)
+    assert l.status == Status.proposed
+    out = run(user, entities=[m(e["dev"].id, "Dev Patel"), m(e["league"].id, "Tuesday league", "group")],
+              links=[lk(e["dev"].id, "member_of", e["league"].id, "Dev plays in the league", 0.95)])
+    assert out["confirmed_claims"] == 1 and out["stored_facts"] == 0                # no second copy
+    l = next(x for x in node(user, e["dev"].id).links if x.to_id == e["league"].id)
+    assert l.status == Status.confirmed and len(l.provenance) == 2
+    assert review.pending(user).proposals == []                                    # the claim is settled
+    u = review.undo_proposal(user, out["proposal_id"])                             # undo the confirming message
+    l = next(x for x in node(user, e["dev"].id).links if x.to_id == e["league"].id)
+    assert l.status == Status.proposed and len(l.provenance) == 1
+    [back] = review.pending(user).proposals                                        # the claim waits again
+    assert back.summary_line == "claim: Dev Patel member_of Tuesday league (unconfirmed)"
+
+
+@pytest.mark.parametrize("accept", [True, False])
+def test_owner_settles_a_claim(user, world, accept):
+    e, _ = world
+    run(user, entities=[m(e["dev"].id, "Dev Patel"), m(e["league"].id, "Tuesday league", "group")],
+        links=[lk(e["dev"].id, "member_of", e["league"].id, "maybe Dev joined", 0.5, claim=True)])
+    [claim] = waiting(user).values()
+    (review.confirm if accept else review.reject)(user, claim.id)
+    l = next(x for x in node(user, e["dev"].id).links if x.to_id == e["league"].id)
+    assert l.status == (Status.confirmed if accept else Status.retracted)
+
+
+def test_a_changed_detail_is_a_claim_beside_the_value(user, world):
+    e, _ = world
+    theo = ProposedEntity(ref=e["theo"].id, type="person", name="Theo Brooks", attributes={"city": "Dallas"},
+                          resolution=Resolution(decision="match", matched_id=e["theo"].id))
+    run(user, entities=[theo])
+    t = node(user, e["theo"].id)
+    assert t.free_attributes["city"] == "Austin" and t.claims["city"][0].value == "Dallas"
+    [claim] = waiting(user).values()
+    assert "attribute_change" in claim.flags and "city = 'Dallas'" in review.pending(user).proposals[0].summary_line
+    review.confirm(user, claim.id)
+    t = node(user, e["theo"].id)
+    assert t.free_attributes["city"] == "Dallas" and t.claims is None
+    assert t.free_attributes["_history"]["city"][0]["value"] == "Austin"
+    assert any(l.id == world[1]["league"].id and l.status == Status.confirmed for l in t.links)   # untouched
+
+
+def test_retractions_and_endings_of_owner_facts_wait(user, world):
+    e, ls = world
+    out = run(user, entities=[m(e["dev"].id, "Dev Patel"), m(e["theo"].id, "Theo Brooks")],
+              invalidations=[Invalidation(link_id=ls["league"].id, action="retract", at=NOW, reason="never true"),
+                             Invalidation(link_id=ls["rail"].id, action="close", at="2026-09", reason="left Rail"),
+                             Invalidation(link_id=ls["acme"].id, action="close", at="2026-09", reason="left Acme")])
+    dev = node(user, e["dev"].id)
+    assert next(l for l in dev.links if l.id == ls["rail"].id).valid_to == "2026-09"      # extracted fact: ended
+    assert next(l for l in dev.links if l.id == ls["acme"].id).valid_to is None          # owner's fact: waits
+    w = waiting(user)
+    assert set(w) == {"extraction:retraction", "extraction:overrides_owner_fact"}
+    assert all(q.parent_id == out["proposal_id"] for q in w.values())
+    review.confirm(user, w["extraction:retraction"].id)
+    assert next(l for l in node(user, e["theo"].id).links if l.id == ls["league"].id).status == Status.retracted
+
+
+@pytest.mark.parametrize("decide", ["confirm", "reject"])
+def test_possible_duplicates_are_stored_new_and_the_merge_waits(user, world, decide):
+    e, _ = world
+    out = run(user, entities=[new("n1", "Devin", suspected_same_as=[e["dev"].id], verdict_confidence=0.8,
+                                  verdict_reason="same league"), m(e["league"].id, "Tuesday league", "group")],
+              links=[lk("n1", "member_of", e["league"].id)])
+    [q] = waiting(user).values()
+    assert q.kind == "merge" and q.target["keep_id"] == e["dev"].id
+    devin = q.target["drop_id"]
+    assert node(user, devin).name == "Devin"
+    getattr(review, decide)(user, q.id)
+    if decide == "confirm":
+        assert node(user, devin).id == e["dev"].id and "Devin" in node(user, e["dev"].id).aliases   # redirected
+    else:
+        assert node(user, devin).name == "Devin" and review.pending(user).proposals == []
+
+
+def test_new_entity_type_waits_and_retypes_on_approval(user, world):
+    e, _ = world
+    rex = new("n1", "Rex", "unclassified")
+    rex.attributes = {"suggested_type": "pet"}
+    out = run(user, entities=[m(e["dev"].id, "Dev Patel"), rex],
+              links=[lk(e["dev"].id, "owns", "n1")])                   # a general relation: stored now
+    [rex_id] = review.load_proposal(context.ctx(user), out["proposal_id"]).outcome["created_entity_ids"]
+    assert node(user, rex_id).type == "unclassified"
+    fido = new("n1", "Fido", "unclassified")
+    fido.attributes = {"suggested_type": "pet"}
+    run(user, entities=[m(e["dev"].id, "Dev Patel"), fido],          # a specific relation: waits for the type
+        links=[lk(e["dev"].id, "related_to", "n1", hold="unclassified_endpoint", attributes={"relation": "dog"})])
+    w = waiting(user)
+    sp = next(q for q in w.values() if q.kind == "schema")
+    assert len(sp.source_ids) == 2 and "extraction:waits_for_new_type" in w   # the second suggestion joined
+    r = review.confirm(user, sp.id)
+    assert sum("unclassified → pet" in x for x in r.warnings) == 2
+    assert any("still waits" in x for x in r.warnings)                # related_to does not allow a pet: owner decides
+    assert node(user, rex_id).type == "pet" and node(user, rex_id).name == "Rex"      # old id redirects
+    assert {l.to_type for l in node(user, e["dev"].id).links if l.type == "owns"} == {"pet"}
+
+
+def test_new_relation_type_waits_for_the_schema(user, world):
+    e, _ = world
+    run(user, entities=[m(e["dev"].id, "Dev Patel"), m(e["rail"].id, "Rail Company", "organization")],
+        links=[lk(e["dev"].id, "founded", e["rail"].id, hold="new_link_type")])
+    w = waiting(user)
+    held = next(q for q in w.values() if q.kind == "extraction")
+    schema = next(q for q in w.values() if q.kind == "schema")
+    with pytest.raises(Exception, match="not approved yet"):
+        review.confirm(user, held.id)
+    review.confirm(user, schema.id)
+    assert any(l.type == "founded" for l in node(user, e["dev"].id).links)
+    assert review.load_proposal(context.ctx(user), held.id).status == "confirmed"
+
+
+def test_undo_reverses_one_extraction(user, world):
+    e, ls = world
+    theo = ProposedEntity(ref=e["theo"].id, type="person", name="Theo Brooks", attributes={"job": "nurse"},
+                          resolution=Resolution(decision="match", matched_id=e["theo"].id))
+    out = run(user, entities=[m(e["dev"].id, "Dev Patel"), new("n1", "Arjun"), theo],
+              links=[lk(e["dev"].id, "related_to", "n1", attributes={"relation": "son"}),
+                     lk(e["dev"].id, "member_of", e["league"].id, "maybe", 0.5, claim=True)],
+              invalidations=[Invalidation(link_id=ls["rail"].id, action="close", at="2026-09", reason="left")])
+    assert len(review.pending(user).proposals) == 1                    # the claim
+    u = review.undo_proposal(user, out["proposal_id"])
+    assert len(u.retracted_link_ids) == 2 and u.reopened_link_ids == [ls["rail"].id]
+    assert len(u.hidden_entity_ids) == 1 and u.removed_attributes == ["Theo Brooks.job"]
+    assert review.pending(user).proposals == [] and len(u.withdrawn_proposal_ids) == 1
+    dev = node(user, e["dev"].id)
+    assert next(l for l in dev.links if l.id == ls["rail"].id).valid_to is None
+    assert all(l.status == Status.retracted for l in dev.links if l.id not in (ls["rail"].id, ls["acme"].id))
+    assert "job" not in node(user, e["theo"].id).attributes
+    assert review.undo_proposal(user, out["proposal_id"]).status == "undone"            # repeat: no change
+
+
+def test_switching_auto_confirm_off_keeps_whole_proposals_waiting(user, world, monkeypatch):
+    e, _ = world
+    real = config.get
+    monkeypatch.setattr(config, "get", lambda *k, default=None, **kw: False if k == ("auto_confirm", "enabled")
+                        else real(*k, default=default, **kw))
+    from kb.extract import extract
+    p = Proposal(id=uuid7(), kind="extraction", source_ids=[_src(user)], created_at=NOW,
+                 entities=[m(e["dev"].id, "Dev Patel"), new("n1", "Arjun")],
+                 links=[lk(e["dev"].id, "related_to", "n1")])
+    review.save_proposal(user, p)
+    extract.after_resolution(user, p)
+    assert [x.id for x in review.pending(user).proposals] == [p.id]

@@ -44,7 +44,7 @@ def from_participants(kp: KnowledgePaths, author: Participant | None, participan
 
 def phrases(text: str) -> list[str]:
     """1–MAX_WORDS-word phrases and dotted identifiers, as name-index keys (≥ MIN_KEY characters)."""
-    toks = [t.rstrip(".'’-") for t in _TOKEN.findall(text)]
+    toks = [re.sub(r"['’]s$", "", t).rstrip(".'’-") for t in _TOKEN.findall(text)]   # "Dev's" → "Dev"
     toks = [t for t in toks if t]
     keys: list[str] = []
     seen: set[str] = set()

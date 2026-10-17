@@ -144,7 +144,7 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
             for e, t in zip(ends, (link.from_type, link.to_type)):
                 if e.type != t:
                     raise CommitValidationError(f"link {link.id}: endpoint {e.id} is a {e.type}, not a {t}")
-                if e.tombstone:
+                if e.tombstone and link.status != Status.retracted:   # a withdrawn fact may stay as history
                     raise CommitValidationError(f"link {link.id}: endpoint {e.id} is tombstoned")
             for e in ends:                           # endpoints load lazily: index their prior links now
                 for l in (before.get(e.id).links if before.get(e.id) else []):
@@ -281,6 +281,8 @@ def _feed_for(cs: CommitSet, before: dict, work: dict, link_changes, now) -> lis
             op = F.link_disputed
         elif link.valid_to and not prev.valid_to:
             op = F.link_closed
+        elif link.status == Status.confirmed and prev.status == Status.proposed:
+            op = F.link_confirmed
         else:  # other edits (attributes, provenance): recorded against the entities
             op = F.entity_updated
         out.append(feed_mod.entry(op, by, now, pid, link=link.id, **{"from": link.from_id, "to": link.to_id}))
@@ -291,6 +293,10 @@ def _feed_for(cs: CommitSet, before: dict, work: dict, link_changes, now) -> lis
             out.append(feed_mod.entry(F.proposal_confirmed, by, now, p.id, proposal=p.id))
         elif p.status == "rejected":
             out.append(feed_mod.entry(F.proposal_rejected, by, now, p.id, proposal=p.id))
+        elif p.status == "auto_applied":
+            out.append(feed_mod.entry(F.proposal_auto_applied, by, now, p.id, proposal=p.id))
+        elif p.status == "undone":
+            out.append(feed_mod.entry(F.proposal_undone, by, now, p.id, proposal=p.id))
     if cs.schema_update is not None:
         out.append(feed_mod.entry(F.schema_changed, by, now, pid))
     return out

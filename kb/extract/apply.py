@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from kb import timeutil
 from kb.ids import uuid7
 from kb.schema import registry
-from kb.schema.models import Entity, Event, IdentityLink, Link, Proposal, Provenance, Status
+from kb.schema.models import AttributeClaim, Entity, Event, IdentityLink, Link, Proposal, Provenance, Status
 from kb.services.errors import KbError
 from kb.store import links as links_mod
 from kb.store import nodes
@@ -49,6 +49,12 @@ class Applied:
     closed_link_ids: list[str] = field(default_factory=list)
     retracted_link_ids: list[str] = field(default_factory=list)
     flags: list[str] = field(default_factory=list)
+    ref_ids: dict[str, str] = field(default_factory=dict)              # proposal ref → entity id
+    added_attributes: dict[str, list[str]] = field(default_factory=dict)  # entity id → attribute keys it added
+    attribute_claims: list[dict] = field(default_factory=list)         # {node_id, attribute, value} stored as claims
+    claim_link_ids: list[str] = field(default_factory=list)            # facts stored as unconfirmed claims
+    confirmed_claims: list[dict] = field(default_factory=list)         # claims another message confirmed
+    reinforced_link_ids: list[str] = field(default_factory=list)       # known facts this message stated again
 
 
 def apply_edits(p: Proposal, edits: ProposalEdits | None) -> Proposal:
@@ -149,21 +155,30 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                 e.aliases = [*e.aliases, *new_aliases]
                 changed = True
             for k, v in pe.attributes.items():
-                if k not in e.attributes:
+                current = e.attributes.get(k, e.free_attributes.get(k))
+                if current is None:
                     e.attributes[k] = v
+                    out.added_attributes.setdefault(e.id, []).append(k)
                     changed = True
-                elif e.attributes[k] != v and p.kind == "correction":   # the owner's correction replaces the value
-                    e.free_attributes.setdefault("_history", {}).setdefault(k, []).append(
-                        {"value": e.attributes[k], "replaced_at": timeutil.iso(now), "by": p.id})
-                    e.attributes[k] = v
+                elif current == v:
+                    continue
+                elif p.kind == "correction":                            # the owner's correction replaces the value
+                    _replace_attribute(e, k, v, now, p.id)
                     changed = True
-                elif e.attributes[k] != v:                              # extraction never overwrites: keep both
-                    e.free_attributes.setdefault("_conflicts", {})[k] = [e.attributes[k], v]
+                elif any(cl.value == v for cl in (e.claims or {}).get(k, [])):
+                    _replace_attribute(e, k, v, now, p.id)              # a second message confirms the claim
+                    out.confirmed_claims.append({"node_id": e.id, "attribute": k, "value": v})
+                    changed = True
+                else:                                                   # D-030 item 5: a claim beside the value
+                    e.claims = {**(e.claims or {}), k: [*(e.claims or {}).get(k, []), AttributeClaim(
+                        value=v, source_id=source, recorded_at=now, proposal_id=p.id)]}
+                    out.attribute_claims.append({"node_id": e.id, "attribute": k, "value": v})
                     conflicts = changed = True
             if changed:
                 e.updated_at = now
                 e.provenance = [*e.provenance, prov()]
         refmap[pe.ref] = e
+        out.ref_ids[pe.ref] = e.id
         if d == "new" or e.updated_at == now:
             upserts[e.id] = e
 
@@ -177,20 +192,33 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
 
     # 2. links
     new_links: list[Link] = []
+    changed_links: list[Link] = []
     for pl in p.links:
         if pl.hold:                                   # waits on its own (Phase 4.6), e.g. a new relation type
             continue
         a, b = resolve(pl.from_ref), resolve(pl.to_ref)
         t = registry.normalize_type(pl.type, schema, "link_types")
+        same = _same_fact(a, b, t, pl, changed_links)
+        if same is not None:                          # stated again: one more source, not a second copy
+            upd = {"provenance": [*same.provenance, prov(pl.evidence, pl.confidence)]}
+            if same.status == Status.proposed and not pl.claim:
+                upd["status"] = Status.confirmed      # a claim confirmed by another message (D-030 item 4)
+                out.confirmed_claims.append({"node_id": a.id, "link_id": same.id})
+            else:
+                out.reinforced_link_ids.append(same.id)
+            changed_links[:] = [x for x in changed_links if x.id != same.id]
+            changed_links.append(same.model_copy(update=upd))
+            continue
         l = Link(id=uuid7(), from_id=a.id, from_type=a.type, type=t, to_id=b.id, to_type=b.type,
                  attributes=dict(pl.attributes), valid_from=pl.valid_from, valid_to=pl.valid_to, recorded_at=now,
                  status=Status.proposed if pl.claim else Status.confirmed,       # D-030: a claim until confirmed
                  provenance=[prov(pl.evidence, pl.confidence)])
         new_links.append(l)
         out.created_link_ids.append(l.id)
+        if pl.claim:
+            out.claim_link_ids.append(l.id)
 
     # 3. invalidations
-    changed_links: list[Link] = []
     for inv in p.invalidations:
         owner = _find_link_owner(kp, inv.link_id, [*refmap.values()])
         if owner is None:
@@ -220,6 +248,40 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                        links_upsert=new_links + changed_links, events_append=events, identity_links_upsert=idents,
                        reembed_entity_ids=sorted(upserts))
     return out
+
+
+def _replace_attribute(e: Entity, k: str, v, now, proposal_id: str) -> None:
+    """v becomes the value; the old one goes to history; a claim for v is settled."""
+    old = e.attributes.get(k, e.free_attributes.get(k))
+    if old is not None:
+        e.free_attributes.setdefault("_history", {}).setdefault(k, []).append(
+            {"value": old, "replaced_at": timeutil.iso(now), "by": proposal_id})
+    if k in e.free_attributes and k not in e.attributes:
+        e.free_attributes[k] = v
+    else:
+        e.attributes[k] = v
+    if e.claims and k in e.claims:
+        rest = [c for c in e.claims[k] if c.value != v]
+        e.claims = {**{x: y for x, y in e.claims.items() if x != k}, **({k: rest} if rest else {})} or None
+
+
+def _compatible(a: str | None, b: str | None) -> bool:
+    return a is None or b is None or a == b or a.startswith(b) or b.startswith(a)
+
+
+def _same_fact(a: Entity, b: Entity, t: str, pl, pending: list[Link]) -> Link | None:
+    """An existing (or already changed) fact a -t-> b with compatible dates and attributes."""
+    current = {l.id: l for l in a.links}
+    current.update({l.id: l for l in pending if l.from_id == a.id})
+    for l in current.values():
+        if l.type != t or l.from_id != a.id or l.to_id != b.id or l.status == Status.retracted or l.valid_to:
+            continue
+        if not _compatible(l.valid_from, pl.valid_from):
+            continue
+        if any(k in l.attributes and l.attributes[k] != v for k, v in pl.attributes.items()):
+            continue
+        return l
+    return None
 
 
 def _find_link_owner(kp: KnowledgePaths, link_id: str, hints: list[Entity]) -> Entity | None:

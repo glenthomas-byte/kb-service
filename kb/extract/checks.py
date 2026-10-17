@@ -140,8 +140,14 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
             pl.type = lt
             d = schema.link_types[lt]
             fa, ta = type_of(pl.from_ref), type_of(pl.to_ref)
-            fits = lambda a, b: "unclassified" in (a, b) or (a in d.get("from", []) and b in d.get("to", []))
-            if not fits(fa, ta):
+            ok_end = lambda t_, side: t_ in d.get(side, []) or "*" in d.get(side, [])
+            fits = lambda a, b: (a == "unclassified" or ok_end(a, "from")) and (b == "unclassified" or ok_end(b, "to"))
+            if fits(fa, ta) and ((fa == "unclassified" and "*" not in d.get("from", [])) or
+                                 (ta == "unclassified" and "*" not in d.get("to", []))):
+                pl.hold = "unclassified_endpoint"     # only general relations may touch an unclassified entry
+                note(item, "unclassified_endpoint", "held",
+                     f"{lt} needs the new type approved first; it is tried again then")
+            elif not fits(fa, ta):
                 if fits(ta, fa):
                     pl.from_ref, pl.to_ref = pl.to_ref, pl.from_ref
                     note(item, "direction", "fixed", f"{lt} goes {d.get('from')} → {d.get('to')}: reversed")

@@ -50,7 +50,7 @@ def ent(type_, name, **kw):
 
 def link(a, type_, b, **kw):
     return Link(id=kw.pop("id", None) or uuid7(), from_id=a.id, from_type=a.type, type=type_, to_id=b.id,
-                to_type=b.type, recorded_at=NOW, provenance=[prov()], **kw)
+                to_type=b.type, recorded_at=NOW, provenance=kw.pop("provenance", None) or [prov()], **kw)
 
 
 def event(occurred_on, *participants, kind="encounter", **kw):

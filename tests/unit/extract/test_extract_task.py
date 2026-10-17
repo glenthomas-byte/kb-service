@@ -100,13 +100,15 @@ def test_result_becomes_a_proposal_that_can_be_confirmed(user, world):
                  "participants": [me, e["dev"].id], "context_ref": None}])
     r = task_svc.submit_task(user, t.id, result, model="claude-test")
     assert r.status == "done"
-    [p] = review.pending(user).proposals
+    assert review.pending(user).proposals == []                                     # ordinary facts: stored at once
+    [p] = [x for x in review._all_proposals(context.ctx(user)) if x.kind == "extraction"]
+    assert p.status == "auto_applied" and p.decided_by == "auto"
     full = review.get_proposal(user, p.id).proposal
     assert full["source_ids"] == [sid] and full["model"] == "claude-test" and full["executor"] == "client"
     kinds = {x["ref"]: x["resolution"]["decision"] for x in full["entities"]}
     assert kinds == {"n1": "new", "n2": "new", e["dev"].id: "match", me: "match"}   # candidate ids used directly
     assert full["links"][1]["when_text"] == "next Monday"
-    out = review.confirm(user, p.id)
+    out = review.confirm(user, p.id)                                                 # repeat: same outcome
     kp = KnowledgePaths.for_user(user)
     arjun = nodes.load_node(kp, next(i for i in out.created_entity_ids if nodes.load_node(kp, i).name == "Arjun Patel"))
     assert arjun.aliases == ["Arjun"] and arjun.free_attributes == {"age": "6"}   # not in the person schema
@@ -117,8 +119,8 @@ def test_result_becomes_a_proposal_that_can_be_confirmed(user, world):
 def test_no_facts_and_bulk_follow_ups(user, world):
     _, t = _extract_task(user, text="ok thanks, see you then")
     task_svc.submit_task(user, t.id, _result(no_facts_reason="nothing lasting"))
-    [p] = review.pending(user).proposals
-    assert "no_facts" in p.flags
+    [p] = [x for x in review._all_proposals(context.ctx(user)) if x.kind == "extraction"]
+    assert "no_facts" in p.flags and p.status == "auto_applied" and review.pending(user).proposals == []
     # bulk: 10 kept messages → 10 extract tasks; 3 handed back, 7 wait
     r = ingest(user, [RawItem(channel="slack", text=f"Dev moved team number {i}") for i in range(10)])
     [tri] = task_svc.next_tasks(user, ["triage"]).tasks
@@ -139,12 +141,13 @@ def test_checks_run_on_submit_and_claims_are_stored_unconfirmed(user, world):
         {"from_ref": e["dev"].id, "type": "works_at", "to_ref": e["acme"].id, "attributes": [], "valid_from": None,
          "valid_to": None, "when_text": None, "evidence": "Dev is the CEO of Acme", "confidence": 0.99}])
     task_svc.submit_task(user, t.id, result)
-    [p] = [x for x in review.pending(user).proposals if x.link_count]
+    [p] = [x for x in review._all_proposals(context.ctx(user)) if x.kind == "extraction"]
     full = review.get_proposal(user, p.id).proposal
     assert {(n["rule"], n["action"]) for n in full["notes"]} >= {
         ("evidence_not_in_message", "dropped"), ("relative_date", "fixed"), ("hedged", "fixed"), ("uncertain", "claim")}
     assert len(full["links"]) == 1 and full["links"][0]["valid_from"] == "2026-10-19"
-    review.confirm(user, p.id)
+    [claim] = review.pending(user).proposals                                         # the claim waits on its own
+    assert claim.kind == "claim" and "unconfirmed" in claim.summary_line
     dev = nodes.load_node(KnowledgePaths.for_user(user), e["dev"].id)
     acme = [l for l in dev.links if l.to_id == e["acme"].id and l.valid_from == "2026-10-19"]
     assert len(acme) == 1 and acme[0].status == Status.proposed                     # a claim, not yet confirmed

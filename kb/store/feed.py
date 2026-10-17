@@ -20,6 +20,7 @@ class FeedOp(StrEnum):
     link_closed = "link.closed"
     link_retracted = "link.retracted"
     link_disputed = "link.disputed"
+    link_confirmed = "link.confirmed"                # a claim confirmed (by the owner or by another message)
     event_appended = "event.appended"
     source_created = "source.created"
     source_moved = "source.moved"
@@ -28,6 +29,8 @@ class FeedOp(StrEnum):
     schema_changed = "schema.changed"
     proposal_confirmed = "proposal.confirmed"
     proposal_rejected = "proposal.rejected"
+    proposal_auto_applied = "proposal.auto_applied"  # ordinary items stored without review (D-015)
+    proposal_undone = "proposal.undone"
 
 
 class FeedEntry(Model):

@@ -270,7 +270,7 @@ class Invalidation(Model):
 
 class Proposal(Model):
     id: Id
-    kind: Literal["extraction", "correction", "merge", "split", "schema", "import"]
+    kind: Literal["extraction", "correction", "merge", "split", "schema", "import", "claim"]
     origin: Literal["message", "answer", "user", "import", "job"] = "message"   # D-021: learned from a question = answer
     source_ids: list[Id]
     entities: list[ProposedEntity] = []
@@ -281,6 +281,8 @@ class Proposal(Model):
     flags: list[str] = []
     notes: list[CheckNote] = []               # Phase 4.4: what the code checks changed
     parent_id: Id | None = None               # a held item split from this extraction (D-015, Phase 4.6)
+    target: dict[str, Any] | None = None      # merge: {keep_id, drop_id}; claim: {node_id, link_id | attribute, value};
+                                              # held until a schema proposal is confirmed: {after_schema}
     confidence: float = Field(1.0, ge=0, le=1)
     auto_confirmable: bool = False
     status: Literal["open", "confirmed", "rejected", "superseded", "auto_applied", "undone"] = "open"

@@ -103,3 +103,9 @@ def test_external_id_dedupe_survives_rebuild(user, people, emb):
     rebuild(user, embedder=emb)
     src_mod.forget_cache(ContentPaths.for_user(user))
     assert ingest(user, [RawItem(channel="slack", text="b", external_id="X/1")]).duplicates == 1
+
+
+def test_possessives_are_found(user, people):
+    r = ingest(user, [RawItem(text="I think Priya Raman's daughter met Dana's team at Acme's office.")])
+    found = {x.entity_id for x in _src(user, r.items[0].source_id).mentions}
+    assert {people["priya"].id, people["dana"].id, people["acme"].id} <= found

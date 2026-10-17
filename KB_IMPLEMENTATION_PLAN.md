@@ -2155,6 +2155,10 @@ Renames apply to the owner's own terms only; the shared vocabulary is not rename
 
 `kb restore <backup> --as <user>`: the knowledge bundle cloned, the content archive unpacked, indexes rebuilt
 (Phase 1 rebuild); checked by an automatic restore of the newest backup into a scratch user once a week.
+*As built:* the backup holds `knowledge.bundle` (every commit), `content.tar.zst` (messages, feed, manifests, task
+queue; indexes are rebuilt, not copied) and `backup.json` (counts, message ids + hashes, the commit) which the restore
+is compared with. Folder: `backups.root` in config.yaml (or `KB_BACKUPS_ROOT`). `kb backup <user>` runs one now. A
+restore never overwrites an existing user; a failed restore removes what it made.
 
 ## 10.5 Build steps
 
@@ -2170,7 +2174,7 @@ Renames apply to the owner's own terms only; the shared vocabulary is not rename
 - [ ] Jobs registered, idempotent, recorded; reminders and detail promotions reach the owner's list once.
 - [ ] Months close into summaries and archives with nothing lost (answers unchanged before/after).
 - [x] Re-typing in place, widening relations and renames migrate existing data in one commit.
-- [ ] Backups made daily; a restore rebuilds an identical user.
+- [x] Backups made daily; a restore rebuilds an identical user.
 
 ---
 

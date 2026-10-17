@@ -225,6 +225,28 @@ def jobs_status_cmd(user_id: str):
     print(json.dumps(registry.status(user_id), indent=2))
 
 
+@app.command("backup")
+def backup_cmd(user_id: str):
+    """Back up one user now (the daily job does this automatically)."""
+    from kb.jobs.backup import backup
+    print(json.dumps(backup(user_id), indent=2))
+
+
+@app.command("restore")
+def restore_cmd(backup_dir: str, as_user: str = typer.Option(..., "--as", help="the new user id"),
+                embedder: str = EmbedOpt):
+    """A new user from a backup folder: history, messages and every index rebuilt; checked against the backup."""
+    from kb.jobs.backup import BackupError, restore
+    try:
+        r = restore(backup_dir, as_user, embedder=_emb(embedder))
+    except BackupError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1)
+    print(json.dumps(r, indent=2))
+    if r["differences"]:
+        raise typer.Exit(2)
+
+
 connectors_app = typer.Typer(no_args_is_help=True, help="Connectors (pull new items from a source)")
 app.add_typer(connectors_app, name="connectors")
 

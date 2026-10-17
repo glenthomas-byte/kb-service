@@ -18,8 +18,9 @@ def users() -> list[str]:
     root = config.users_root()
     if not root.exists():
         return []
-    return sorted(p.name for p in root.iterdir()
-                  if (p / "content" / "manifest.json").exists() and (p / "knowledge").is_dir())
+    from kb.jobs.backup import SCRATCH_PREFIX
+    return sorted(p.name for p in root.iterdir() if not p.name.startswith(SCRATCH_PREFIX)    # restore checks
+                  and (p / "content" / "manifest.json").exists() and (p / "knowledge").is_dir())
 
 
 def sweep_all() -> dict[str, str]:

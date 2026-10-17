@@ -244,7 +244,12 @@ agent (needs the owner's Claude account). Tests: 90.
   approval (let go if it is rejected); renames of the owner's own terms (old name kept as a synonym, data moved in
   the same commit); base schema 1.3.0 (`derived_from`, `reads_from`, `writes_to`; `defined_in` → `defined_by`).
   Live on a copy of `samples`: Biscuit re-typed to pet in place, related_to widened, pet → animal renamed (8 tests)
-- ☐ 4–5. See plan 10.5
+- ☑ 4. Backups and restore (`kb/jobs/backup.py`): daily `backup` job (knowledge bundle with all history + message
+  archive, under both locks; last 14 kept; same-day run replaces), `kb backup`, `kb restore <folder> --as <user>`
+  (history kept, every index rebuilt, compared with the backup's record), weekly `restore_check` into a scratch
+  user that is then removed (never seen by the scheduler). Live on `samples`: restored and matched (141 entries,
+  65 messages) in ~9 s (4 tests)
+- ☐ 5. See plan 10.5
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 9 Quality ·

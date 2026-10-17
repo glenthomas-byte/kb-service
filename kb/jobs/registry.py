@@ -4,7 +4,8 @@ The sweep (every 15 minutes, Phase 3) asks run_due(); `kb jobs run <user> <job>`
   identity_reminders  weekly   possible duplicates unanswered for 14 days → back on the owner's list (once a month)
   promote_details     weekly   a free-form detail on ≥ 5 entries of one type → suggested vocabulary addition
   close_month         daily    months older than the last two → yearly summaries + archive (acts only when due)
-  (backup and restore_check are added in Phase 10 step 4)
+  backup              daily    knowledge bundle + content archive into <backups>/<user>/<date>/, last 14 kept
+  restore_check       weekly   the newest backup restored into a scratch user and compared, then removed
 
 Last runs live in content/manifest.json → cursors["job:<name>"] (operational)."""
 from collections import Counter
@@ -151,6 +152,21 @@ def _close_month(user_id: str, now: datetime) -> str:
     return close_months(user_id, now)
 
 
+def _backup(user_id: str, now: datetime) -> str:
+    from kb.jobs.backup import backup
+    b = backup(user_id, now)
+    return f"backup {b['path']} ({b['bytes'] // 1024} KB, {b['sources']} messages, {b['ids']} entries)"
+
+
+def _restore_check(user_id: str, now: datetime) -> str:
+    from kb.jobs.backup import restore_check
+    return restore_check(user_id, now)
+
+
+register(Job("backup", timedelta(days=1), _backup,
+             "a copy of the memory (knowledge with its history, messages) kept for 14 days"))
+register(Job("restore_check", timedelta(days=7), _restore_check,
+             "the newest backup restored into a scratch user and compared with the original"))
 register(Job("close_month", timedelta(days=1), _close_month,
              "months older than the last two: yearly summaries on people, events compressed into the archive"))
 register(Job("identity_reminders", timedelta(days=7), _identity_reminders,

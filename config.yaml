@@ -9,6 +9,9 @@ storage:
   archive_compression: zstd
   archive_level: 9
 
+backups:
+  root: ./backups                  # <root>/<user>/<YYYY-MM-DD>/; may point at a synced folder (git-ignored)
+
 tiers:
   inbox_max_age_minutes: 120       # after this the sweep applies untriaged_policy
   untriaged_policy: wait           # wait (stay in the inbox until an AI sorts it) | stage (move on unsorted)

@@ -15,6 +15,7 @@ htmlcov/
 /users/
 /content/
 /exports/
+/backups/
 deployment/tokens.json
 
 # Local config / secrets

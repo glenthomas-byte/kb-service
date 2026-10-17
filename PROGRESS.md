@@ -213,7 +213,12 @@ agent (needs the owner's Claude account). Tests: 90.
   projected dates (`kb/timeline/series.py`); extraction (prompts 1.5.0) gives schedules, cards show existing ones,
   a change names `replaces` (or the same group's schedule of the same kind) → the old one ends (`valid_to`,
   `replaced_by`), history kept; bad rules dropped; undo restores; "from November" understood (3 tests)
-- ☐ 4–5. See plan 7.7
+- ☑ 4. `timeline` tool (`kb/timeline/timeline.py`): events in a period for a person / place / group and kinds
+  (synonyms), with counts, last happened, next planned; past plans marked; schedule dates projected forward; a
+  "happened" event dated in the future reads as planned. Questions: `constraints.event_kinds`; gathered events carry
+  kind / title / status / past_plan / place; schedules of the things asked about with next dates (citable);
+  answer caveats for planned, past-plan and cancelled events; compose prompt 1.1.0 (3 tests)
+- ☐ 5. Corrections for events and schedules; evaluation + live check
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 9 Quality ·

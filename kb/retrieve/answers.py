@@ -59,6 +59,13 @@ def caveats(m: retrieve_mod.Material, cited: list[str]) -> list[str]:
         if i in passages and passages[i].disputed:
             out.append("from a message that had a fact you said was never true "
                        f"({passages[i].channel}, {(passages[i].received_at or '')[:10]})")
+        enc = {e.id: e for e in m.encounters}
+        if i in enc and enc[i].past_plan:
+            out.append(f"was planned for {enc[i].occurred_on}, not confirmed: {enc[i].title or enc[i].kind}")
+        elif i in enc and enc[i].status == "planned":
+            out.append(f"planned, not happened yet: {enc[i].title or enc[i].kind} ({enc[i].occurred_on})")
+        elif i in enc and enc[i].status == "cancelled":
+            out.append(f"cancelled: {enc[i].title or enc[i].kind} ({enc[i].occurred_on})")
         if i in passages and passages[i].unprocessed:
             out.append(f"from a message not processed yet ({passages[i].channel}, {(passages[i].received_at or '')[:10]})")
     for r in m.resolved:

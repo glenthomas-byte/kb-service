@@ -59,17 +59,35 @@ class Fact(BaseModel):
 
 
 class Encounter(BaseModel):
+    """An event in the period (any kind, Phase 7)."""
     id: str
     occurred_on: str
     people: list[str]
     context: str | None = None
     source_id: str | None = None
+    kind: str = "encounter"
+    title: str | None = None
+    status: str = "happened"                       # happened | planned | cancelled
+    past_plan: bool = False                        # planned, the date passed, not confirmed (D-033 item 1)
+    place: str | None = None
+
+
+class Schedule(BaseModel):
+    """A recurring schedule of the things asked about, with its next dates (Phase 7.3)."""
+    id: str
+    title: str
+    kind: str
+    rule: str
+    valid_from: str | None = None
+    valid_to: str | None = None
+    next_dates: list[str] = Field(default_factory=list)
 
 
 class Gathered(BaseModel):
     things: list[Thing] = Field(default_factory=list)
     facts: list[Fact] = Field(default_factory=list)
     encounters: list[Encounter] = Field(default_factory=list)
+    schedules: list[Schedule] = Field(default_factory=list)
     excluded_facts: dict[str, int] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
 
@@ -231,27 +249,50 @@ def gather(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
         lo, hi = qp.window_bounds(plan.constraints.time) if not wide else (None, None)
         this_year = int(ref[:4])
         years = range(int(lo[:4]), int(hi[:4]) + 1) if lo and hi else \
-            range(this_year - NO_WINDOW_YEARS + 1, this_year + 1)
+            range(this_year - NO_WINDOW_YEARS + 1, this_year + 2)              # next year: plans
         people = (main | context) - ({me_id} if not alone else set())   # the user is in all their encounters
         people |= _merged_away(c, people)                                 # Devin's encounters are Dev's now
         evs = []
         for y in years:
             for ev in events_mod.read_year(c.kp, str(y)):
-                if (people & set(ev.participants) or ev.context_id in people) \
+                if plan.constraints.event_kinds and ev.kind not in plan.constraints.event_kinds:
+                    continue
+                if (people & set(ev.participants) or ev.context_id in people or ev.place_id in people) \
                         and (not lo or ev.occurred_on >= lo[:len(ev.occurred_on)]) \
                         and (not hi or ev.occurred_on[:len(hi)] <= hi):
                     evs.append(ev)
         evs = sorted(evs, key=lambda ev: timeutil.sort_key(ev.occurred_on))[-MAX_ENCOUNTERS:]
         for ev in evs:
-            for i in [*ev.participants, ev.context_id]:
+            for i in [*ev.participants, ev.context_id, ev.place_id]:
                 if i and i not in names:
                     try:
                         names[i] = nodes.load_node(c.kp, i).name
                     except nodes.NodeNotFound:
                         names[i] = "?"
+        from kb.extract.dates import date_start
+        today_d = timeutil.local_date(timeutil.now_utc())
+
+        def status_of(ev):
+            d = date_start(ev.occurred_on)
+            return "planned" if ev.status == "happened" and d and d > today_d else ev.status
         out.encounters = [Encounter(id=ev.id, occurred_on=ev.occurred_on, people=[names[p] for p in ev.participants],
                                     context=names.get(ev.context_id) if ev.context_id else None,
-                                    source_id=ev.provenance.source_id) for ev in evs]
+                                    source_id=ev.provenance.source_id, kind=ev.kind, title=ev.title,
+                                    status=status_of(ev),
+                                    past_plan=status_of(ev) == "planned" and (date_start(ev.occurred_on) or today_d)
+                                    < today_d,
+                                    place=names.get(ev.place_id) if ev.place_id else None) for ev in evs]
+        # recurring schedules of the things asked about, with their next dates
+        from datetime import date as _date, timedelta as _td
+        from kb.timeline import series as series_mod
+        s_lo = _date.fromisoformat(lo) if lo else today_d
+        s_hi = _date.fromisoformat(hi) if hi else today_d + _td(days=120)
+        for s in series_mod.involving(c.kp, people | (main | context), include_ended=bool(lo)):
+            if plan.constraints.event_kinds and s.kind not in plan.constraints.event_kinds:
+                continue
+            nxt = [d.isoformat() for d in series_mod.dates(s, max(s_lo, today_d) if not lo else s_lo, s_hi)][:4]
+            out.schedules.append(Schedule(id=s.id, title=s.title, kind=s.kind, rule=s.rule, valid_from=s.valid_from,
+                                          valid_to=s.valid_to, next_dates=nxt))
         for n in out.notes:
             trace.note(n)
         st["output"] = {"kept": [f.text for f in out.facts], "excluded": excluded,

@@ -55,6 +55,8 @@ class Constraints(BaseModel):
     sources: list[str] = Field(default_factory=list, description="only these channels, e.g. ['slack', 'email']; "
                                "empty = all")
     domain: str | None = Field(None, description="personal, business, or a domain from query_schema; null = any")
+    event_kinds: list[str] = Field(default_factory=list, description="only these kinds of event (meal, call, "
+                                   "meeting …, see query_schema event_kinds); empty = all")
 
 
 class QueryPlan(BaseModel):
@@ -210,6 +212,14 @@ def normalize(raw: dict | QueryPlan, schema=None, today: str | None = None) -> t
         warnings.append(f"unknown status '{c.status}'; using 'any'")
         c.status = "any"
     c.sources = list(dict.fromkeys(s.strip().lower() for s in c.sources if s and s.strip()))[:10]
+    kinds = []
+    for k in c.event_kinds:
+        n = registry.event_kind(k, schema) if hasattr(schema, "event_kinds") else None
+        if n:
+            kinds.append(n)
+        else:
+            warnings.append(f"unknown event kind '{k}' ignored")
+    c.event_kinds = list(dict.fromkeys(kinds))
     c.domain = c.domain.strip().lower()[:40] or None if c.domain else None
     if plan.answer_shape not in ANSWER_SHAPES:
         warnings.append(f"unknown answer_shape '{plan.answer_shape}'; using 'summary'")

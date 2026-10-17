@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from kb import timeutil, trace
 from kb.ids import uuid7
 from kb.retrieve import query_plan as qp
-from kb.retrieve.gather import Encounter, Fact, Thing, gather
+from kb.retrieve.gather import Encounter, Fact, Schedule, Thing, gather
 from kb.retrieve.messages import Passage, search
 from kb.retrieve.resolve import Resolved, resolve
 from kb.services.context import ctx
@@ -24,7 +24,8 @@ from kb.store.layout import user_root
 KEEP_DAYS = 7
 HOW_TO = ("Answer from these items only. Lead with the direct answer, then one supporting sentence (when, from where, "
           "any change). Cite the ids you used (fact, encounter or passage ids). Say 'unconfirmed' for facts marked "
-          "unconfirmed, and when an answer rests only on a message marked unprocessed. If a name is ambiguous, answer "
+          "unconfirmed, and when an answer rests only on a message marked unprocessed. Events: planned ones have not "
+          "happened (past_plan = the date passed, not confirmed); schedules give next_dates. If a name is ambiguous, answer "
           "for each or ask which one. Then call record_answer(material_id, answer, cited, confidence). If nothing "
           "fits, try retrieve again with wide=true.")
 
@@ -38,6 +39,7 @@ class Material(BaseModel):
     things: list[Thing] = Field(default_factory=list)
     facts: list[Fact] = Field(default_factory=list)
     encounters: list[Encounter] = Field(default_factory=list)
+    schedules: list[Schedule] = Field(default_factory=list)
     passages: list[Passage] = Field(default_factory=list)
     excluded_facts: dict[str, int] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
@@ -47,7 +49,8 @@ class Material(BaseModel):
     how_to: str = HOW_TO
 
     def citable(self) -> set[str]:
-        return {*(f.id for f in self.facts), *(e.id for e in self.encounters), *(p.id for p in self.passages)}
+        return {*(f.id for f in self.facts), *(e.id for e in self.encounters), *(s.id for s in self.schedules),
+                *(p.id for p in self.passages)}
 
 
 def _dir(user_id: str) -> Path:
@@ -97,7 +100,7 @@ def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool 
         g = gather(user_id, plan, resolved, wide=wide)
         found = search(user_id, plan, resolved, wide=wide) if search_messages else None
         m = Material(material_id=uuid7(), question=plan.question, plan=qp.to_dict(plan), warnings=warnings,
-                     resolved=resolved, things=g.things, facts=g.facts, encounters=g.encounters,
+                     resolved=resolved, things=g.things, facts=g.facts, encounters=g.encounters, schedules=g.schedules,
                      passages=found.passages if found else [], excluded_facts=g.excluded_facts,
                      notes=[*(r.note for r in resolved if r.note), *g.notes, *(found.notes if found else [])],
                      searched_messages=search_messages, wide=wide, created_at=timeutil.iso(timeutil.now_utc()))

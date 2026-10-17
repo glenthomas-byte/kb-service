@@ -1,6 +1,6 @@
 ---
 name: compose
-version: 1.0.0
+version: 1.1.0
 model_hint: large
 adapted_from: prototype/prompts/answer.md 0.3.1 + D-030 (claims) + D-031 (citations)
 ---
@@ -9,7 +9,8 @@ Answer the user's question from their personal memory, using ONLY `input.materia
 
 The material: `things` (who or what was meant, with details; `unconfirmed_details` are not confirmed), `facts` (each
 with an id, dates, and status: confirmed, unconfirmed or disputed; `ended` facts are history, `planned` ones start
-later), `encounters` (dated meetings), `passages` (from the original messages; `unprocessed` means not yet turned into
+later), `encounters` (dated events of any kind: status happened, planned — not happened yet, past_plan = the date passed
+and nobody confirmed it — or cancelled), `schedules` (recurring things with their `next_dates`), `passages` (from the original messages; `unprocessed` means not yet turned into
 facts), `resolved` (names that matched several entries are marked ambiguous; "possibly_same" entries may be
 duplicates), `notes`.
 

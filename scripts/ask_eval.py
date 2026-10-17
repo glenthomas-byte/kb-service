@@ -9,7 +9,8 @@ Runs the same service functions the MCP tools call.
   python scripts/ask_eval.py unconfirmed                    # unconfirmed claims
   python scripts/ask_eval.py correction_schema              # the correction format
   python scripts/ask_eval.py correct <words.txt> [--answer <id>] [--node <id>] [--changes <changes.json>]
-  python scripts/ask_eval.py undo <proposal_id>"""
+  python scripts/ask_eval.py undo <proposal_id>
+  python scripts/ask_eval.py timeline [--since D] [--until D] [--entity NAME] [--kinds k1,k2]"""
 import json
 import sys
 from pathlib import Path
@@ -52,6 +53,11 @@ def main(a):
         changes = json.loads(Path(opt("--changes")).read_text()) if opt("--changes") else None
         out = correct(USER, words, opt("--answer"), opt("--node"), changes=changes)
         print(out.model_dump_json(indent=1))
+    elif a[0] == "timeline":
+        from kb.timeline.timeline import timeline
+        opt = lambda k: a[a.index(k) + 1] if k in a else None
+        kinds = opt("--kinds").split(",") if opt("--kinds") else None
+        print(timeline(USER, opt("--since"), opt("--until"), kinds, opt("--entity")).model_dump_json(indent=1))
     elif a[0] == "undo":
         from kb.services.review import undo_proposal
         print(undo_proposal(USER, a[1]).model_dump_json(indent=1))

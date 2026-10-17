@@ -8,6 +8,9 @@ checks every one before anything is written. A correction acts only on what it n
   confirm_claim  "yes, that's right"
   not_same       two entries are different things  same           two entries are the same (merge)
   split          one entry is really two           answer_only    the facts are right; the answer was worded wrong
+  event_status   an event happened / was cancelled event_date     an event's date is wrong
+  add_event      a missing event                   add_series     a recurring schedule (replaces one)
+  end_series     a schedule stopped
   ask_owner      unclear (never vs no longer): a question back to the owner, nothing changed"""
 from typing import Annotated, Any, Literal, Union
 
@@ -101,6 +104,48 @@ class Split(BaseModel):
     aliases: list[str] = Field(default_factory=list)
 
 
+class EventStatus(BaseModel):
+    op: Literal["event_status"]
+    event_id: str
+    status: Literal["happened", "planned", "cancelled"]
+
+
+class EventDate(BaseModel):
+    op: Literal["event_date"]
+    event_id: str
+    occurred_on: str = Field(description="partial date")
+
+
+class AddEvent(BaseModel):
+    op: Literal["add_event"]
+    kind: str
+    title: str | None = None
+    occurred_on: str
+    status: Literal["happened", "planned", "cancelled"] = "happened"
+    participants: list[str] = Field(default_factory=list, description="entity ids (the owner's own id for 'me')")
+    place_id: str | None = None
+    context_id: str | None = None
+
+
+class AddSeries(BaseModel):
+    op: Literal["add_series"]
+    title: str
+    kind: str
+    rule: str = Field(description="daily | weekly: tue 19:00 | every 2 weeks: sat | monthly: 2nd thu | monthly: day 15 "
+                                  "| yearly: 03-14")
+    participants: list[str] = Field(default_factory=list)
+    place_id: str | None = None
+    context_id: str | None = None
+    valid_from: str | None = None
+    replaces: str | None = Field(None, description="series id of the schedule this replaces")
+
+
+class EndSeries(BaseModel):
+    op: Literal["end_series"]
+    series_id: str
+    ended: str | None = Field(None, description="partial date; default today")
+
+
 class AnswerOnly(BaseModel):
     op: Literal["answer_only"]
     why: str
@@ -112,7 +157,8 @@ class AskOwner(BaseModel):
 
 
 Operation = Annotated[Union[RetractFact, EndFact, FixDates, AddFact, SetDetail, RemoveDetail, ConfirmClaim, NotSame, Same,
-                            Split, AnswerOnly, AskOwner], Field(discriminator="op")]
+                            Split, EventStatus, EventDate, AddEvent, AddSeries, EndSeries, AnswerOnly, AskOwner],
+                      Field(discriminator="op")]
 
 
 class Changes(BaseModel):
@@ -253,6 +299,38 @@ def check(user_id: str, changes: Changes, answer=None, node_id: str | None = Non
                     errs.append(f"{where}: {e.name} has no unconfirmed {o.key!r}")
             else:
                 errs.append(f"{where}: give link_id, or node_id and key")
+        elif isinstance(o, (EventStatus, EventDate)):
+            from kb.timeline.find import event_by_id
+            if event_by_id(c.kp, o.event_id) is None:
+                errs.append(f"{where}: event {o.event_id} not found (timeline shows event ids)")
+            if isinstance(o, EventDate) and not dates.valid_partial(o.occurred_on):
+                errs.append(f"{where}: {o.occurred_on!r} is not a date")
+        elif isinstance(o, (AddEvent, AddSeries)):
+            k = registry.event_kind(o.kind, schema)
+            if k is None:
+                errs.append(f"{where}: unknown event kind {o.kind!r} (correction_schema lists them)")
+            else:
+                o.kind = k
+            for i in [*o.participants, *(x for x in (o.place_id, o.context_id) if x)]:
+                entity(i, where)
+            if isinstance(o, AddEvent) and not dates.valid_partial(o.occurred_on):
+                errs.append(f"{where}: {o.occurred_on!r} is not a date")
+            if isinstance(o, AddSeries):
+                from kb.timeline import rules as rules_mod
+                try:
+                    o.rule = rules_mod.parse(o.rule).text()
+                except rules_mod.RuleError as x:
+                    errs.append(f"{where}: {x}")
+                if o.replaces and not _series(c, o.replaces):
+                    errs.append(f"{where}: schedule {o.replaces} not found")
+        elif isinstance(o, EndSeries):
+            s = _series(c, o.series_id)
+            if s is None:
+                errs.append(f"{where}: schedule {o.series_id} not found (timeline shows series ids)")
+            elif s.valid_to:
+                notes.append(f"{where}: the schedule already ended {s.valid_to}; the end is replaced")
+            if o.ended and not dates.valid_partial(o.ended):
+                errs.append(f"{where}: {o.ended!r} is not a date")
         elif isinstance(o, NotSame):
             entity(o.a, where), entity(o.b, where)
             if o.a == o.b:
@@ -269,6 +347,11 @@ def check(user_id: str, changes: Changes, answer=None, node_id: str | None = Non
                 if bad:
                     errs.append(f"{where}: facts {bad} are not facts of {e.name}")
     return out
+
+
+def _series(c, sid: str):
+    from kb.timeline.series import all_series
+    return next((s for s in all_series(c.kp) if s.id == sid and s.status == "active"), None)
 
 
 # ---------------------------------------------------------------- the contract for client AIs
@@ -290,6 +373,15 @@ EXAMPLES = [
     {"said": "Dev started at the rail company in July 2026, not 2027.",
      "changes": {"operations": [{"op": "fix_dates", "link_id": "<Dev works_at rail company>",
                                  "valid_from": "2026-07", "valid_to": None}]}},
+    {"said": "Thanksgiving with Claire got cancelled — they're coming at Christmas instead.",
+     "changes": {"operations": [{"op": "event_status", "event_id": "<the Thanksgiving visit>", "status": "cancelled"},
+                                {"op": "add_event", "kind": "visit", "title": "Christmas visit",
+                                 "occurred_on": "2026-12-25", "status": "planned",
+                                 "participants": ["<me>", "<Claire>"]}]}},
+    {"said": "Book club is on the second Thursday at 7pm now.",
+     "changes": {"operations": [{"op": "add_series", "title": "Book club", "kind": "meeting",
+                                 "rule": "monthly: 2nd thu 19:00", "context_id": "<Book club>",
+                                 "replaces": "<the old book club schedule, if any>"}]}},
     {"said": "Leo is 5 now.", "changes": {"operations": [{"op": "set_detail", "node_id": "<Leo>", "key": "age",
                                                           "value": "5"}]}},
 ]
@@ -300,7 +392,7 @@ def schema_for(user_id: str) -> dict:
     return {
         "how_to": ("Turn what the owner said into operations naming exact ids (from get_answer's citations / material "
                    "or get_node). never true → retract_fact; no longer true → end_fact (+ add_fact for what replaced "
-                   "it); wrong dates on a fact → fix_dates; a wrong or missing detail → set_detail / remove_detail; 'yes, that's right' → confirm_claim; "
+                   "it); wrong dates on a fact → fix_dates; an event happened / was cancelled → event_status; its date → event_date; a missing event → add_event; a recurring schedule → add_series (replaces the old one) / end_series; a wrong or missing detail → set_detail / remove_detail; 'yes, that's right' → confirm_claim; "
                    "different things → not_same; the same thing → same; one entry that is two → split; facts fine but "
                    "the answer worded wrong → answer_only. If it is unclear whether something was never true or is "
                    "just no longer true, use ask_owner alone with one short question. Then call correct(text, "
@@ -308,5 +400,6 @@ def schema_for(user_id: str) -> dict:
         "json_schema": Changes.model_json_schema(by_alias=True),
         "entity_types": [n for n, d in c.schema.entity_types.items() if not d.get("reserved")],
         "link_types": {n: {"from": d["from"], "to": d["to"]} for n, d in c.schema.link_types.items()},
+        "event_kinds": [n for n, d in c.schema.event_kinds.items() if not d.get("reserved")],
         "examples": EXAMPLES,
     }

@@ -64,3 +64,43 @@ def test_questions_get_events_and_schedules(user, world):
     meals = rmod.retrieve(user, {"question": "How often did I have lunch with Dev?",
                                  "mentions": [{"text": "me"}, {"text": "Dev"}], "constraints": {"event_kinds": ["lunch"]}})
     assert [x.kind for x in meals.encounters] == ["meal"]
+
+
+def test_timeline_corrections_and_undo(user, world):
+    from kb.services import review
+    from kb.timeline import series as S
+    from kb.store.layout import KnowledgePaths
+    e = world
+    t = timeline(user, entity="Claire")
+    thanks = next(x for x in t.items if x.title == "Thanksgiving")
+    out = review.correct(user, "Thanksgiving got cancelled; they're coming at Christmas instead.", changes={
+        "operations": [{"op": "event_status", "event_id": thanks.event_id, "status": "cancelled"},
+                       {"op": "add_event", "kind": "visit", "title": "Christmas visit", "occurred_on": iso(60),
+                        "status": "planned", "participants": [e["me"].id, e["claire"].id]}]})
+    after = {x.title: x.status for x in timeline(user, entity="Claire", until=iso(70)).items}
+    assert after["Thanksgiving"] == "cancelled" and after["Christmas visit"] == "planned"
+    past = next(x for x in t.items if x.title == "weekend visit")
+    review.correct(user, "The weekend visit did happen, on the day before.", changes={"operations": [
+        {"op": "event_status", "event_id": past.event_id, "status": "happened"}]})
+    moved = review.correct(user, "It was a day earlier.", changes={"operations": [
+        {"op": "event_date", "event_id": past.event_id, "occurred_on": iso(-4)}]})
+    wk = [x for x in timeline(user, entity="Claire").items if x.title == "weekend visit"]
+    assert [(x.date, x.status) for x in wk] == [(iso(-4), "happened")]
+    review.undo_proposal(user, moved.proposal_id)                       # the date change undone
+    assert [x.date for x in timeline(user, entity="Claire").items if x.title == "weekend visit"] == [iso(-3)]
+    review.undo_proposal(user, out.proposal_id)                         # cancellation and Christmas undone
+    after = {x.title: x.status for x in timeline(user, entity="Claire", until=iso(70)).items}
+    assert after["Thanksgiving"] == "planned" and "Christmas visit" not in after
+    kp = KnowledgePaths.for_user(user)
+    [club] = S.all_series(kp)
+    r = review.correct(user, "Book club is on the last Friday at 6pm now.", changes={"operations": [
+        {"op": "add_series", "title": "Book club", "kind": "meeting", "rule": "Monthly: last Fri 18:00",
+         "context_id": e["club"].id, "replaces": club.id}]})
+    active = S.involving(kp, {e["club"].id})
+    assert [s.rule for s in active] == ["monthly: last fri 18:00"]
+    end = review.correct(user, "Book club stopped.", changes={"operations": [
+        {"op": "end_series", "series_id": active[0].id}]})
+    assert S.involving(kp, {e["club"].id}) == []
+    with pytest.raises(Exception, match="not found"):
+        review.correct(user, "x", changes={"operations": [{"op": "event_status", "event_id": str(uuid7()),
+                                                           "status": "cancelled"}]})

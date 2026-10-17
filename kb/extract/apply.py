@@ -270,8 +270,55 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
             changed_links.append(links_mod.retract(old, at, prov(inv.reason)))
             out.retracted_link_ids.append(old.id)
 
-    # 3b. the owner's own operations (corrections, Phase 6): remove a detail, confirm a claim
+    # 3b. the owner's own operations (corrections, Phase 6 / 7): details, claims, dates, events, schedules
+    extra_events: list[Event] = []
+    extra_series: list[Series] = []
     for op in p.extra_ops:
+        if op["op"] in ("event_status", "event_date"):
+            from kb.timeline.find import event_by_id
+            old = event_by_id(kp, op["event_id"])
+            if old is None:
+                continue
+            out.events_updated.append(old.model_dump(mode="json"))
+            if op["op"] == "event_status":
+                extra_events.append(old.model_copy(update={"status": op["status"], "provenance": prov("the owner")}))
+            else:                                    # a new date may change the month: a new record replaces it
+                extra_events.append(old.model_copy(update={"status": "withdrawn"}))
+                moved = old.model_copy(update={"id": uuid7(), "occurred_on": op["occurred_on"],
+                                               "provenance": prov("the owner")})
+                extra_events.append(moved)
+                out.created_events.append(moved.model_dump(mode="json"))
+            continue
+        if op["op"] == "add_event":
+            ev = Event(id=uuid7(), kind=op["kind"], title=op.get("title"), occurred_on=op["occurred_on"],
+                       status=op.get("status", "happened"), participants=list(op.get("participants", [])),
+                       place_id=op.get("place_id"), context_id=op.get("context_id"), provenance=prov("the owner"))
+            extra_events.append(ev)
+            out.created_events.append(ev.model_dump(mode="json"))
+            continue
+        if op["op"] in ("add_series", "end_series"):
+            from kb.timeline import series as series_mod
+            existing = {s.id: s for s in series_mod.all_series(kp)}
+            today = timeutil.local_date(now).isoformat()
+            if op["op"] == "end_series":
+                old = existing.get(op["series_id"])
+                if old is not None:
+                    out.ended_series.append(old.model_dump(mode="json"))
+                    extra_series.append(old.model_copy(update={"valid_to": op.get("ended") or today}))
+                continue
+            new = Series(id=uuid7(), title=op["title"], kind=op["kind"], rule=op["rule"],
+                         participants=list(op.get("participants", [])), place_id=op.get("place_id"),
+                         context_id=op.get("context_id"), valid_from=op.get("valid_from"),
+                         provenance=[prov("the owner")], created_at=now)
+            old = existing.get(op.get("replaces") or "")
+            if old is not None and not old.valid_to:
+                out.ended_series.append(old.model_dump(mode="json"))
+                end = new.valid_from or today
+                extra_series.append(old.model_copy(update={"valid_to": end, "replaced_by": new.id}))
+                new = new.model_copy(update={"valid_from": end})
+            extra_series.append(new)
+            out.created_series.append(new.model_dump(mode="json"))
+            continue
         if op["op"] == "remove_detail":
             e = refmap.get(op["node_id"])
             k = op["key"]
@@ -362,6 +409,8 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
         series_out.append(new)
         out.created_series.append(new.model_dump(mode="json"))
 
+    events += extra_events
+    series_out += extra_series
     out.flags = sorted(set(p.flags) | ({"attribute_conflict"} if conflicts else set()))
     out.cs = CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=list(upserts.values()),
                        links_upsert=new_links + changed_links, events_append=events, identity_links_upsert=idents,

@@ -125,6 +125,9 @@ def apply(user_id: str, text: str, checked: ch.Checked, answer=None, node_id: st
                 pe = known(o.node_id)
                 pe.attributes = {**pe.attributes, o.key: o.value}
                 mentioned.append(o.node_id)
+            elif isinstance(o, (ch.EventStatus, ch.EventDate, ch.AddEvent, ch.AddSeries, ch.EndSeries)):
+                extra.append(o.model_dump(mode="json"))
+                mentioned += [x for x in (getattr(o, "participants", None) or [])]
             elif isinstance(o, (ch.RemoveDetail, ch.ConfirmClaim)):
                 if o.node_id:
                     known(o.node_id)

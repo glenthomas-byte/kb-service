@@ -2096,10 +2096,10 @@ Unit: event kinds and approvals; planned status by date; planned → happened ma
 different events); cancelled; rule parsing and projection (2nd Thursday, weekly, yearly, month ends); series replace;
 ended_by in gather; timeline filters and counts.
 
-- [ ] Events of every kind, planned / happened / cancelled; planned ones settled by later messages.
-- [ ] Recurring schedules with projected dates; changes replace the schedule.
-- [ ] Facts that ended at an unknown date are not current.
-- [ ] Timeline tool and questions: when last, how often, what's coming up, what happened on.
+- [x] Events of every kind, planned / happened / cancelled; planned ones settled by later messages.
+- [x] Recurring schedules with projected dates; changes replace the schedule.
+- [x] Facts that ended at an unknown date are not current.
+- [x] Timeline tool and questions: when last, how often, what's coming up, what happened on.
 
 ---
 

@@ -196,7 +196,7 @@ agent (needs the owner's Claude account). Tests: 90.
   later ("until 2026-11"); confirmed detail claims leave the unconfirmed list; merges carry detail claims and their
   waiting items over, and encounters of merged entries count for the kept one (1 test)
 
-## Phase 7 — Timeline ◐
+## Phase 7 — Timeline ☑
 - ☑ 0. Specified in full (plan Phase 7, 7.1–7.8); choices for review in D-033
 - ☑ 1. Events generalised (`Event.kind` from the schema, `title`, `ends_on`, `at`, `status` happened / planned /
   cancelled, `place_id`, `series_id`); base schema 1.2.0 with `event_kinds` + synonyms, new kinds by approval
@@ -218,7 +218,12 @@ agent (needs the owner's Claude account). Tests: 90.
   "happened" event dated in the future reads as planned. Questions: `constraints.event_kinds`; gathered events carry
   kind / title / status / past_plan / place; schedules of the things asked about with next dates (citable);
   answer caveats for planned, past-plan and cancelled events; compose prompt 1.1.0 (3 tests)
-- ☐ 5. Corrections for events and schedules; evaluation + live check
+- ☑ 5. Corrections for the timeline (`event_status`, `event_date`, `add_event`, `add_series`, `end_series`; undo
+  restores). Evaluation: a helper agent asked 6 timeline questions and made 2 corrections on `samples` the way
+  Claude Code does — **all 10 correct** (last saw Dev 15 Sep; Claire's plans; next book club; basketball weekly;
+  old job Northwind; September; Thanksgiving cancelled → 24 Dec; book club schedule → next 12 Nov 19:00). Fixes
+  from it: dated "event" entries (Grandpa Walt's 90th) appear in the timeline; correcting an event keeps its
+  original message as the source; plainer caveat for corrected messages (2 tests)
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 9 Quality ·

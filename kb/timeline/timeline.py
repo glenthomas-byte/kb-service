@@ -109,6 +109,33 @@ def timeline(user_id: str, since: str | None = None, until: str | None = None, k
                                       people=[name(p) for p in ev.participants], place=name(ev.place_id),
                                       context=name(ev.context_id), event_id=ev.id, series_id=ev.series_id,
                                       source_id=ev.provenance.source_id))
+        # dated entries of type "event" linked to the entity asked about (e.g. "Grandpa Walt's 90th", stored as an
+        # entry with a date before the timeline existed)
+        if ids is not None:
+            seen = {x.title for x in out.items}
+            for i in list(ids):
+                try:
+                    e = nodes.load_node(c.kp, i)
+                except nodes.NodeNotFound:
+                    continue
+                for l in e.links:
+                    other = l.to_id if l.from_id == e.id else l.from_id
+                    try:
+                        o = nodes.load_node(c.kp, other)
+                    except nodes.NodeNotFound:
+                        continue
+                    when = o.attributes.get("date") or o.free_attributes.get("date")
+                    d = date_start(when) if o.type == "event" and isinstance(when, str) else None
+                    if d is None or not (lo <= d <= hi) or o.name in seen:
+                        continue
+                    if want_kinds and "other" not in want_kinds:
+                        continue
+                    st_ = "planned" if d > today else "happened"
+                    if status and st_ not in status:
+                        continue
+                    seen.add(o.name)
+                    out.items.append(Item(date=when, kind="other", title=o.name, status=st_,
+                                          people=[e.name], context=None, event_id=None))
         if schedules and (not status or "scheduled" in status):
             for s in series_mod.all_series(c.kp):
                 if s.status != "active" or (want_kinds and s.kind not in want_kinds):

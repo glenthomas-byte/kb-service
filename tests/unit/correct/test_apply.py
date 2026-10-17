@@ -66,7 +66,7 @@ def test_never_true_disputes_the_message_and_answers_say_so(user, world):
     f = next(x for x in m.facts if "Acme" in x.text)
     assert f.from_disputed_message                                       # same message, other fact
     r = answers.record_answer(user, m.material_id, "Acme.", [f.id], 0.8)
-    assert any("never true" in c for c in r.caveats)
+    assert any("you corrected before" in c for c in r.caveats)
     review.undo_proposal(user, out.proposal_id)                          # undo: fact back, mark gone
     assert next(l for l in node(user, e["dev"].id).links if l.id == ls["dev"].id).status == Status.confirmed
     assert disputed_mod.sources(ContentPaths.for_user(user)) == set()

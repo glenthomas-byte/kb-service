@@ -104,3 +104,18 @@ def test_timeline_corrections_and_undo(user, world):
     with pytest.raises(Exception, match="not found"):
         review.correct(user, "x", changes={"operations": [{"op": "event_status", "event_id": str(uuid7()),
                                                            "status": "cancelled"}]})
+
+
+def test_dated_event_entries_and_sources_kept(user, world, emb):
+    from kb.services import review
+    from tests.conftest import link
+    e = world
+    walt = ent("event", "Grandpa Walt's 90th", attributes={"date": iso(15)})
+    commit(cs(entities_upsert=[walt], links_upsert=[link(e["claire"], "member_of", walt)]), embedder=emb)
+    t = timeline(user, entity="Claire")
+    assert any(x.title == "Grandpa Walt's 90th" and x.status == "planned" for x in t.items)
+    thanks = next(x for x in t.items if x.title == "Thanksgiving")
+    review.correct(user, "Thanksgiving is off.", changes={"operations": [
+        {"op": "event_status", "event_id": thanks.event_id, "status": "cancelled"}]})
+    after = next(x for x in timeline(user, entity="Claire").items if x.title == "Thanksgiving")
+    assert after.status == "cancelled" and after.source_id == thanks.source_id      # original message kept

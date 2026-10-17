@@ -280,12 +280,14 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
             if old is None:
                 continue
             out.events_updated.append(old.model_dump(mode="json"))
-            if op["op"] == "event_status":
-                extra_events.append(old.model_copy(update={"status": op["status"], "provenance": prov("the owner")}))
+            changed_by = {**old.attributes, "changed_by": [*old.attributes.get("changed_by", []),
+                                                          {"source_id": source, "what": op["op"]}]}
+            if op["op"] == "event_status":                # the original message stays the source
+                extra_events.append(old.model_copy(update={"status": op["status"], "attributes": changed_by}))
             else:                                    # a new date may change the month: a new record replaces it
                 extra_events.append(old.model_copy(update={"status": "withdrawn"}))
                 moved = old.model_copy(update={"id": uuid7(), "occurred_on": op["occurred_on"],
-                                               "provenance": prov("the owner")})
+                                               "attributes": changed_by})
                 extra_events.append(moved)
                 out.created_events.append(moved.model_dump(mode="json"))
             continue

@@ -1,10 +1,14 @@
 """Original-message endpoints (plan 3.5, 3.9). Thin: each calls one service function."""
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends, Query
 
 from kb.api.deps import current_user, mcp
+from kb.extract import direct
 from kb.services import messages
+from kb.services.tasks import TasksOut
 
 router = APIRouter(prefix="/api", tags=["messages"])
 RO = mcp(read_only=True)
@@ -34,6 +38,25 @@ def search_messages(query: str | None = Query(None, max_length=1000, description
             summary="One original message in full: text, sender, who it involves, how it was sorted, its thread")
 def get_source(id: str, user: str = Depends(current_user)):
     return messages.get_source(user, id)
+
+
+@router.post("/messages/{id}/facts", operation_id="propose_facts", response_model=direct.ProposeFactsOut,
+             openapi_extra=mcp(read_only=False, idempotent=False),
+             summary="Save facts you found in a message yourself (e.g. while answering a question)")
+def propose_facts(id: str, result: dict[str, Any] = Body(..., embed=True, description=(
+        "the extract format: {entities[], links[], invalidations[], events[], no_facts_reason} — each link with an "
+        "exact quote from the message as evidence; ids from find / get_node or new entities with a ref like n1")),
+        model: str | None = Body(None, embed=True), user: str = Depends(current_user)):
+    """The same checks as any extraction (quotes, dates, types, duplicates); ordinary facts are stored at once,
+    uncertain ones as claims, risky ones wait for the owner. The reply lists what the checks changed."""
+    return direct.propose_facts(user, id, result, model)
+
+
+@router.post("/messages/{id}/reextract", operation_id="reextract", response_model=TasksOut,
+             openapi_extra=mcp(read_only=False, idempotent=False),
+             summary="Find the facts in a message again, with the current instructions (returns the task)")
+def reextract(id: str, user: str = Depends(current_user)):
+    return TasksOut(tasks=[direct.reextract(user, id)])
 
 
 @router.get("/ingest/status", operation_id="ingest_status", response_model=messages.IngestStatusOut,

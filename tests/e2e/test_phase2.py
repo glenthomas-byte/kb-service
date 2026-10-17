@@ -15,7 +15,7 @@ from tests.e2e.conftest import mcp_session
 
 EXPECTED_TOOLS = {"ask", "ask_structured", "capture", "confirm", "correct", "create_test_task", "delete_node",
                   "export", "feed_read", "find", "get_node", "get_proposal", "get_source", "get_task", "get_trace", "ingest_batch", "ingest_slack", "ingest_status", "merge",
-                  "next_tasks", "pending", "query_schema", "recent_traces", "reject", "reject_merge", "release_task",
+                  "next_tasks", "pending", "propose_facts", "query_schema", "reextract", "recent_traces", "reject", "reject_merge", "release_task",
                   "retrieve", "run_connector", "schema_get", "schema_propose", "search", "search_messages", "split", "submit_task", "task_summary", "undo_proposal"}
 
 

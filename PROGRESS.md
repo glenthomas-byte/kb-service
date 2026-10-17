@@ -117,7 +117,12 @@ agent (needs the owner's Claude account). Tests: 90.
   (`kb/store/summary.py`) rebuilt inside the same commit for every entity a change touches (extraction, merge,
   claim, undo, re-type); the sweep gives kept messages without an extraction a task (2-minute grace);
   `ingest_status` shows extract and dedupe tasks (3 tests)
-- ☐ 6. propose_facts, reextract, learn kind; tools and CLI (4.9, 4.10)
+- ☑ 6. `kb/extract/direct.py`: `propose_facts` tool (the caller's AI hands in facts it found, e.g. after
+  `search_messages`; shape checked first; known ids it references are accepted; same checks, resolution and review
+  by exception; origin user), `reextract` tool + CLI (a message's facts again; the same message never counts twice
+  as a source), `learn` task kind + prompt (cited passages, focused on the question; each passage once, recorded in
+  `content/learned.jsonl`; started by Phase 5), `kb undo` CLI; one shared `process()` for every way in;
+  descriptions show other details too (6 tests)
 - ☐ 7. End-to-end, prototype samples re-run, live check
 
 ## Later phases (summaries in the plan, Appendix A)

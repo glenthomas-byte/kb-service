@@ -39,7 +39,9 @@ def _phrase(l: Link, e: Entity, names: dict[str, str]) -> str:
 def render(e: Entity, names: dict[str, str]) -> str:
     parts = [e.type.replace("_", " ").capitalize() + "."]
     attrs = {**e.free_attributes, **e.attributes}
-    details = [f"{k}: {attrs[k]}" for k in KEY_ATTRIBUTES if k in attrs and not str(k).startswith("_")][:3]
+    order = [k for k in KEY_ATTRIBUTES if k in attrs] + sorted(k for k in attrs if k not in KEY_ATTRIBUTES)
+    details = [f"{k.replace('_', ' ')}: {attrs[k]}" for k in order
+               if not str(k).startswith("_") and k != "suggested_type" and attrs[k] not in (None, "")][:3]
     if details:
         parts.append("; ".join(details) + ".")
     current = [l for l in e.links if l.status != Status.retracted and not l.valid_to

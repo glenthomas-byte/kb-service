@@ -29,7 +29,7 @@ class Kind:
 
 
 _REGISTRY: dict[str, Kind] = {}
-_PIPELINES = ("kb.ingest.triage", "kb.extract.extract", "kb.extract.resolve")          # modules that register kinds when imported
+_PIPELINES = ("kb.ingest.triage", "kb.extract.extract", "kb.extract.resolve", "kb.extract.direct")          # modules that register kinds when imported
 _loaded = False
 
 

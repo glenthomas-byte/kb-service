@@ -200,6 +200,9 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
         t = registry.normalize_type(pl.type, schema, "link_types")
         same = _same_fact(a, b, t, pl, changed_links)
         if same is not None:                          # stated again: one more source, not a second copy
+            if any(v.source_id == source for v in same.provenance) and not (same.status == Status.proposed
+                                                                           and not pl.claim):
+                continue                              # the same message again (reextract): nothing new
             upd = {"provenance": [*same.provenance, prov(pl.evidence, pl.confidence)]}
             if same.status == Status.proposed and not pl.claim:
                 upd["status"] = Status.confirmed      # a claim confirmed by another message (D-030 item 4)

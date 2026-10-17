@@ -271,16 +271,20 @@ def to_proposal(task: LLMTask, result: dict) -> Proposal:
 
 
 def on_done(user_id: str, task: LLMTask) -> list[LLMTask]:
-    """Checks (4.4) → resolution (4.5) → saved; a duplicate check comes back as a follow-up task when needed."""
+    return process(user_id, task)
+
+
+def process(user_id: str, task: LLMTask, origin: str = "message") -> list[LLMTask]:
+    """Result → proposal → checks (4.4) → resolution (4.5) → saved → stored by exception (4.6). A duplicate check
+    comes back as a follow-up task when needed. Used by the extract task, propose_facts and the learn task."""
     from kb.services.review import save_proposal
-    from kb.extract import checks
-    with trace.step("pipeline", "turn the extract result into a proposal", task_id=task.id) as st:
-        p = to_proposal(task, task.result)
+    from kb.extract import checks, resolve
+    with trace.step("pipeline", "turn the extract result into a proposal", task_id=task.id, origin=origin) as st:
+        p = to_proposal(task, task.result).model_copy(update={"origin": origin})
         with trace.step("pipeline", "code checks (dates, quotes, types, directions, invalidations, claims)") as cs:
             p = checks.run(p, task.input, ctx(user_id).schema)
             cs["output"] = [n.model_dump() for n in p.notes]
             cs["summary"] = f"{len(p.notes)} change(s)" if p.notes else "nothing to change"
-        from kb.extract import resolve
         with trace.step("entity_match", "is it someone we know? (names, nicknames, meaning)") as rs:
             p, pairs = resolve.resolve(user_id, p)
             rs["output"] = [{"ref": pe.ref, "name": pe.name, "decision": pe.resolution.decision,
@@ -288,9 +292,11 @@ def on_done(user_id: str, task: LLMTask) -> list[LLMTask]:
                              "to_check": [i for i, _ in pe.resolution.candidates]} for pe in p.entities]
             rs["summary"] = f"{len(pairs)} pair(s) need a duplicate check"
         save_proposal(user_id, p)
-        st["output"] = {"proposal_id": p.id, "duplicate_checks": len(pairs), "entities": len(p.entities), "links": len(p.links), "notes": len(p.notes),
-                        "invalidations": len(p.invalidations), "events": len(p.proposed_events)}
+        st["output"] = {"proposal_id": p.id, "duplicate_checks": len(pairs), "entities": len(p.entities),
+                        "links": len(p.links), "notes": len(p.notes), "invalidations": len(p.invalidations),
+                        "events": len(p.proposed_events)}
         st["summary"] = f"proposal {p.id}: {len(p.links)} facts, {len(p.entities)} entities"
+    task.parent_ref["proposal_id"] = p.id
     if pairs:                                     # the extraction waits for the duplicate check (a follow-up task)
         return [resolve.create_task(user_id, p, pairs, task.input["source"]["text"],
                                     task.input["source"]["reference_date"])]

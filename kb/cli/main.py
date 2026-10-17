@@ -175,6 +175,23 @@ def ingest_file_cmd(user_id: str, path: Path, channel: str = typer.Option(None, 
     print(json.dumps({"items": len(items), "stored": stored, "duplicates": dup, "triage_tasks_waiting": waiting}))
 
 
+@app.command("reextract")
+def reextract_cmd(user_id: str, source_id: str):
+    """Create a new extract task for a message (your AI picks it up with next_tasks)."""
+    from kb.extract import direct
+    t = direct.reextract(user_id, source_id)
+    from kb.tasks import queue
+    queue.release(user_id, t.id)                      # from the command line: leave it waiting for a client
+    print(json.dumps({"task_id": t.id, "status": "waiting"}))
+
+
+@app.command("undo")
+def undo_cmd(user_id: str, proposal_id: str):
+    """Undo everything one stored extraction added."""
+    from kb.services.review import undo_proposal
+    print(undo_proposal(user_id, proposal_id).model_dump_json(indent=2))
+
+
 connectors_app = typer.Typer(no_args_is_help=True, help="Connectors (pull new items from a source)")
 app.add_typer(connectors_app, name="connectors")
 

@@ -192,6 +192,21 @@ def undo_cmd(user_id: str, proposal_id: str):
     print(undo_proposal(user_id, proposal_id).model_dump_json(indent=2))
 
 
+@app.command("corrections")
+def corrections_cmd(user_id: str, limit: int = typer.Option(20)):
+    """Recent corrections: what the owner said, what changed, whether it was undone."""
+    from kb.services.context import ctx
+    from kb.services.review import _all_proposals
+    ps = [p for p in _all_proposals(ctx(user_id)) if p.kind == "correction"][-limit:]
+    for p in reversed(ps):
+        o = p.outcome or {}
+        print(json.dumps({"id": p.id, "at": p.created_at.isoformat(), "status": p.status,
+                          "said": (p.edits or {}).get("text"), "added": len(o.get("created_link_ids", [])),
+                          "ended": len(o.get("closed_link_ids", [])), "withdrawn": len(o.get("retracted_link_ids", [])),
+                          "details": len(o.get("replaced_attributes", [])) + len(o.get("added_attributes", {})),
+                          "redated": len(o.get("redated", []))}, ensure_ascii=False))
+
+
 connectors_app = typer.Typer(no_args_is_help=True, help="Connectors (pull new items from a source)")
 app.add_typer(connectors_app, name="connectors")
 

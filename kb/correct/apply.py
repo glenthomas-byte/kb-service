@@ -65,7 +65,10 @@ def apply(user_id: str, text: str, checked: ch.Checked, answer=None, node_id: st
     c = ctx(user_id)
     ops = checked.operations
     if all(isinstance(o, ch.AnswerOnly) for o in ops):
-        return CorrectOut(status="nothing_to_change", notes=[*checked.notes, *(o.why for o in ops)])
+        out = CorrectOut(status="nothing_to_change", notes=[*checked.notes, *(o.why for o in ops)])
+        out.test_case_id = _test_case(user_id, text, ops, answer, None, [])
+        out.answer_again = _answer_again(user_id, answer)
+        return out
     out = CorrectOut(status="applied", notes=list(checked.notes))
     with trace.step("pipeline", "apply the owner's correction", operations=[o.op for o in ops]) as st:
         # entities involved (matched) and new ones
@@ -175,11 +178,41 @@ def apply(user_id: str, text: str, checked: ch.Checked, answer=None, node_id: st
                 out.notes.append(f"split: new entry {s.new_id}")
         if any(isinstance(o, (ch.Same, ch.Split, ch.NotSame)) for o in ops):
             out.notes.append("merges, splits and 'different' records are not reversed by undo_proposal")
+        out.test_case_id = _test_case(user_id, text, ops, answer, out.proposal_id,
+                                      [out.source_id] if out.source_id else [])
+        out.answer_again = _answer_again(user_id, answer)
         st["output"] = out.model_dump(exclude={"answer_again"})
         st["summary"] = (f"{len(out.created_link_ids)} added, {len(out.ended_link_ids)} ended, "
                          f"{len(out.withdrawn_link_ids)} withdrawn, {len(out.changed_details)} details, "
                          f"{out.confirmed_claims} confirmed, {len(out.disputed_source_ids)} message(s) disputed")
     return out
+
+
+def _test_case(user_id: str, text: str, ops, answer, proposal_id: str | None, source_ids: list[str]) -> str:
+    """Every correction is kept as a test case for the quality checks (Phase 9): what was asked and answered, what
+    the owner said, and how memory was changed."""
+    from kb.schema.models import TestCase
+    from kb.store.commit import CommitSet, commit
+    c = ctx(user_id)
+    tc = TestCase(id=uuid7(), kind="correction", source_ids=source_ids or (answer.source_ids if answer else []),
+                  expected={"owner_said": text,
+                            "operations": [o.model_dump(mode="json", by_alias=True) for o in ops],
+                            **({"question": answer.question, "plan": answer.decomposition, "answer": answer.text,
+                                "cited": answer.cited, "answer_id": answer.id} if answer else {})},
+                  created_from=proposal_id or (answer.id if answer else uuid7()),
+                  schema_version=c.schema.schema_version, prompt_version=answer.model or "client" if answer else "client",
+                  created_at=timeutil.now_utc())
+    commit(CommitSet(user_id=user_id, reason=f"test case {tc.id}", by="user", tests_upsert=[tc]), embedder=embedder())
+    return tc.id
+
+
+def _answer_again(user_id: str, answer) -> dict | None:
+    """When an answer was corrected: fresh material for the same question, to answer again (and record_answer)."""
+    if answer is None or not answer.decomposition:
+        return None
+    from kb.retrieve import retrieve as retrieve_mod
+    m = retrieve_mod.retrieve(user_id, answer.decomposition, answer.search_messages)
+    return m.model_dump(mode="json")
 
 
 def _owns(c, entity_id: str, link_id: str) -> bool:

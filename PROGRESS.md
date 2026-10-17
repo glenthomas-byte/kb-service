@@ -182,7 +182,10 @@ agent (needs the owner's Claude account). Tests: 90.
   about the same facts settled; merge / split / not-same through their own functions; undo reverses everything
   except identity operations (and clears disputed marks). Live on `samples`: Theo's Austin withdrawn (the waiting
   retraction settled), Dev's rail job re-dated 2026-07 (6 tests)
-- ☐ 3–5. See plan 6.7
+- ☑ 3. Every correction (and "answer only") kept as a `TestCase(kind=correction)`: question, plan, answer, cited,
+  the owner's words, the operations; correcting an answer returns fresh material (`answer_again`) to answer the
+  same question again; `kb corrections <user>` lists recent corrections (1 test)
+- ☐ 4–5. See plan 6.7
 
 ## Later phases (summaries in the plan, Appendix A)
 7 Timeline · 8 Connectors · 9 Quality ·

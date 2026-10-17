@@ -128,3 +128,28 @@ def test_wrong_dates_and_waiting_items_settled(user, world):
     out = fix(user, "Dev never worked at Acme.", [{"op": "retract_fact", "link_id": ls["dev"].id, "node_id": e["dev"].id}])
     assert review.load_proposal(context.ctx(user), held.id).status == "superseded"
     assert "settled" in " ".join(out.notes)
+
+
+def test_correcting_an_answer_keeps_a_test_case_and_answers_again(user, world, emb):
+    e, ls, _ = world
+    plan = {"question": "Where does Priya work?", "mentions": [{"text": "Priya", "type": "person"}],
+            "ask": {"what": "employer", "relation": "works_at"}, "constraints": {"status": "current"}}
+    m = rmod.retrieve(user, plan)
+    acme = next(f.id for f in m.facts if "Acme" in f.text)
+    rec = answers.record_answer(user, m.material_id, "Priya works at Acme.", [acme], 0.9)
+    out = review.correct(user, "She moved to Globex in November.", answer_id=rec.answer_id, changes={"operations": [
+        {"op": "end_fact", "link_id": acme, "ended": "2026-11"},                      # no node_id: from the answer
+        {"op": "add_fact", "from": e["priya"].id, "type": "works_at", "to": {"name": "Globex", "type": "organization"},
+         "valid_from": "2026-11"}]})
+    assert out.status == "applied" and out.test_case_id
+    again = out.answer_again
+    assert again["question"] == "Where does Priya work?"
+    assert any("Globex" in f["text"] for f in again["facts"])                   # answer again from fresh material
+    from kb.schema.models import TestCase
+    from kb.store import files
+    tc = files.read_json(KnowledgePaths.for_user(user).record_dir("tests") / f"{out.test_case_id}.json", TestCase)
+    assert tc.kind == "correction" and tc.expected["answer"] == "Priya works at Acme."
+    assert tc.expected["owner_said"].startswith("She moved") and tc.expected["operations"][0]["op"] == "end_fact"
+    only = review.correct(user, "The facts are right, you just phrased it badly.", answer_id=rec.answer_id,
+                          changes={"operations": [{"op": "answer_only", "why": "phrasing"}]})
+    assert only.status == "nothing_to_change" and only.test_case_id and only.answer_again

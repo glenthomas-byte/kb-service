@@ -256,7 +256,11 @@ agent (needs the owner's Claude account). Tests: 90.
   passages, order) and an identical timeline; restored copy removed. Live: the scheduler ran all five jobs for every
   user (backups made, restore check matched). Also: the manifest's schema version now follows the base (1.3.0)
 
+## Phase 9 — Quality ◐
+- ☑ 0. Specified in full (plan Phase 9, 9.1–9.9); choices in D-035, all 5 accepted
+- ☐ 1–5. See plan 9.8
+
 ## Later phases (summaries in the plan, Appendix A)
-8 Connectors · 9 Quality ·
+8 Connectors ·
 11 Web app · 12 Server AI executor (optional) · 13 Scale and operations.
 Deferred: chat channels, voice client.

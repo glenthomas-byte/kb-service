@@ -344,6 +344,23 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 
 ---
 
+## D-035 — Phase 9 specification: quality
+
+**Status:** accepted (all 5 items, reviewed one at a time with the owner) · **Date:** 2026-10-17 · **Plan:** Phase 9, D-014
+
+1. The expected results are written down as files: the personal set (fictional) in the repo, the business set
+   (company content) outside it, beside the samples. **Accepted 2026-10-17.**
+2. The check after every change replays recorded AI answers (no AI calls: free, fast, repeatable) inside the normal
+   test suite, and fails when quality drops below a stored baseline. **Accepted 2026-10-17.**
+3. Which AI does the full runs that test instruction changes (helper Claude agents on the owner's account, as in the
+   Phase 4–7 evaluations, or the Groq free tier the prototype used). **Accepted 2026-10-17:** helper Claude agents
+   on the owner's account, started only when the AI's instructions change or the owner asks.
+4. Answers are graded by code against key points and citations, not by another AI. **Accepted 2026-10-17**
+   (a question that cannot be checked this way is marked "check by hand").
+5. Every correction and rejection by the owner becomes a check that is re-run in every evaluation. **Accepted 2026-10-17.**
+
+---
+
 ## Open (from plan Appendix D)
 
 1. Embedding provider and model for v1.

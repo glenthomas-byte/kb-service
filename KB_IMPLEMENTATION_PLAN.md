@@ -2104,6 +2104,95 @@ ended_by in gather; timeline filters and counts.
 
 ---
 
+# Phase 9 — Quality
+
+**Goal:** know how good the memory is, per domain (personal, business — D-014), and notice at once when a change
+to code or instructions makes it worse. Until now each phase was judged by hand (20/20 answers, 9/9 corrections,
+10/10 timeline); Phase 9 turns those checks into stored expectations, a runner, numbers and a gate.
+
+**Done when:** one command replays the sample messages and questions and prints numbers per domain; the same replay
+runs inside the test suite and fails when quality drops; every correction or rejection by the owner becomes a check
+that is re-run; a full run with a real AI can be started for instruction changes and compared with the last one.
+
+## 9.1 Expectations (the gold set)
+
+What "right" looks like, written once, kept as files:
+
+| File | Holds | Example |
+|---|---|---|
+| `messages.yaml` | per sample message: facts that must be stored, facts that must **not** be, entries that must not be merged, "store nothing" | note 06: Sam Okafor ≠ Sam Patel; note 11 (prompt injection): nothing stored |
+| `questions.yaml` | per question: the breakdown (as used today), the key points the answer must contain, the ids/names it must cite, domain | P3 "Where did Dev work in June 2026?" → must mention the freight company, must not say rail |
+| `timeline.yaml`, `corrections.yaml` | the Phase 6–7 evaluation cases | "Claire visiting" is planned, not happened |
+
+Facts are matched by names and relation (`Priya Raman —works_at→ Acme`), not ids, so a set survives a rebuild.
+Two sets: **personal** (fictional, kept in the repo under `quality/personal/`) and **business** (company content —
+kept beside the samples, outside the repo, like the samples themselves). Each case carries `domain`.
+
+## 9.2 Recorded AI answers
+
+Every AI task done during a run is kept (kind, which message(s), input digest, result, model, tokens when the
+executor reports them). A **recording** is the set from one full run. Replaying with a recording needs no AI: the
+recorded result for (kind, message) is fed back, so code changes are measured on their own, fast and free. When the
+code now builds a different input for a task (e.g. different entries shown to the extractor), the replay still uses
+the recorded result and reports the case as "input changed" (a hint that a live run is due).
+
+## 9.3 The runner
+
+`kb quality run <set> [--replay <recording> | --live] [--domain personal|business]`:
+1. a scratch user is created; the set's messages are stored in date order (as `run_samples.py` does);
+2. every AI task is answered from the recording (replay) or by the configured AI (live, which also saves a new
+   recording);
+3. message checks (9.1) are applied to what was stored; then each question goes through retrieve → answer (the
+   recorded or live answer step) → checks; timeline and correction cases likewise;
+4. a report is written to `quality/runs/<date>-<set>-<mode>.json` + `.md`, compared with the previous run of the
+   same set and mode, and the scratch user is removed.
+
+## 9.4 Numbers (per domain)
+
+- **Facts:** expected facts found (recall) · stored facts that are expected or harmless (precision: a stored fact
+  matching a "must not" counts against it) · wrong merges (must be 0).
+- **Answers:** questions whose key points are all present and whose citations are right.
+- **Review load:** share of items held for the owner, and claims left unconfirmed.
+- **Cost:** AI tasks per message, tokens (when reported), time.
+- **Owner's checks:** owner corrections / rejections still respected (9.5).
+
+## 9.5 The owner's corrections become checks
+
+Each correction and rejection already writes a test case (Phase 4, 6). Phase 9 adds `domain` and a check form
+("Theo is from Dallas", "no rail job for Dev in June"), and every run re-applies them: after replaying the messages,
+the corrected state must hold; in a live run, the rejected item must not come back from the AI.
+
+## 9.6 Gate
+
+`tests/quality/test_gate.py` runs the personal set by replay inside the normal test suite (a few seconds, no AI):
+it fails if any must/must-not check fails or a number drops below the baseline stored in `quality/baseline.json`.
+Raising the baseline is a deliberate edit. Business runs (outside the repo) are run by command and reported.
+
+## 9.7 MCP evaluation
+
+`tests/mcp/evaluation.xml` grows from 10 to 20 questions (timeline, corrections, unconfirmed claims, schedules), still
+answerable by tool composition and guarded by the scripted test.
+
+## 9.8 Build steps
+
+1. Expectations format + loader; the personal set written from the answer key and the Phase 5–7 evaluations; the
+   business set written outside the repo (from the samples and the 10 business questions).
+2. Recordings: tasks keep tokens when reported; `kb quality record` saves a recording from a user's done tasks
+   (the `samples` run becomes the first recording).
+3. Runner (replay) + checks + numbers + report; test cases get `domain` and check forms.
+4. Gate in the test suite with the baseline; MCP evaluation to 20.
+5. Live mode with the chosen AI; a live run of both sets compared with the replay; live check.
+
+## 9.9 Tests and acceptance
+
+- [ ] Replaying the samples recording gives the same stored facts as the original run.
+- [ ] Each check kind (must, must-not, no-merge, nothing-stored, key points, citations, timeline, correction) has a
+      passing and a failing test.
+- [ ] Breaking a code check on purpose (e.g. disabling the quote check) makes the gate fail.
+- [ ] A report shows numbers per domain and the change since the last run.
+
+---
+
 # Phase 10 — Background jobs and schema governance
 
 **Goal:** memory stays tidy and its vocabulary grows safely as it fills up: old months roll up, waiting questions
@@ -2178,7 +2267,7 @@ restore never overwrites an existing user; a failed restore removes what it made
 
 ---
 
-# Appendix A — Phases 8–14 (except 10) (summaries; each is specified in full before it is built)
+# Appendix A — Phases 8–14 (except 9 and 10) (summaries; each is specified in full before it is built)
 
 ## A.4 Extraction and review (Phase 4)
 
@@ -2206,10 +2295,7 @@ for server executors; backfill in chunks with progress in `ingest_status`.
 
 ## A.9 Quality (Phase 9)
 
-Test-case store (from rejections, corrections and hand-written cases), each tagged with `domain` (D-014); runner
-replays extraction and question answering against recorded tasks or a configured executor; metrics per domain
-(precision of facts, answer correctness, review rate, tokens); the MCP evaluation set (2.10) grows; a regression gate
-for prompt and code changes.
+Specified in full in Phase 9 above.
 
 ## A.10 Background jobs and schema governance (Phase 10)
 

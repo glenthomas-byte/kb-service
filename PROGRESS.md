@@ -202,7 +202,13 @@ agent (needs the owner's Claude account). Tests: 90.
   cancelled, `place_id`, `series_id`); base schema 1.2.0 with `event_kinds` + synonyms, new kinds by approval
   (`add_event_kind`), checked on commit; `Link.ended_by` (end unknown) — not current, ended in gather, "ended by"
   in answers, out of summaries; plans and cancellations not counted as encounters; old data loads unchanged (4 tests)
-- ☐ 2–5. See plan 7.7
+- ☑ 2. Extraction learns the timeline (prompts 1.4.0): events of any kind with title / status / place / time;
+  kinds from the schema (synonyms; unknown → other + an approval request; approval re-files them); anything after
+  the message date is planned; a later message about the same social occasion (shared people, ±3 days) settles the
+  plan (happened / cancelled) instead of adding a second event; `ended: true` → `ended_by` the message date; events
+  are append-only versions (latest wins; undo withdraws or restores). Live on `demo`: the planned Thanksgiving
+  visit became happened from a dinner message (4 tests)
+- ☐ 3–5. See plan 7.7
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 9 Quality ·

@@ -71,7 +71,9 @@ OUTPUT_SCHEMA = {
                 "when_text": _WHEN,
                 "evidence": {"type": "string", "minLength": 1, "maxLength": 300,
                              "description": "an exact quote from the message"},
-                "confidence": {"type": "number", "minimum": 0, "maximum": 1}}}},
+                "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                "ended": {"type": "boolean", "description": "over, but the message does not say when "
+                                                            "('my old job at …', 'used to')"}}}},
         "invalidations": {"type": "array", "maxItems": 20, "items": {
             "type": "object", "additionalProperties": False, "required": ["link_id", "action", "at", "evidence"],
             "properties": {
@@ -81,9 +83,17 @@ OUTPUT_SCHEMA = {
             "type": "object", "additionalProperties": False,
             "required": ["kind", "occurred_on", "when_text", "participants", "context_ref"],
             "properties": {
-                "kind": {"enum": ["encounter"]}, "occurred_on": _DATE, "when_text": _WHEN,
+                "kind": {"type": "string", "maxLength": 40,
+                         "description": "encounter, meeting, call, meal, trip, visit, celebration, appointment, "
+                                        "email_exchange or other (input.schema.event_kinds)"},
+                "occurred_on": _DATE, "when_text": _WHEN,
                 "participants": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 30},
-                "context_ref": {"type": ["string", "null"]}}}},
+                "context_ref": {"type": ["string", "null"]},
+                "title": {"type": ["string", "null"], "maxLength": 200},
+                "status": {"enum": ["happened", "planned", "cancelled"],
+                           "description": "planned = not happened yet; cancelled = called off"},
+                "ends_on": _DATE, "at": {"type": ["string", "null"], "pattern": "^\\d{2}:\\d{2}$"},
+                "place_ref": {"type": ["string", "null"]}}}},
         "no_facts_reason": {"type": ["string", "null"], "maxLength": 300},
     },
 }
@@ -236,7 +246,8 @@ def validate(result: dict, task: LLMTask) -> list[str]:
         if v["link_id"] not in shown_links:
             errors.append(f"invalidations[{i}].link_id {v['link_id']} is not a fact shown in candidates")
     for i, ev in enumerate(result["events"]):
-        for x in [*ev["participants"], *([ev["context_ref"]] if ev["context_ref"] else [])]:
+        for x in [*ev["participants"], *([ev["context_ref"]] if ev["context_ref"] else []),
+                  *([ev["place_ref"]] if ev.get("place_ref") else [])]:
             if x not in ok:
                 errors.append(f"events[{i}] refers to {x!r}, which is neither an entity ref nor a candidate id")
     return errors
@@ -248,7 +259,7 @@ def to_proposal(task: LLMTask, result: dict) -> Proposal:
     me = task.input.get("me")
     ents = []
     used = {r for l in result["links"] for r in (l["from_ref"], l["to_ref"])} | \
-        {r for ev in result["events"] for r in [*ev["participants"], ev["context_ref"]] if r}
+        {r for ev in result["events"] for r in [*ev["participants"], ev["context_ref"], ev.get("place_ref")] if r}
     referenced = {e["ref"] for e in result["entities"]}
     for e in result["entities"]:
         if e["existing_id"]:
@@ -273,12 +284,15 @@ def to_proposal(task: LLMTask, result: dict) -> Proposal:
     links = [ProposedLink(from_ref=l["from_ref"], type=l["type"], to_ref=l["to_ref"],
                           attributes={a["key"]: a["value"] for a in l["attributes"]}, valid_from=l["valid_from"],
                           valid_to=l["valid_to"], when_text=l["when_text"], evidence=l["evidence"],
-                          confidence=l["confidence"]) for l in result["links"]]
+                          confidence=l["confidence"], ended_unknown=bool(l.get("ended"))) for l in result["links"]]
     inv = [Invalidation(link_id=v["link_id"], action=v["action"],
                         at=v["at"] or task.input["source"]["reference_date"]["date"], reason=v["evidence"])
            for v in result["invalidations"]]
-    events = [ProposedEvent(occurred_on=ev["occurred_on"], when_text=ev["when_text"], participants=ev["participants"],
-                            context_ref=ev["context_ref"]) for ev in result["events"] if ev["occurred_on"]]
+    events = [ProposedEvent(kind=ev["kind"], occurred_on=ev["occurred_on"], when_text=ev["when_text"],
+                            participants=ev["participants"], context_ref=ev["context_ref"], title=ev.get("title"),
+                            status=ev.get("status") or "happened", ends_on=ev.get("ends_on"), at=ev.get("at"),
+                            place_ref=ev.get("place_ref"))
+              for ev in result["events"] if ev["occurred_on"]]
     conf = min([l.confidence for l in links], default=1.0)
     src = task.input["source"]
     own = src["channel"] == "chat" and (not src.get("author") or (me and src["author"].get("name") == me["name"]))

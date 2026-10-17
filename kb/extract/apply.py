@@ -56,6 +56,8 @@ class Applied:
     confirmed_claims: list[dict] = field(default_factory=list)         # claims another message confirmed
     reinforced_link_ids: list[str] = field(default_factory=list)       # known facts this message stated again
     redated: list[dict] = field(default_factory=list)                  # {link_id, old: [from, to], new: [from, to]}
+    created_events: list[dict] = field(default_factory=list)           # events written (for undo)
+    events_updated: list[dict] = field(default_factory=list)           # plans settled: their previous version
     replaced_attributes: list[dict] = field(default_factory=list)      # the owner's own corrections {node_id, attribute,
                                                                        # old, new}
 
@@ -242,7 +244,8 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
             changed_links.append(same.model_copy(update=upd))
             continue
         l = Link(id=uuid7(), from_id=a.id, from_type=a.type, type=t, to_id=b.id, to_type=b.type,
-                 attributes=dict(pl.attributes), valid_from=pl.valid_from, valid_to=pl.valid_to, recorded_at=now,
+                 attributes=dict(pl.attributes), valid_from=pl.valid_from, valid_to=pl.valid_to,
+                 ended_by=pl.ended_by, recorded_at=now,
                  status=Status.proposed if pl.claim else Status.confirmed,       # D-030: a claim until confirmed
                  provenance=[prov(pl.evidence, pl.confidence)])
         new_links.append(l)
@@ -311,16 +314,61 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                                     "context_id": refmap[ev.context_id].id if ev.context_id in refmap else ev.context_id})
               for ev in p.events]
     for pe_ in p.proposed_events:
-        events.append(Event(id=uuid7(), kind=pe_.kind, occurred_on=pe_.occurred_on,
-                            participants=[resolve(x).id for x in pe_.participants],
-                            context_id=resolve(pe_.context_ref).id if pe_.context_ref else None,
-                            provenance=prov()))
+        new = Event(id=uuid7(), kind=pe_.kind, occurred_on=pe_.occurred_on,
+                    participants=[resolve(x).id for x in pe_.participants],
+                    context_id=resolve(pe_.context_ref).id if pe_.context_ref else None,
+                    place_id=resolve(pe_.place_ref).id if pe_.place_ref else None, title=pe_.title,
+                    status=pe_.status, ends_on=pe_.ends_on, at=pe_.at,
+                    attributes={"suggested_kind": pe_.suggested_kind} if pe_.suggested_kind else {},
+                    provenance=prov())
+        plan = _matching_plan(kp, new) if new.status in ("happened", "cancelled") else None
+        if plan is not None:                         # a plan settled by this message (D-033 item 1)
+            same_month = plan.occurred_on[:7] == new.occurred_on[:7]
+            settled = plan.model_copy(update={"status": new.status, "provenance": new.provenance,
+                                              "title": plan.title or new.title,
+                                              "occurred_on": new.occurred_on if same_month else plan.occurred_on,
+                                              "participants": list(dict.fromkeys([*plan.participants,
+                                                                                  *new.participants]))})
+            events.append(settled)
+            out.events_updated.append(plan.model_dump(mode="json"))
+        else:
+            events.append(new)
+            out.created_events.append(new.model_dump(mode="json"))
 
     out.flags = sorted(set(p.flags) | ({"attribute_conflict"} if conflicts else set()))
     out.cs = CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=list(upserts.values()),
                        links_upsert=new_links + changed_links, events_append=events, identity_links_upsert=idents,
                        reembed_entity_ids=sorted(upserts))
     return out
+
+
+PLAN_WINDOW_DAYS = 3
+SOCIAL = {"encounter", "meal", "visit", "celebration", "trip"}     # the same occasion may be told as any of these
+
+
+def _matching_plan(kp: KnowledgePaths, ev: Event):
+    """A planned event this one settles: compatible kind, a shared participant (besides nobody), within 3 days."""
+    from datetime import timedelta
+    from kb.extract.dates import date_start
+    from kb.store import events as events_mod
+    d = date_start(ev.occurred_on)
+    if d is None or len(ev.occurred_on) < 10:
+        return None
+    months = {((d + timedelta(days=k)).year, (d + timedelta(days=k)).month) for k in (-PLAN_WINDOW_DAYS, 0,
+                                                                                   PLAN_WINDOW_DAYS)}
+    best = None
+    for y, m in sorted(months):
+        for p in events_mod.read_month(kp, y, m, ev.kind if ev.kind == "run" else "encounter"):
+            if p.status != "planned":
+                continue
+            ok_kind = p.kind == ev.kind or "other" in (p.kind, ev.kind) or {p.kind, ev.kind} <= SOCIAL
+            pd = date_start(p.occurred_on)
+            near = pd is not None and abs((pd - d).days) <= PLAN_WINDOW_DAYS
+            shared = set(p.participants) & set(ev.participants)
+            if ok_kind and near and len(shared) >= min(2, len(p.participants)):     # e.g. me + Claire
+                if best is None or abs((date_start(best.occurred_on) - d).days) > abs((pd - d).days):
+                    best = p
+    return best
 
 
 def _replace_attribute(e: Entity, k: str, v, now, proposal_id: str) -> None:

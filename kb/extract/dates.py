@@ -88,6 +88,14 @@ def month_only(when_text: str | None) -> bool:
     return bool(m and m.group(2) in MONTHS)
 
 
+def date_start(value: str | None) -> date | None:
+    """The first day of a partial date (2026 → 2026-01-01), or None."""
+    if not valid_partial(value):
+        return None
+    parts = [int(x) for x in value.split("-")] + [1, 1]
+    return date(parts[0], parts[1], parts[2])
+
+
 def valid_partial(value: str | None) -> bool:
     """YYYY, YYYY-MM or YYYY-MM-DD that exists on the calendar."""
     if not value:

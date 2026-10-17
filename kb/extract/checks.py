@@ -173,6 +173,10 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
                 pl.valid_to < pl.valid_from[:len(pl.valid_to)]:
             note(item, "dates_reversed", "fixed", f"ends ({pl.valid_to}) before it starts ({pl.valid_from}): both removed")
             pl.valid_from = pl.valid_to = None
+        # ended at an unknown date ("my old job at …") → ended by the message date (D-033 item 3)
+        if pl.ended_unknown and not pl.valid_to:
+            pl.ended_by = ref.isoformat()
+            note(item, "ended_by", "fixed", f"over, end not given: ended by {pl.ended_by}")
         # 8. hedges and low confidence → claim
         pl.confidence = min(max(pl.confidence, 0.0), 1.0)
         if hedged(pl.evidence, text) and pl.confidence >= CLAIM_BELOW:
@@ -229,6 +233,23 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
         if own_note and me and me["id"] not in ev.participants:
             ev.participants = [me["id"], *ev.participants]
             note(f"event {i}", "user_missing", "fixed", "the user's own note: the user added to the encounter")
+        kind = registry.event_kind(ev.kind, schema)               # Phase 7: kinds from the schema (D-033 item 4)
+        if kind is None:
+            ev.suggested_kind, ev.kind = ev.kind, "other"
+            note(f"event {i}", "new_event_kind", "held", f"kind {ev.suggested_kind!r} is not in the schema: kept as "
+                                                         "other until the owner approves it")
+            if f"new_event_kind:{ev.suggested_kind}" not in p.flags:
+                p.flags.append(f"new_event_kind:{ev.suggested_kind}")
+        elif kind != ev.kind:
+            ev.kind = kind
+        if ev.status != "cancelled" and (dates.date_start(ev.occurred_on) or ref) > ref:
+            if ev.status != "planned":
+                note(f"event {i}", "future_event", "fixed", f"{ev.occurred_on} is after the message date: planned")
+            ev.status = "planned"                                 # D-033 item 1
+        if ev.ends_on and not dates.valid_partial(ev.ends_on):
+            ev.ends_on = None
+        if ev.at and not re.fullmatch(r"\d{2}:\d{2}", ev.at):
+            ev.at = None
         keep_ev.append(ev)
     p.proposed_events = keep_ev
 

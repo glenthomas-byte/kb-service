@@ -65,6 +65,9 @@ def split(user_id: str, p: Proposal) -> tuple[Proposal, list[dict]]:
                          "reason": pe.resolution.verdict_reason})
         if pe.type == "unclassified" and pe.attributes.get("suggested_type"):
             held.append({"kind": "new_entity_type", "type": pe.attributes["suggested_type"]})
+    for ev in main.proposed_events:                      # an event of a new kind: kept as other, the kind waits
+        if ev.suggested_kind:
+            held.append({"kind": "new_event_kind", "name": ev.suggested_kind})
     return main, held
 
 
@@ -79,7 +82,8 @@ def _schema_proposal(c, open_: list[Proposal], change: dict, source_ids: list[st
                 made.append(q)
             return q
     q = Proposal(id=uuid7(), kind="schema", origin="message", source_ids=list(source_ids), schema_change=change,
-                 flags=["new_entity_type" if key == "add_entity_type" else "new_link_type"],
+                 flags=[{"add_entity_type": "new_entity_type", "add_event_kind": "new_event_kind"}.get(key,
+                                                                                                   "new_link_type")],
                  created_at=timeutil.now_utc())
     made.append(q)
     return q
@@ -107,6 +111,8 @@ def held_proposals(user_id: str, p: Proposal, held: list[dict], outcome: dict) -
                     made.append(Proposal(id=uuid7(), kind="merge", target={"keep_id": cand, "drop_id": new_id,
                                                                             "reason": h.get("reason")},
                                          flags=["merge_candidate"], **base))
+        elif k == "new_event_kind":
+            _schema_proposal(c, open_, {"add_event_kind": {"name": h["name"], "description": ""}}, p.source_ids, made)
         elif k == "new_entity_type":
             _schema_proposal(c, open_, {"add_entity_type": {"name": h["type"], "attributes": {}}}, p.source_ids, made)
         elif k == "unclassified_endpoint":

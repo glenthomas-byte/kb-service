@@ -23,9 +23,18 @@ def append_events(kp: KnowledgePaths, events: list[Event]) -> list[Path]:
     return list(by_path)
 
 
+def latest(evs: list[Event]) -> list[Event]:
+    """Events are append-only: a later line with the same id is a newer version (a plan that happened, a
+    cancellation, an undo). Keep the latest per id; hide withdrawn ones."""
+    by_id: dict[str, Event] = {}
+    for ev in evs:
+        by_id[ev.id] = ev
+    return [ev for ev in by_id.values() if ev.status != "withdrawn"]
+
+
 def read_month(kp: KnowledgePaths, year: int, month: int, kind: str = "encounter") -> list[Event]:
     p = kp.events_root(kind) / f"{year:04d}" / f"{month:02d}.jsonl"
-    return [Event.model_validate(r) for r in files.read_jsonl(p)]
+    return latest([Event.model_validate(r) for r in files.read_jsonl(p)])
 
 
 def hot_months(now: datetime, window: int = 2) -> list[tuple[int, int]]:
@@ -54,7 +63,7 @@ def read_year(kp: KnowledgePaths, year: str, kind: str = "encounter") -> list[Ev
         out += [Event.model_validate(r) for r in files.read_jsonl(p)]
     for p in sorted((root / "archive").glob("*.jsonl.zst")) if (root / "archive").exists() else []:
         out += [Event.model_validate(r) for r in files.read_zstd_json(p)]
-    return out
+    return latest(out)
 
 
 def count(kp: KnowledgePaths, kind: str = "encounter") -> int:

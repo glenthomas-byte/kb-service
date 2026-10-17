@@ -1,6 +1,6 @@
 ---
 name: learn
-version: 1.3.0
+version: 1.4.0
 model_hint: large
 adapted_from: extract.md 1.0.0 + D-021 (learn from answers)
 ---
@@ -45,6 +45,8 @@ Return:
    `schema.link_types` in an allowed direction.
    - `evidence`: an **exact quote** from `source.text` (≤ 200 characters) that states the fact. A fact without a
      quote that appears in the message is discarded.
+   - `ended: true` when the fact is over but the message does not say when ("my old job at Northwind", "used to
+     live in Austin").
    - `valid_from` / `valid_to` (YYYY, YYYY-MM or YYYY-MM-DD) only when the message says when it started or ended;
      put the exact words that gave the date in `when_text` ("next Monday", "in July", "since 2019") — dates from
      relative words are recalculated by code. A future change ("moving to X in November") is a link with a future
@@ -60,9 +62,13 @@ Return:
    - A correction ("from Dallas, not Austin"): if the wrong thing is a fact listed in `candidates[].facts` (e.g.
      lives_in Austin), retract that exact fact and add the correct one; if it is a detail (an attribute), give the
      corrected attribute. Never invalidate some other fact of the same person.
-4. `events`: when the message describes the user meeting or spending time with people on a date: an `encounter`
-   with `occurred_on`, `when_text`, `participants` (refs; include `me.id` for the user's own notes) and
-   `context_ref` (the group, event or place, or null).
+4. `events`: things that happened, are planned or were cancelled, with a date: `kind` from
+   `input.schema.event_kinds` (encounter, meeting, call, meal, trip, visit, celebration, appointment, email_exchange,
+   other — use the closest; a new kind is kept as other until the owner approves it), `title` (short), `occurred_on`
+   (+ `ends_on`, `at` "HH:MM" when known), `when_text`, `status` (happened · planned = not happened yet · cancelled),
+   `participants` (refs; include `me.id` for the user's own notes), `place_ref` and `context_ref` (or null). A
+   future plan ("Claire is visiting over Thanksgiving") is planned; a later "had a great Thanksgiving with Claire"
+   is happened — memory matches it to the plan.
 5. Nothing lasting → empty lists and a short `no_facts_reason`.
 
 Prefer a few valuable facts over many trivial ones. Skip greetings, thanks, who-is-looking-into-what, unanswered

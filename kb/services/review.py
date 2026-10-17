@@ -228,6 +228,8 @@ class ConfirmOut(BaseModel):
     reinforced_link_ids: list[str] = Field(default_factory=list)
     replaced_attributes: list[dict] = Field(default_factory=list)
     redated: list[dict] = Field(default_factory=list)
+    created_events: list[dict] = Field(default_factory=list)
+    events_updated: list[dict] = Field(default_factory=list)
 
 
 def _archive_sources(c: UserCtx, source_ids: list[str], proposal_id: str | None, by: str,
@@ -344,7 +346,7 @@ def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, 
                "ref_ids": a.ref_ids, "added_attributes": a.added_attributes, "attribute_claims": a.attribute_claims,
                "claim_link_ids": a.claim_link_ids, "confirmed_claims": a.confirmed_claims,
                "reinforced_link_ids": a.reinforced_link_ids, "replaced_attributes": a.replaced_attributes,
-               "redated": a.redated}
+               "redated": a.redated, "created_events": a.created_events, "events_updated": a.events_updated}
     done = p.model_copy(update={"status": final_status, "decided_at": now, "decided_by": by, "flags": a.flags,
                                 "edits": edits.model_dump(exclude_defaults=True) if edits else p.edits,
                                 "outcome": outcome})
@@ -409,6 +411,17 @@ def _after_schema(user_id: str, sp: Proposal, by: str) -> list[str]:
             if not e.tombstone and e.attributes.get("suggested_type") == name:
                 new = retype(user_id, e.id, name, by)
                 out.append(f"{e.name}: unclassified → {name} ({new})")
+    if "add_event_kind" in change:                      # events kept as "other" take the approved kind
+        from kb.schema.models import Event
+        from kb.store import events as events_mod
+        name = change["add_event_kind"]["name"]
+        moved = [ev.model_copy(update={"kind": name, "attributes": {k: v for k, v in ev.attributes.items()
+                                                                     if k != "suggested_kind"}})
+                 for y in events_mod.years(c.kp) for ev in events_mod.read_year(c.kp, y)
+                 if ev.kind == "other" and ev.attributes.get("suggested_kind") == name]
+        if moved:
+            _commit(c, CommitSet(user_id=user_id, reason=f"event kind {name}", by=by, events_append=moved))
+            out.append(f"{len(moved)} event(s): other → {name}")
     for q in _open_targets(c, "extraction", lambda t: t.get("after_schema") == sp.id):
         try:
             confirm(user_id, q.id, by=by)
@@ -723,8 +736,13 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
         from kb.content import disputed as disputed_mod
         if disputed_mod.unmark_by(c.cp, p.id):
             out.notes.append("messages marked disputed by this correction are no longer disputed")
+    from kb.schema.models import Event
+    events = [Event.model_validate({**x, "status": "withdrawn"}) for x in o.get("created_events", [])] + \
+        [Event.model_validate(x) for x in o.get("events_updated", [])]          # plans settled: back to planned
+    if events:
+        out.notes.append(f"{len(events)} event(s) withdrawn or restored")
     done = p.model_copy(update={"status": "undone", "decided_at": now, "decided_by": by})
-    _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=touched,
+    _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=touched, events_append=events,
                          links_upsert=list(links.values()), proposals_update=[done, *children],
                          reembed_entity_ids=[e.id for e in touched if not e.tombstone], refresh_summaries=True))
     return out

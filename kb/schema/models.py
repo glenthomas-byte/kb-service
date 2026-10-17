@@ -82,7 +82,7 @@ class Event(Model):
     title: str | None = Field(None, max_length=200)
     ends_on: PartialDate | None = None
     at: str | None = Field(None, pattern=r"^\d{2}:\d{2}$")           # time of day, when known
-    status: Literal["happened", "planned", "cancelled"] = "happened"
+    status: Literal["happened", "planned", "cancelled", "withdrawn"] = "happened"   # withdrawn: undone, hidden
     place_id: Id | None = None
     series_id: Id | None = None               # the schedule this is an occurrence of
 
@@ -252,16 +252,24 @@ class ProposedLink(Model):
     confidence: float = Field(ge=0, le=1)
     when_text: str | None = None              # the words that gave the date ("next Monday"), resolved by code
     claim: bool = False                       # D-030 item 4: stored as an unconfirmed claim (status proposed)
+    ended_unknown: bool = False               # over, end not given → ended_by = the reference date (D-033)
+    ended_by: PartialDate | None = None
     hold: str | None = None                   # why it must wait for the owner (e.g. new_link_type), Phase 4.6
 
 
 class ProposedEvent(Model):
-    """An encounter whose participants may still be proposal refs (n1, n2 …)."""
-    kind: Literal["encounter"] = "encounter"
+    """An event whose participants may still be proposal refs (n1, n2 …). Phase 7: any kind, planned / cancelled."""
+    kind: str = "encounter"
     occurred_on: PartialDate
     when_text: str | None = None
     participants: list[str]
     context_ref: str | None = None
+    title: str | None = None
+    status: Literal["happened", "planned", "cancelled"] = "happened"
+    ends_on: PartialDate | None = None
+    at: str | None = None
+    place_ref: str | None = None
+    suggested_kind: str | None = None         # an unknown kind, kept as "other" until approved
 
 
 class CheckNote(Model):

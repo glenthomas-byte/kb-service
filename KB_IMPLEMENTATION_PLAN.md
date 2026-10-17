@@ -2167,7 +2167,9 @@ the corrected state must hold; in a live run, the rejected item must not come ba
 `tests/quality/test_gate.py` runs the personal set by replay inside the normal test suite (no AI; *as built:* about
 30 s, with the real local embedding and re-ranking models — the recorded answers fit the candidates similarity
 search offered, which the fake test embedder does not reproduce; skipped when the models are missing):
-it fails if any must/must-not check fails or a number drops below the baseline stored in `quality/baseline.json`.
+it fails if any must/must-not check fails or a number drops below the baseline stored in `quality/baseline.json`
+(*as built:* one baseline per set, beside it — `quality/personal/expected.baseline.json` — listing the checks that
+passed; known failures are recorded and do not fail the gate until they start passing and are raised).
 Raising the baseline is a deliberate edit. Business runs (outside the repo) are run by command and reported.
 
 ## 9.7 MCP evaluation
@@ -2188,10 +2190,10 @@ answerable by tool composition and guarded by the scripted test.
 ## 9.9 Tests and acceptance
 
 - [ ] Replaying the samples recording gives the same stored facts as the original run.
-- [ ] Each check kind (must, must-not, no-merge, nothing-stored, key points, citations, timeline, correction) has a
+- [x] Each check kind (must, must-not, no-merge, nothing-stored, key points, citations, timeline, correction) has a
       passing and a failing test.
-- [ ] Breaking a code check on purpose (e.g. disabling the quote check) makes the gate fail.
-- [ ] A report shows numbers per domain and the change since the last run.
+- [x] Breaking a code check on purpose (e.g. disabling the quote check) makes the gate fail.
+- [x] A report shows numbers per domain and the change since the last run.
 
 ---
 

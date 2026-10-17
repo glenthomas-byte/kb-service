@@ -67,4 +67,30 @@ def test_answers_reachable(client):
     members = [l["from_id"] for l in _node(c, league)["links"] if l["type"] == "member_of"]
     got.append(next(_node(c, m)["name"] for m in members if any(l["to_id"] == loom for l in _node(c, m)["links"])))
     got.append(next(_other(c, l, summit["id"])["name"] for l in summit["links"] if l["type"] == "located_in"))
+    # Phase 9: timeline, schedules, withdrawn facts, unconfirmed claims
+    seen = c.get("/api/timeline", params={"entity": "Dev", "since": "2026-01", "until": "2026-09-30"}).json()
+    got.append(seen["last_happened"])
+    aug = c.get("/api/timeline", params={"entity": "Dev", "since": "2026-08", "until": "2026-08"}).json()
+    got.append(str(sum(1 for x in aug["items"] if x["status"] == "happened")))
+    claire = c.get("/api/timeline", params={"entity": "Claire", "since": "2026-10-17", "until": "2027-01"}).json()
+    got.append(next(x["date"] for x in claire["items"] if x["status"] == "planned"))
+    got.append(next(x["status"] for x in claire["items"] if x["title"] == "Thanksgiving visit"))
+    book = c.get("/api/timeline", params={"entity": "Book club", "since": "2026-10-18", "until": "2026-12"}).json()
+    first = next(x for x in book["items"] if x["status"] == "scheduled")
+    got += [first["date"], first["at"]]
+    theo = _id(c, "Theo")
+    tl = _node(c, theo, include_closed_links=True)["links"]
+    got.append(next(_other(c, l, theo)["name"] for l in tl if l["type"] == "lives_in" and l["status"] == "confirmed"))
+    got.append(next(_other(c, l, theo)["name"] for l in tl if l["type"] == "lives_in" and l["status"] == "retracted"))
+    claim = c.get("/api/claims").json()["proposals"][0]
+    marcus = _id(c, "Marcus")
+    got.append(next(_other(c, l, marcus)["name"] for l in _node(c, marcus)["links"]
+                    if l["id"] == review_target(c, claim)))
+    bc = _id(c, "Book club")
+    got.append(next(_node(c, l["from_id"])["name"] for l in _node(c, bc)["links"]
+                    if l["attributes"].get("role") == "host"))
     assert [g.lower() for g in got] == [a.lower() for _, a in qa]
+
+
+def review_target(c, claim):
+    return c.get(f"/api/proposals/{claim['id']}").json()["proposal"]["target"]["link_id"]

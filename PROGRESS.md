@@ -284,7 +284,14 @@ agent (needs the owner's Claude account). Tests: 90.
   Results: personal 172/175 (two genuine extraction misses: "old job at Northwind" kept current, Priya's Acme job not
   ended in November; T6 has no recorded answer); business 85/85. **Found and fixed a regression:** a loose match's
   possible duplicate narrowed the message search to the wrong thread (B7 lost its passages) (20 tests)
-- ☐ 4–5. See plan 9.8
+- ☑ 4. Gate (`tests/quality/`, `kb/quality/gate.py`): the personal set replayed once per test session (real local
+  models, ~40 s with the gate tests); fails when a check that passed in the baseline fails or disappears, when wrong
+  items / merges rise, or on gaps. Baselines beside each set (`expected.baseline.json`: 172 passing, 3 known
+  failing; business 85 passing, outside the repo), written deliberately with `kb quality baseline <set>`;
+  `kb quality run` also reports and exits non-zero when worse. A broken quote check fails the gate (tested). MCP
+  evaluation 10 → 20 questions (timeline, schedules, withdrawn facts, unconfirmed claims; fixture extended; all
+  reachable by composing tools, scripted test) (4 tests)
+- ☐ 5. See plan 9.8
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors ·

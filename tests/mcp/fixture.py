@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 
 from kb.ids import uuid7
-from kb.schema.models import Entity, Link, Provenance
+from kb.schema.models import Entity, Event, Link, Proposal, Provenance, Series, Status
 from kb.store.commit import CommitSet, commit
 
 T = datetime(2026, 10, 1, tzinfo=timezone.utc)
@@ -21,7 +21,9 @@ def build(user_id: str, embedder) -> dict[str, Entity]:
         "freight": ("organization", "Freight Co"), "rail": ("organization", "Rail Co"),
         "league": ("group", "Tuesday basketball league"),
         "summit": ("event", "Vendor summit 2026", {"attributes": {"date": "2026-10-02"}}),
-        "denver": ("place", "Denver"), "portland": ("place", "Portland")}.items()}
+        "denver": ("place", "Denver"), "portland": ("place", "Portland"),
+        "austin": ("place", "Austin"), "dallas": ("place", "Dallas"), "lena": ("person", "Lena"),
+        "bookclub": ("group", "Book club"), "lenas": ("place", "Lena's place")}.items()}
     def L(a, t, b, **kw):
         return Link(id=uuid7(), from_id=e[a].id, from_type=e[a].type, type=t, to_id=e[b].id, to_type=e[b].type,
                     recorded_at=T, provenance=[prov], **kw)
@@ -38,7 +40,26 @@ def build(user_id: str, embedder) -> dict[str, Entity]:
         L("priya", "knows", "dana", attributes={"how": "MBA at CU"}),
         L("priya", "member_of", "summit", attributes={"role": "speaker"}),
         L("summit", "part_of", "acme"), L("summit", "located_in", "denver"),
+        # Phase 9: a withdrawn fact (never true), an unconfirmed claim, the book club
+        L("theo", "lives_in", "austin", status=Status.retracted), L("theo", "lives_in", "dallas"),
+        L("marcus", "works_at", "acme", status=Status.proposed),
+        L("lena", "member_of", "bookclub", attributes={"role": "host"}), L("bookclub", "located_in", "lenas"),
     ]
+    claim = next(l for l in links if l.status == Status.proposed)
+    def Ev(day, *who, kind="encounter", **kw):
+        return Event(id=uuid7(), kind=kind, occurred_on=day, participants=[e[w].id for w in who], provenance=prov,
+                     **kw)
+    events = [Ev("2026-08-11", "me", "dev", context_id=e["league"].id),
+              Ev("2026-08-18", "me", "dev", context_id=e["league"].id),
+              Ev("2026-09-15", "me", "dev", "theo", context_id=e["league"].id),
+              Ev("2026-11-26", "me", "claire", kind="visit", title="Thanksgiving visit", status="cancelled"),
+              Ev("2026-12-24", "me", "claire", kind="visit", title="Claire visiting", status="planned")]
+    book = Series(id=uuid7(), title="Book club", kind="meeting", rule="monthly: 2nd thu 19:00",
+                  participants=[e["me"].id, e["lena"].id], place_id=e["lenas"].id, context_id=e["bookclub"].id,
+                  valid_from="2026-10", provenance=[prov], created_at=T)
+    q = Proposal(id=uuid7(), kind="claim", source_ids=[prov.source_id], created_at=T, flags=["claim"],
+                 target={"link_id": claim.id, "node_id": e["marcus"].id})
     commit(CommitSet(user_id=user_id, reason="evaluation fixture", by="import", entities_upsert=list(e.values()),
-                     links_upsert=links), embedder=embedder)
+                     links_upsert=links, events_append=events, series_upsert=[book], proposals_update=[q]),
+           embedder=embedder)
     return e

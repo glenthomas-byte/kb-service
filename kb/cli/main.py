@@ -282,6 +282,23 @@ def quality_owner_checks_cmd(user_id: str):
     print(json.dumps(owner_checks(user_id), indent=2, ensure_ascii=False))
 
 
+@quality_app.command("baseline")
+def quality_baseline_cmd(set_file: str, embedder: str = EmbedOpt):
+    """Replay a set and write what passes as its baseline (a deliberate step: the gate compares with it)."""
+    from kb.quality import expect, gate, replay, report
+    from kb.services import context
+    context.set_embedder(_emb(embedder))
+    s = expect.load(set_file)
+    out = replay.run_files(set_file)
+    nums = report.numbers(out, set(s.messages), {q.id for q in s.questions}, {c.id for c in s.corrections})
+    if out.gaps:
+        typer.echo("the replay has gaps; fix them before writing a baseline:\n" + "\n".join(out.gaps), err=True)
+        raise typer.Exit(1)
+    p = gate.write(set_file, out, nums)
+    ok = sum(r.ok for r in out.results)
+    print(f"baseline {p}: {ok} passing, {len(out.results) - ok} known failing")
+
+
 @quality_app.command("run")
 def quality_run_cmd(set_file: str, recording: str = typer.Option(None, "--recording",
                                                                   help="default: <set>.recording.json"),
@@ -296,7 +313,12 @@ def quality_run_cmd(set_file: str, recording: str = typer.Option(None, "--record
     nums = report.numbers(out, set(s.messages), {q.id for q in s.questions}, {c.id for c in s.corrections})
     doc, path = report.write(Path(set_file), s.set, out, nums)
     print(report.markdown(doc))
+    from kb.quality import gate
+    worse = gate.check(set_file, out, nums) if gate.path_for(set_file).exists() else []
     print(f"report: {path}" + (f" · scratch user kept: {out.user}" if keep else ""))
+    if worse:
+        print("WORSE THAN THE BASELINE:\n" + "\n".join(f"  {w}" for w in worse))
+        raise typer.Exit(2)
 
 
 connectors_app = typer.Typer(no_args_is_help=True, help="Connectors (pull new items from a source)")

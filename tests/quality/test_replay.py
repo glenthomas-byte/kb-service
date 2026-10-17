@@ -1,42 +1,16 @@
 """Phase 9 step 3: replaying the personal set with its recording — no AI (plan 9.3, D-035 item 2)."""
-from pathlib import Path
-
 import pytest
 
-from kb.quality import expect, record, replay, report
-from kb.services import context
-
-ROOT = Path(__file__).resolve().parents[3]
-SET = ROOT / "quality" / "personal" / "expected.yaml"
+from kb.quality import report
 
 
 pytestmark = pytest.mark.quality
 
 
-def real_models():
-    """The recording's answers fit what the AI was shown, which similarity search chose: replays need the same local
-    models as the run that was recorded (the fake test embedder offers other candidates)."""
-    try:
-        from kb.embed.base import get_embedder
-        emb = get_embedder("local")
-        emb.embed(["warm up"])
-        return emb
-    except Exception as e:                                 # no model files (offline, CI without the cache)
-        pytest.skip(f"local embedding model unavailable: {type(e).__name__}")
-
-
-@pytest.fixture(scope="module")
-def run_out(tmp_path_factory):
-    mp = pytest.MonkeyPatch()
-    mp.setenv("KB_USERS_ROOT", str(tmp_path_factory.mktemp("q") / "users"))
-    mp.delenv("KB_RERANKER", raising=False)
-    context.set_embedder(real_models())
-    s = expect.load(SET)
-    try:
-        out = replay.run(s, record.load(SET.with_suffix(".recording.json")))
-    finally:
-        mp.undo()
-    yield s, out
+@pytest.fixture
+def run_out(personal):
+    s, out, _ = personal
+    return s, out
 
 
 def test_every_message_goes_through_with_recorded_answers(run_out):

@@ -13,4 +13,15 @@
   <qa><question>In which city does my sister live?</question><answer>Portland</answer></qa>
   <qa><question>Which member of the Tuesday basketball league works at Loomwork?</question><answer>Theo</answer></qa>
   <qa><question>In which city was the Vendor summit 2026 held?</question><answer>Denver</answer></qa>
+  <!-- Phase 9: timeline, schedules, corrections (withdrawn facts), unconfirmed claims -->
+  <qa><question>On what date did I last see Dev before October 2026? Answer as YYYY-MM-DD.</question><answer>2026-09-15</answer></qa>
+  <qa><question>How many times did I see Dev in August 2026?</question><answer>2</answer></qa>
+  <qa><question>On what date is Claire's visit now planned? Answer as YYYY-MM-DD.</question><answer>2026-12-24</answer></qa>
+  <qa><question>What is the status of the Thanksgiving visit?</question><answer>cancelled</answer></qa>
+  <qa><question>On what date is the first book club meeting after 2026-10-17? Answer as YYYY-MM-DD.</question><answer>2026-11-12</answer></qa>
+  <qa><question>At what time of day does the book club meet? Answer as HH:MM.</question><answer>19:00</answer></qa>
+  <qa><question>Where is Theo from, now that one city was withdrawn as never true?</question><answer>Dallas</answer></qa>
+  <qa><question>Which city was withdrawn as never true for Theo?</question><answer>Austin</answer></qa>
+  <qa><question>At which company might Marcus work, according to a fact that is not confirmed yet?</question><answer>Acme Corp</answer></qa>
+  <qa><question>Who hosts the book club?</question><answer>Lena</answer></qa>
 </evaluation>

@@ -153,3 +153,18 @@ def test_details_need_a_quote_or_become_claims(schema):
     p = checks.run(prop(entities=[theo]), _input(text), schema)
     assert sorted(p.entities[0].claim_attributes) == ["age", "city"]       # hedged; no quote
     assert {(n.rule, n.action) for n in p.notes} == {("hedged", "claim"), ("detail_without_quote", "claim")}
+
+
+def test_a_new_job_ends_the_old_one(schema):
+    """Samples run, note 20: 'Priya's moving to Globex in November' never names Acme, but replaces the job."""
+    text = "Priya is moving to Globex in November as head of procurement."
+    PRIYA, ACME_JOB = "01a14648-da2e-7255-9722-de4f676ef5c0", "01a14648-da2e-7255-9722-de4f676ef6c0"
+    inp = _input(text)
+    inp["candidates"].append({"id": PRIYA, "type": "person", "name": "Priya Raman", "aliases": ["Priya"], "facts": [
+        {"link_id": ACME_JOB, "from": "Priya Raman", "type": "works_at", "to": "Acme"}]})
+    inv = Invalidation(link_id=ACME_JOB, action="close", at="2026-11", reason="Priya is moving to Globex in November")
+    keep = checks.run(prop(entities=[ent("n1", "organization", "Globex")], invalidations=[inv],
+                           links=[lk(PRIYA, "works_at", "n1", "Priya is moving to Globex")]), inp, schema)
+    assert len(keep.invalidations) == 1 and ("replacement", "noted") in rules(keep)
+    alone = checks.run(prop(invalidations=[inv]), inp, schema)            # no new job in the message: refused
+    assert alone.invalidations == []

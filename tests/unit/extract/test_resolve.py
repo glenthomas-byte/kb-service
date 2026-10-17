@@ -105,3 +105,12 @@ def test_duplicate_check_verdicts(user, world, verdict, confidence, expect):
         assert (il.a_id, il.b_id) == (new, e["devin"].id)
         assert (il.relation, il.status) == (("same_as", "suspected") if expect == "suspected"
                                             else ("not_same_as", "confirmed"))
+
+
+def test_dotted_names_match_even_when_the_ai_was_unsure(user, world):
+    e = world
+    doubt = pe("a", "table", "foundational.vw_fact_reward_variants")
+    doubt.resolution.candidates = [(e["tbl"].id, 0.0)]
+    p, pairs = resolve.resolve(user, _p(doubt))
+    assert (p.entities[0].resolution.decision, p.entities[0].resolution.matched_id) == ("match", e["tbl"].id)
+    assert pairs == []

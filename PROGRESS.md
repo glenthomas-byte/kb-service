@@ -123,7 +123,11 @@ agent (needs the owner's Claude account). Tests: 90.
   as a source), `learn` task kind + prompt (cited passages, focused on the question; each passage once, recorded in
   `content/learned.jsonl`; started by Phase 5), `kb undo` CLI; one shared `process()` for every way in;
   descriptions show other details too (6 tests)
-- ☐ 7. End-to-end, prototype samples re-run, live check
+- ◐ 7. Details need a quote (or become claims); end-to-end over MCP (`tests/e2e/test_phase4.py`); rebuild equality;
+  prototype samples re-run #1 (`scripts/run_samples.py`, a helper agent as the client AI, 54 messages, user
+  `samples`): all accepted first time; fixes from it — a new job ends the old one (replacement), dotted table names
+  always match, first names bring up known people, prompt 1.2.0 (relationships as facts). Pending: owner decisions
+  on review load, then re-run #2
 
 ## Later phases (summaries in the plan, Appendix A)
 5 Answering questions · 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·

@@ -199,7 +199,11 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
         a = _names(ev, from_names, is_me(from_names))
         b = _names(ev, to_names, is_me(to_names))
         kind = _kind_words(ev, f["type"], schema)
-        if not ((a and b) or ((a or b) and kind)):
+        replaced = inv.action == "close" and card_is_from and a and any(
+            l.type == f["type"] and l.from_ref == card["id"] for l in p.links)     # a new job replaces the old one
+        if replaced and not (b or kind):
+            note(item, "replacement", "noted", f"{f['type']} replaced by a new {f['type']} in this message")
+        if not ((a and b) or ((a or b) and kind) or replaced):
             note(item, "invalidation_unrelated", "dropped",
                  f"evidence {inv.reason[:80]!r} does not name the fact it would end: {f['from']} {f['type']} {f['to']}")
             continue

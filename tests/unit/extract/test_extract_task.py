@@ -152,3 +152,9 @@ def test_checks_run_on_submit_and_claims_are_stored_unconfirmed(user, world):
     dev = nodes.load_node(KnowledgePaths.for_user(user), e["dev"].id)
     acme = [l for l in dev.links if l.to_id == e["acme"].id and l.valid_from == "2026-10-19"]
     assert len(acme) == 1 and acme[0].status == Status.proposed                     # a claim, not yet confirmed
+
+
+def test_first_names_bring_up_known_people(user, world, emb):
+    commit(cs(entities_upsert=[ent("person", "Tom Henderson")]), embedder=emb)
+    _, t = _extract_task(user, text="Ran into Tom from next door at his practice.")
+    assert "Tom Henderson" in {c["name"] for c in t.input["candidates"]}

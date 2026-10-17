@@ -144,6 +144,12 @@ def _candidate_ids(c, s: Source) -> list[str]:
         for h in hits[key][:3]:
             if h.id not in ids and len(ids) < CANDIDATES_MAX + PHRASE_HITS_MAX:
                 ids.append(h.id)
+    import re
+    for word in dict.fromkeys(re.findall(r"\b[A-Z][a-z]{2,}\b", s.text[:TEXT_MAX])):   # first names: Tom → Tom Henderson
+        for es in names.prefix(c.kp, word, {"person"}, limit=3, split=c.split).values():
+            for h in es:
+                if h.id not in ids and len(ids) < CANDIDATES_MAX + PHRASE_HITS_MAX:
+                    ids.append(h.id)
     emb = embedder()
     vec = EntityVectors(c.kp.vectors, emb.model_name, emb.dimensions)
     ids += [eid for _t, eid, score in vec.search(emb.embed([s.text[:2000]])[0], k=VECTOR_K)

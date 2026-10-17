@@ -33,6 +33,14 @@ def _keys(name: str, aliases: list[str]) -> list[str]:
     return [k for k in dict.fromkeys(out) if names.name_key(k)]
 
 
+def _dotted_same(a: str, b: str) -> bool:
+    """One dotted name is the other with a longer prefix: vw_x ↔ main.foundational.vw_x (prototype finding 4)."""
+    a, b = names.name_key(a), names.name_key(b)
+    if "." not in a + b or a == b:
+        return a == b and "." in a
+    return a.endswith("." + b) or b.endswith("." + a)
+
+
 def _live(kp, eid: str):
     try:
         e = nodes.load_node(kp, eid)
@@ -56,7 +64,8 @@ def resolve(user_id: str, p: Proposal) -> tuple[Proposal, list[dict]]:
         hits = names.lookup_many(c.kp, keys, c.split)
         exact = list(dict.fromkeys(h.id for k in keys for h in hits.get(names.name_key(k), []) if h.type == pe.type))
         exact = [i for i in exact if _live(c.kp, i)]
-        if len(exact) == 1 and not pe.resolution.candidates:
+        dotted = len(exact) == 1 and _dotted_same(pe.name, nodes.load_node(c.kp, exact[0]).name)
+        if len(exact) == 1 and (dotted or not pe.resolution.candidates):
             direct = {h.id for k in [pe.name, *pe.aliases] for h in hits.get(names.name_key(k), [])
                       if h.via in ("name", "alias")}
             via = "exact_name" if exact[0] in direct else "dotted_name"

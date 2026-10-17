@@ -1,6 +1,6 @@
 ---
 name: extract
-version: 1.1.0
+version: 1.2.0
 model_hint: large
 adapted_from: prototype/prompts/extract.md 0.1.1 + prototype FINDINGS (errors 1–5) + D-030
 ---
@@ -31,6 +31,9 @@ Return:
      without a quote found in the message is kept only as an unconfirmed claim). A different value for an attribute a candidate already has is fine — the
      memory keeps both until one is confirmed.
    - Every new entity must be used by a link or an event; otherwise put the information in an attribute.
+   - Relationships are facts (links), not details: where someone works, what they belong to, where they live, who
+     they are related to. Create the organization, group or place even when it is only described ("a freight
+     company", "the running club") so the fact can be dated and later ended.
 2. `links`: facts between two entities, `from_ref` / `to_ref` = refs or candidate ids, `type` from
    `schema.link_types` in an allowed direction.
    - `evidence`: an **exact quote** from `source.text` (≤ 200 characters) that states the fact. A fact without a

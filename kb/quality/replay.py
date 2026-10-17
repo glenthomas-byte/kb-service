@@ -331,12 +331,12 @@ def correction(r: Replayer, c: Correction, questions: dict[str, Question], out: 
 
 
 # ---------------------------------------------------------------- the run
-def _scratch_user(s: ExpectationSet, emb) -> str:
+def _scratch_user(s: ExpectationSet, emb, uid: str | None = None) -> str:
     from kb.ids import uuid7
     from kb.schema.models import Entity
     from kb.store.commit import CommitSet, commit
     from kb.store.users import init_user
-    uid = f"quality-{re.sub(r'[^a-z0-9_-]', '-', s.set.lower())}-{datetime.now(timezone.utc):%Y%m%d%H%M%S%f}"[:64]
+    uid = uid or f"quality-{re.sub(r'[^a-z0-9_-]', '-', s.set.lower())}-{datetime.now(timezone.utc):%Y%m%d%H%M%S%f}"[:64]
     init_user(uid, embedder=emb)
     now = timeutil.now_utc()
     me = Entity(id=uuid7(), type="person", name=s.owner, aliases=["me"], schema_version="0", created_at=now,

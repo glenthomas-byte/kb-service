@@ -312,14 +312,14 @@ claims) · **Date:** 2026-10-16 · **Plan:** Phase 4
 
 ## D-033 — Phase 7 specification: the timeline
 
-**Status:** pending review (one at a time with the owner) · **Date:** 2026-10-17 · **Plan:** Phase 7
+**Status:** accepted (all 4 items, reviewed one at a time with the owner) · **Date:** 2026-10-17 · **Plan:** Phase 7
 
 1. Planned events are stored as planned; once their date passes they are not assumed to have happened — shown as
    "was planned, not confirmed" until a later message or the owner settles them. **Accepted 2026-10-17.**
 2. Recurring things are one schedule with a rule ("monthly: 2nd thu"), not one event per occurrence; the timeline
    works out the dates when asked; a change ends the old schedule and starts a new one. **Accepted 2026-10-17.**
 3. A fact that ended at an unknown date ("my old job") is stored as "ended by <message date>" rather than current. **Accepted 2026-10-17.**
-4. A starter list of event kinds; new kinds need the owner's approval, like new entity types.
+4. A starter list of event kinds; new kinds need the owner's approval, like new entity types. **Accepted 2026-10-17.**
 
 ---
 

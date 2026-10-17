@@ -134,7 +134,12 @@ agent (needs the owner's Claude account). Tests: 90.
 
 ## Phase 5 — Answering questions ◐
 - ☑ 0. Specified in full (plan Phase 5, 5.1–5.12); choices for review in D-031
-- ☐ 1–8. See plan 5.11
+- ☑ 1. The breakdown validated against the user's own vocabulary (their types, synonyms; open channels and
+  domains; limits); `query_schema` for the retrieve path with valid examples (5 tests)
+- ☑ 2. Resolve (`kb/retrieve/resolve.py`): "me" → the owner; clear matches (exact, nickname, dotted name, a
+  person's first name) win over vague ones; equally good matches kept and marked ambiguous (Sam → both); suspected
+  duplicates come along as "possibly the same"; merged names find the kept entry; `wide` keeps vague matches (4 tests)
+- ☐ 3–8. See plan 5.11
 
 ## Later phases (summaries in the plan, Appendix A)
 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·

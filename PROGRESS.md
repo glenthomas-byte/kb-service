@@ -169,7 +169,11 @@ agent (needs the owner's Claude account). Tests: 90.
   malformed confidence / clarification (2 tests). Known data issues left in `samples` from run 2 (Dev's rail job
   dated 2027-07; Theo's Austin retraction waiting for the owner) — both fixed in code for new extractions.
 
+## Phase 6 — Corrections ◐
+- ☑ 0. Specified in full (plan Phase 6, 6.1–6.8); choices for review in D-032
+- ☐ 1–5. See plan 6.7
+
 ## Later phases (summaries in the plan, Appendix A)
-6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·
+7 Timeline · 8 Connectors · 9 Quality ·
 10 Background jobs and schema governance · 11 Web app · 12 Server AI executor (optional) · 13 Scale and operations.
 Deferred: chat channels, voice client.

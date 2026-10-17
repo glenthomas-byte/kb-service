@@ -1919,7 +1919,101 @@ per passage. E2E over MCP: retrieve → record_answer → learn → the same que
 
 ---
 
-# Appendix A — Phases 6–13 (summaries; each is specified in full before it is built)
+# Phase 6 — Corrections
+
+**Goal:** the owner says "that's wrong" — about an answer, an entry or a fact — and memory is fixed: the wrong fact
+withdrawn or ended, the right one stored, the message it came from marked, the question answered again. Like
+questions (D-031), the caller's AI turns the owner's words into precise **changes**; the server checks them, applies
+them through the write path in one commit, records a test case, and can undo them.
+
+**Done when:** "Priya is at Globex, not Acme" (about a recorded answer) ends Priya's Acme job and stores Globex;
+"Dev never worked at Acme" withdraws that fact and marks its message disputed; "that's a different Sam" separates two
+entries; "yes, that's right" confirms a claim; "you missed that Arjun is 7" stores it with the owner's words as the
+source; each correction can be undone, is kept as a test case, and comes back with fresh material to answer the
+original question again.
+
+## 6.1 Ways to correct — one backend
+
+| Tool | Who works out the changes | Round trips |
+|---|---|---|
+| `correct(text, answer_id?, node_id?, changes)` | the caller's AI (format from `correction_schema`) | 1 |
+| `correct(text, answer_id?, node_id?)` without `changes` | a `classify_correction` task | task loop |
+
+The owner's words are stored as a message (channel `correction`, the owner's own note), so every change has a
+source. The context the AI needs comes from the answer record (`get_answer`: what was said and cited) or `get_node`.
+
+## 6.2 Changes (`kb/correct/changes.py`)
+
+A list of operations, each naming what it acts on by id:
+
+| op | Meaning | Applied as |
+|---|---|---|
+| `retract_fact {link_id}` | it was never true | link retracted; its messages marked **disputed** |
+| `end_fact {link_id, ended}` | it was true, no longer | link closed at `ended` (partial date; default today) |
+| `add_fact {from, type, to, attributes, valid_from, valid_to}` | the right fact | new link (endpoints: ids, or a new entity by name + type) |
+| `set_detail {node_id, key, value}` | a detail is wrong or missing | value replaced, old one to history |
+| `remove_detail {node_id, key}` | a detail is wrong | removed, kept in history |
+| `confirm_claim {link_id \| node_id+key}` | "yes, that's right" | the claim confirmed |
+| `not_same {a, b}` | two entries are different things | `not_same_as` (a pending merge between them withdrawn) |
+| `same {keep, drop}` | two entries are the same | merge |
+| `split {node_id, new_name, link_ids}` | one entry is really two | split |
+| `answer_only {why}` | the facts are right, the answer was written wrong | nothing changed; test case only |
+| `ask_owner {question}` | it is unclear (e.g. never true or no longer true) | nothing changed; the question goes back to the owner |
+
+Checks (code): every id must exist (a fact id must belong to the named entities or the answer's material); types and
+directions as in Phase 4 (4.4); dates valid; `add_fact` endpoints exist or are created; nothing else is touched (a
+correction never edits other facts — prototype error #1).
+
+## 6.3 Applying
+
+One `Proposal(kind=correction, origin=user)` holding all the operations, applied at once (`auto_applied`, by the
+owner) in one knowledge commit, plus the content commit marking disputed messages; `merge` / `split` / `not_same` run
+through their existing functions. `undo_proposal` reverses it as for extractions. Summaries refresh in the same
+commit.
+
+## 6.4 Test cases and answering again
+
+Every correction writes a `TestCase(kind=correction)`: the question and plan (when about an answer), the answer, the
+owner's words, the operations — the material for Phase 9's quality checks. When the correction is about an answer,
+the reply includes fresh **material** for the same question (retrieve on the recorded plan), so the AI answers
+again and records it.
+
+## 6.5 The `classify_correction` task (for callers without their own AI)
+
+Input: the owner's words, the answer record and its material summary (or the entry's card with facts), today.
+Output: the changes format. The same checks; the reply to its submit carries the applied correction.
+
+## 6.6 Tools and CLI
+
+| Tool | Purpose |
+|---|---|
+| `correction_schema` | the changes format, the operations, examples |
+| `correct(text, answer_id?, node_id?, changes?)` | apply (or get the task) |
+| `undo_proposal` (existing) | undo a correction |
+
+CLI: `kb corrections <user>` (recent corrections).
+
+## 6.7 Build steps
+
+1. Changes format, checks, `correction_schema` with examples.
+2. Apply: correction proposal, disputed messages, merge / split / not-same, confirm claims; undo.
+3. Test cases; fresh material for answering again; the owner's words stored as a message.
+4. `classify_correction` task and prompt; `correct` without changes.
+5. Evaluation: the prototype's correction cases (Priya → Globex, Theo Dallas, Dev's job) and the samples' waiting
+   items, through Claude Code's path; live check.
+
+## 6.8 Tests and acceptance
+
+Unit: each operation; ids that do not exist or belong elsewhere refused; a correction never touches other facts;
+disputed messages; undo of each operation; test case written; material returned for the original question.
+
+- [ ] Corrections as checked operations from the caller's AI; the task loop for others.
+- [ ] Applied at once in one commit; undo works; messages of wrong facts marked disputed.
+- [ ] Test case per correction; the original question answered again.
+
+---
+
+# Appendix A — Phases 7–13 (summaries; each is specified in full before it is built)
 
 ## A.4 Extraction and review (Phase 4)
 
@@ -1931,11 +2025,7 @@ Specified in full in Phase 5 above.
 
 ## A.6 Corrections (Phase 6)
 
-`classify_correction` task: answer record + the user's words → `wrong_fact | stale_fact | wrong_entity |
-missing_fact | pipeline_bug` with target ids and the change; a clarifying question when wrong vs stale is unclear.
-Applied through the write path: stale → close; wrong → retract + source disputed; wrong entity → split /
-`not_same_as`; missing → capture; bug → test case only. Each correction writes `TestCase(kind=correction)` and
-re-answers the original question.
+Specified in full in Phase 6 above.
 
 ## A.7 Timeline (Phase 7)
 

@@ -152,7 +152,12 @@ agent (needs the owner's Claude account). Tests: 90.
   material with citable ids (facts, encounters, passages), excluded-fact counts, notes, warnings, how_to; kept 7
   days for citation checks (pruned by the sweep); live over MCP on `samples`: Sam (both), Claire's visit (Leo's
   allergy), Loomwork (Theo as a fact, Raj from a message) (4 tests)
-- ☐ 6–8. See plan 5.11
+- ☑ 6. `record_answer` / `get_answer` (`kb/retrieve/answers.py`): citations must be in the material (else refused;
+  citing nothing is refused unless asking for clarification); caveats (unconfirmed claims, unprocessed messages,
+  possible duplicates, ambiguous names); Answer records saved (D-031 item 2); learn tasks for cited passages of
+  processed messages that no cited fact came from (confidence ≥ 0.7), handed back as follow-ups, once per passage.
+  Fix found live: the sweep retries extractions left half-done by a failed store (5 tests)
+- ☐ 7–8. See plan 5.11
 
 ## Later phases (summaries in the plan, Appendix A)
 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·

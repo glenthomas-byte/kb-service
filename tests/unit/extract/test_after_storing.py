@@ -100,3 +100,21 @@ def test_sweep_gives_kept_messages_an_extract_task(user, world):
     assert sweep(user, now=later).extract_tasks_created == 1
     assert sweep(user, now=later).extract_tasks_created == 0         # idempotent
     assert sweep(user).extract_tasks_created == 0                    # a just-staged message gets a grace period
+
+
+def test_a_stuck_extraction_is_retried(user, world):
+    """Samples run 2: storing crashed and left an open extraction; the message was never processed again."""
+    from kb.ids import uuid7
+    from kb.schema.models import Proposal
+    out = misc.capture(user, "Dev joined the Tuesday league.")
+    t = out.tasks[0]
+    tri = {"items": [{"source_id": out.source_id, "relevant": True, "kind": "fact", "domain": "family",
+                      "mentions": [], "priority": "normal", "reason": "x"}]}
+    [x] = task_svc.submit_task(user, t.id, tri).follow_up_tasks
+    task_svc.release_task(user, x.id)
+    queue.TaskPaths.for_user(user).open_path(x.id).unlink()           # the task is gone …
+    left = Proposal(id=uuid7(), kind="extraction", source_ids=[out.source_id], created_at=timeutil.now_utc())
+    review.save_proposals(user, [left])                                # … and a half-done extraction is left
+    later = timeutil.now_utc() + timedelta(minutes=5)
+    assert sweep(user, now=later).extract_tasks_created == 1
+    assert review.load_proposal(context.ctx(user), left.id).status == "superseded"

@@ -6,7 +6,9 @@ from fastapi import APIRouter, Body, Depends, Query
 
 from kb.api.deps import current_user, mcp
 from kb.extract.apply import ProposalEdits
+from kb.retrieve import answers as answers_mod
 from kb.retrieve import retrieve as retrieve_mod
+from kb.schema.models import Answer
 from kb.retrieve.query_plan import QueryPlan
 from kb.retrieve.retrieve import Material
 from kb.schema.models import ContentPointer
@@ -186,6 +188,27 @@ def retrieve(plan: QueryPlan = Body(..., embed=True, description="the question b
     """The default way to ask (D-031): break the question down with query_schema, call this, write the answer from
     the returned items citing their ids, then call record_answer. Excluded facts are counted with their reasons."""
     return retrieve_mod.retrieve(user, plan, search_messages, wide)
+
+
+@router.post("/answers", operation_id="record_answer", response_model=answers_mod.RecordOut,
+             openapi_extra=mcp(read_only=False, idempotent=False),
+             summary="Record the answer you wrote from retrieve's material: checked, saved, and learned from")
+def record_answer(material_id: str = Body(..., embed=True), answer: str = Body(..., embed=True, max_length=8000),
+                  cited: list[str] = Body(..., embed=True, description="the fact / encounter / passage ids you used"),
+                  confidence: float = Body(..., embed=True, ge=0, le=1),
+                  needs_clarification: str | None = Body(None, embed=True, max_length=500,
+                                                         description="a question back to the user instead of an answer"),
+                  model: str | None = Body(None, embed=True), user: str = Depends(current_user)):
+    """Refused if it cites an id that was not in the material, or cites nothing although there was material. The
+    reply lists caveats to tell the user (unconfirmed claims, unprocessed messages, possible duplicates) and learn
+    tasks to do now: they store the facts the answer found only in messages."""
+    return answers_mod.record_answer(user, material_id, answer, cited, confidence, needs_clarification, model)
+
+
+@router.get("/answers/{id}", operation_id="get_answer", response_model=Answer, openapi_extra=RO,
+            summary="A recorded answer: the question, its breakdown, the answer, what it cited, its caveats")
+def get_answer(id: str, user: str = Depends(current_user)):
+    return answers_mod.get_answer(user, id)
 
 
 @router.post("/search", operation_id="search", openapi_extra=RO, summary="Same as ask (the plan's original name)")

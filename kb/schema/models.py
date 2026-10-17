@@ -304,7 +304,7 @@ class Answer(Model):
     id: Id
     question: str
     decomposition: dict[str, Any] = {}
-    path: Literal["structured", "fuzzy", "hot_only"] = "structured"
+    path: Literal["structured", "fuzzy", "hot_only", "retrieve", "ask", "ask_structured"] = "structured"
     node_ids: list[Id] = []
     link_ids: list[Id] = []
     chunk_ids: list[str] = []
@@ -314,6 +314,16 @@ class Answer(Model):
     created_at: Timestamp
     prompt_versions: dict[str, str] = {}
     search_messages: bool = True
+    event_ids: list[Id] = []
+    cited: list[str] = []                     # every id the answer cited (facts, encounters, passages)
+    confidence: float | None = None
+    caveats: list[str] = []                   # added by code: unconfirmed claims, unprocessed messages, duplicates
+    needs_clarification: str | None = None
+    material_id: str | None = None
+    wide: bool = False
+    executor: str | None = None
+    model: str | None = None
+    learn_task_ids: list[str] = []
 
 
 class TestCase(Model):

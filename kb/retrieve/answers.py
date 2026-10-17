@@ -1,0 +1,133 @@
+"""record_answer (plan 5.8, 5.9, D-031 items 2 and 4, D-021): check an answer against the material it was written
+from, add caveats, save it, and learn from the messages it relied on.
+
+Checks (code):  every cited id must be in the material (else refused — nothing made up);
+                an answer that cites nothing although the material had something is refused, unless it asks for
+                clarification.
+Caveats (code): cited facts that are unconfirmed claims; cited passages from messages not processed yet; possible
+                duplicates among the things meant; ambiguous names.
+Learning:       a cited passage from a processed message that no cited fact already comes from, with confidence ≥
+                retrieval.learn_min_confidence → one learn task per message (Phase 4.9), handed back as follow-ups,
+                so the next time the answer comes from a stored fact. Unprocessed messages are skipped: they get
+                their own fact-finding anyway."""
+from pydantic import BaseModel, Field
+
+from kb import config, timeutil, trace
+from kb.ids import uuid7
+from kb.retrieve import retrieve as retrieve_mod
+from kb.schema.models import Answer
+from kb.services.context import ctx
+from kb.services.errors import KbError, not_found
+from kb.store.commit import CommitSet, commit
+from kb.services.context import embedder
+from kb.tasks import queue
+from kb.tasks.models import LLMTask
+
+FOLLOW_UP_MAX = 3
+
+
+class RecordOut(BaseModel):
+    answer_id: str
+    caveats: list[str] = Field(default_factory=list)
+    learn_tasks: list[LLMTask] = Field(default_factory=list)      # do these now: they store what the answer used
+    learn_tasks_waiting: int = 0
+    how_to: str | None = None
+
+
+def check(m: retrieve_mod.Material, answer: str, cited: list[str], needs_clarification: str | None) -> list[str]:
+    errors = []
+    unknown = [i for i in cited if i not in m.citable()]
+    if unknown:
+        errors.append(f"cited ids that were not in the material: {unknown[:10]} — cite only ids retrieve returned")
+    if not answer.strip() and not needs_clarification:
+        errors.append("the answer is empty")
+    if m.citable() and not cited and not needs_clarification:
+        errors.append("the answer cites nothing although the material had facts or messages — cite the ids you "
+                      "used, or set needs_clarification")
+    return errors
+
+
+def caveats(m: retrieve_mod.Material, cited: list[str]) -> list[str]:
+    out = []
+    facts = {f.id: f for f in m.facts}
+    passages = {p.id: p for p in m.passages}
+    for i in cited:
+        if i in facts and facts[i].status != "confirmed":
+            out.append(f"unconfirmed: {facts[i].text}")
+        if i in passages and passages[i].unprocessed:
+            out.append(f"from a message not processed yet ({passages[i].channel}, {(passages[i].received_at or '')[:10]})")
+    for r in m.resolved:
+        for x in r.matches:
+            if x.method == "possibly_same":
+                same = next((y.name for y in r.matches if y.id == x.possibly_same_as), "?")
+                out.append(f"{x.name} may be the same as {same} (not confirmed)")
+        if r.ambiguous:
+            out.append(f"'{r.text}' may mean {', '.join(x.name for x in r.matches if x.method != 'possibly_same')}")
+    return list(dict.fromkeys(out))
+
+
+def _learn(user_id: str, m: retrieve_mod.Material, cited: list[str], confidence: float) -> list[LLMTask]:
+    from kb.extract import direct
+    if confidence < float(config.get("retrieval", "learn_min_confidence", default=0.7)):
+        return []
+    facts = {f.id: f for f in m.facts}
+    fact_sources = {s for i in cited if i in facts for s in facts[i].source_ids}
+    by_source: dict[str, list[str]] = {}
+    for p in m.passages:
+        if p.id in cited and not p.unprocessed and p.source_id not in fact_sources:
+            by_source.setdefault(p.source_id, []).append(p.id)
+    entities = [x.id for r in m.resolved for x in r.matches if x.method not in ("me", "possibly_same")]
+    made = []
+    for sid, chunks in by_source.items():
+        t = direct.create_learn_task(user_id, sid, chunks, m.question, entities)
+        if t is not None:
+            made.append(t)
+    return made
+
+
+def record_answer(user_id: str, material_id: str, answer: str, cited: list[str], confidence: float,
+                  needs_clarification: str | None = None, model: str | None = None, path: str = "retrieve",
+                  executor: str = "client") -> RecordOut:
+    c = ctx(user_id)
+    m = retrieve_mod.load(user_id, material_id)
+    cited = list(dict.fromkeys(cited))
+    errors = check(m, answer, cited, needs_clarification)
+    if errors:
+        raise KbError("validation", "answer refused: " + "; ".join(errors), "fix the answer and call record_answer again")
+    with trace.step("pipeline", "check and record the answer", material_id=material_id, cited=len(cited)) as st:
+        cav = caveats(m, cited)
+        learn = _learn(user_id, m, cited, confidence)
+        facts = {f.id: f for f in m.facts}
+        passages = {p.id: p for p in m.passages}
+        encounters = {e.id: e for e in m.encounters}
+        a = Answer(id=uuid7(), question=m.question, decomposition=m.plan, path=path, text=answer,
+                   node_ids=[x.id for r in m.resolved for x in r.matches],
+                   link_ids=[i for i in cited if i in facts], chunk_ids=[i for i in cited if i in passages],
+                   event_ids=[i for i in cited if i in encounters],
+                   source_ids=sorted({*(s for i in cited if i in facts for s in facts[i].source_ids),
+                                      *(passages[i].source_id for i in cited if i in passages),
+                                      *(encounters[i].source_id for i in cited if i in encounters and
+                                        encounters[i].source_id)}),
+                   unprocessed_source_ids=sorted({passages[i].source_id for i in cited
+                                                  if i in passages and passages[i].unprocessed}),
+                   created_at=timeutil.now_utc(), search_messages=m.searched_messages, cited=cited,
+                   confidence=confidence, caveats=cav, needs_clarification=needs_clarification,
+                   material_id=material_id, wide=m.wide, executor=executor, model=model,
+                   learn_task_ids=[t.id for t in learn])
+        commit(CommitSet(user_id=user_id, reason=f"answer {a.id}", by="user", answers_upsert=[a]), embedder=embedder())
+        claimed = queue.claim(user_id, task_ids=[t.id for t in learn[:FOLLOW_UP_MAX]],
+                              limit=FOLLOW_UP_MAX) if learn else []
+        st["output"] = {"answer_id": a.id, "caveats": cav, "learn_tasks": [t.id for t in learn]}
+        st["summary"] = f"recorded; {len(cav)} caveat(s); {len(learn)} learn task(s)"
+    from kb.services.tasks import HOW_TO
+    return RecordOut(answer_id=a.id, caveats=cav, learn_tasks=claimed, learn_tasks_waiting=len(learn) - len(claimed),
+                     how_to=HOW_TO if claimed else None)
+
+
+def get_answer(user_id: str, answer_id: str) -> Answer:
+    c = ctx(user_id)
+    p = c.kp.record_dir("answers") / f"{answer_id}.json"
+    if not p.exists():
+        raise not_found(f"answer {answer_id}")
+    from kb.store import files
+    return files.read_json(p, Answer)

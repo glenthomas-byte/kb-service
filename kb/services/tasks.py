@@ -55,7 +55,8 @@ def submit_task(user_id: str, task_id: str, result: dict[str, Any], model: str |
     o = queue.submit(user_id, task_id, result, model)
     ids = [t.id for t in o.follow_up][:FOLLOW_UP_MAX]          # the rest wait for next_tasks
     follow = queue.claim(user_id, task_ids=ids, limit=len(ids)) if ids else []
-    refs = {k: o.task.parent_ref[k] for k in ("answer_id", "caveats", "proposal_id") if k in o.task.parent_ref}
+    refs = {k: o.task.parent_ref[k] for k in ("answer_id", "caveats", "proposal_id", "correction")
+            if k in o.task.parent_ref}
     return SubmitOut(task_id=o.task.id, status=o.task.status, follow_up_tasks=follow,
                      how_to=HOW_TO if follow else None, refs=refs)
 

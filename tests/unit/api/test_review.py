@@ -178,12 +178,11 @@ def test_correct_attribute(api, emb, kp):
     dev = ent("person", "Dev", attributes={"job": "driver"})
     commit(cs(entities_upsert=[dev]), embedder=emb)
     r = api.post("/api/correct", json={"node_id": dev.id, "text": "job=nurse"}).json()
-    assert r["status"] == "open"
-    api.post(f"/api/proposals/{r['proposal_id']}/confirm", json={})
+    assert r["status"] == "applied"                                     # the owner's correction: at once (D-032)
     d = nodes.load_node(kp, dev.id)
     assert d.attributes["job"] == "nurse" and d.free_attributes["_history"]["job"][0]["value"] == "driver"
-    nr = api.post("/api/correct", json={"node_id": dev.id, "text": "actually he moved to Denver"})
-    assert nr.status_code == 501 and nr.json()["error"]["code"] == "not_ready"
+    nr = api.post("/api/correct", json={"node_id": dev.id, "text": "actually he moved to Denver"}).json()
+    assert nr["tasks"][0]["kind"] == "classify_correction"
 
 
 # ---------------------------------------------------------------- feed / query_schema / export / stubs

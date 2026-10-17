@@ -857,15 +857,14 @@ def correct(user_id: str, text: str, answer_id: str | None = None, node_id: str 
                           "call correction_schema for the format and examples") from None
         return apply_mod.apply(user_id, text, ch.check(user_id, parsed, answer, node_id), answer, node_id)
     m = _ATTR_EDIT.match(text)
-    if not (node_id and m):
-        raise KbError("not_ready", "only `<attribute>=<value>` corrections on a node are supported until Phase 6",
-                      "e.g. correct(node_id, 'job=nurse')")
-    e = _node(c, node_id, follow=True)
-    now = timeutil.now_utc()
-    pid = uuid7()
-    pe = ProposedEntity(ref="e1", type=e.type, name=e.name, attributes={m.group(1): m.group(2)},
-                        resolution=Resolution(decision="match", matched_id=e.id))
-    prop = Proposal(id=pid, kind="correction", origin="user", source_ids=[pid], entities=[pe], created_at=now,
-                    edits={"text": text, "answer_id": answer_id})
-    _commit(c, CommitSet(user_id=user_id, reason=pid, by=by, proposals_update=[prop]))
-    return CorrectOut(proposal_id=pid, status="open")
+    if node_id and m:                                   # shorthand 'key=value' on an entry: set that detail now
+        from kb.correct import apply as apply_mod
+        from kb.correct import changes as ch
+        parsed = ch.Changes.model_validate({"operations": [{"op": "set_detail", "node_id": node_id,
+                                                            "key": m.group(1), "value": m.group(2)}]})
+        return apply_mod.apply(user_id, text, ch.check(user_id, parsed, None, node_id), None, node_id)
+    from kb.correct import classify                     # free words: a task works out the operations
+    from kb.retrieve.ask import AskOut
+    return AskOut(tasks=[classify.create(user_id, text, answer_id, node_id)],
+                  how_to="Do the classify_correction task and submit_task the operations; the reply's "
+                         "refs.correction shows what changed (or the question to put to the owner).")

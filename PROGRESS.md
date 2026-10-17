@@ -185,7 +185,11 @@ agent (needs the owner's Claude account). Tests: 90.
 - ☑ 3. Every correction (and "answer only") kept as a `TestCase(kind=correction)`: question, plan, answer, cited,
   the owner's words, the operations; correcting an answer returns fresh material (`answer_again`) to answer the
   same question again; `kb corrections <user>` lists recent corrections (1 test)
-- ☐ 4–5. See plan 6.7
+- ☑ 4. `classify_correction` task (`kb/correct/classify.py`, prompt): `correct` with only the owner's words returns
+  the task (the answer, its entries with their facts and claims, the format and examples); its result checked and
+  applied exactly like a client's changes; the submit reply carries the outcome (`refs.correction`). The Phase 2
+  shorthand `key=value` now applies at once (D-032) (2 tests)
+- ☐ 5. Evaluation + live check
 
 ## Later phases (summaries in the plan, Appendix A)
 7 Timeline · 8 Connectors · 9 Quality ·

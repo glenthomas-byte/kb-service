@@ -61,18 +61,32 @@ def feed_read(user_id: str, since_seq: int = 0, limit: int = 100,
 
 
 def query_schema(user_id: str) -> dict[str, Any]:
+    """The question-breakdown contract (D-017) in this user's vocabulary: format, types, relations, synonyms,
+    domains, worked examples. A client breaks a question down with it and calls retrieve (D-031)."""
+    from kb.content.store import load_manifest
     c = ctx(user_id)
+    domains = ["personal", "business", *load_manifest(c.cp).domains]
     return {
         "version": qp.PLAN_VERSION,
-        "how_to": ("Fill mentions with the things named in the question (type from entity_types when clear), ask "
-                   "with what is being asked (relation from link_types if one fits; target_type for an unnamed "
-                   "answer), and constraints: time = when the answer was TRUE or HAPPENED; message_time = only when "
-                   "asking what was SAID/WRITTEN at a time. Dates are ISO and may be partial (2026-06). Use 'me' for "
-                   "the user."),
+        "how_to": (
+            "Break the question down, then call retrieve(plan) and answer from what it returns, citing ids; then "
+            "record_answer. mentions: the things named in the question as written (type from entity_types when "
+            "clear; 'me' for the user; role subject = what it is about, object = the other end asked about, context "
+            "= a group/place/topic that narrows it). ask: what is asked in plain words; relation from link_types "
+            "when one fits; attribute for a detail (e.g. allergy); target_type when the answer is an unnamed thing "
+            "('which table…'). constraints.time = when the answer was TRUE or HAPPENED (a fact counts if it could "
+            "have been true in the period); message_time = only when asking what was SAID or WRITTEN at a time; "
+            "as_of = what was true and known on that date; status current / ended / any. Dates ISO, partial allowed "
+            "(2026, 2026-06). expansions: other words for the key terms (kid → child, son, daughter) — they help "
+            "the message search."),
         "json_schema": qp.QueryPlan.model_json_schema(by_alias=True),
-        "entity_types": {n: d.get("attributes", {}) for n, d in c.schema.entity_types.items()},
-        "link_types": {n: {"from": d["from"], "to": d["to"]} for n, d in c.schema.link_types.items()},
-        "channels": qp.CHANNELS, "answer_shapes": qp.ANSWER_SHAPES, "statuses": qp.STATUSES,
+        "entity_types": {n: d.get("attributes", {}) for n, d in c.schema.entity_types.items() if not d.get("reserved")},
+        "link_types": {n: {"from": d["from"], "to": d["to"], "attributes": d.get("attributes", {})}
+                       for n, d in c.schema.link_types.items()},
+        "synonyms": c.schema.synonyms,
+        "domains": list(dict.fromkeys(domains)),
+        "channels": qp.CHANNELS,
+        "answer_shapes": qp.ANSWER_SHAPES, "statuses": qp.STATUSES,
         "examples": qp.EXAMPLES,
     }
 

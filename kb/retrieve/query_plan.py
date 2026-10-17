@@ -22,6 +22,7 @@ ANSWER_SHAPES = ["value", "list", "count", "timeline", "summary", "yes_no"]
 STATUSES = ["current", "ended", "any"]
 ROLES = ["subject", "object", "context"]
 MAX_MENTIONS = 8
+MAX_EXPANSIONS = 10
 ME_WORDS = {"me", "i", "my", "myself", "mine"}
 
 
@@ -51,8 +52,9 @@ class Constraints(BaseModel):
     message_time: Window | None = Field(None, description="only messages RECEIVED in this period ('in last Tuesday's call')")
     as_of: str | None = Field(None, description="answer as things stood on this date (default today)")
     status: str = Field("any", description="current | ended | any")
-    sources: list[str] = Field(default_factory=list, description="only these channels, e.g. ['slack']; empty = all")
-    domain: str | None = Field(None, description="personal | business | null")
+    sources: list[str] = Field(default_factory=list, description="only these channels, e.g. ['slack', 'email']; "
+                               "empty = all")
+    domain: str | None = Field(None, description="personal, business, or a domain from query_schema; null = any")
 
 
 class QueryPlan(BaseModel):
@@ -135,20 +137,33 @@ def could_overlap(valid_from: str | None, valid_to: str | None, lo: str | None, 
 
 
 # ---------------------------------------------------------------- validation
-def normalize(raw: dict | QueryPlan, today: str | None = None) -> tuple[QueryPlan, list[str]]:
-    """Validate a plan from any source. Returns (plan, warnings); never raises for content problems."""
-    plan = raw if isinstance(raw, QueryPlan) else QueryPlan.model_validate(raw)
+def normalize(raw: dict | QueryPlan, schema=None, today: str | None = None) -> tuple[QueryPlan, list[str]]:
+    """Validate a plan from any source against the user's merged schema (types, relations, synonyms). Returns
+    (plan, warnings); never raises for content problems. Channels and domains are open vocabularies (lowercased)."""
+    plan = raw.model_copy(deep=True) if isinstance(raw, QueryPlan) else QueryPlan.model_validate(raw)
     warnings: list[str] = []
     today = today or date.today().isoformat()
+    schema = schema or _BASE
+    etypes = [n for n, d in schema.entity_types.items() if not d.get("reserved")]
+    ltypes = list(schema.link_types)
+
+    def etype(name: str | None, where: str) -> str | None:
+        if name is None:
+            return None
+        n = registry.normalize_type(name, schema)
+        if n in etypes:
+            if n != name:
+                warnings.append(f"{where}: type '{name}' read as '{n}'")
+            return n
+        warnings.append(f"{where}: unknown type '{name}' ignored")
+        return None
 
     mentions = []
     for m in plan.mentions:
         text = m.text.strip()
         if not text:
             continue
-        if m.type is not None and m.type not in ENTITY_TYPES:
-            warnings.append(f"mention '{text}': unknown type '{m.type}' ignored")
-            m.type = None
+        m.type = etype(m.type, f"mention '{text}'")
         if m.role not in ROLES:
             m.role = "subject"
         if text.lower() in ME_WORDS:
@@ -159,18 +174,18 @@ def normalize(raw: dict | QueryPlan, today: str | None = None) -> tuple[QueryPla
         mentions = mentions[:MAX_MENTIONS]
     plan.mentions = mentions
 
-    if plan.ask.relation is not None and plan.ask.relation not in LINK_TYPES:
-        norm = registry.normalize_type(plan.ask.relation, _BASE, "link_types")
-        if norm in LINK_TYPES:
+    if plan.ask.relation is not None and plan.ask.relation not in ltypes:
+        norm = registry.normalize_type(plan.ask.relation, schema, "link_types")
+        if norm in ltypes:
             warnings.append(f"relation '{plan.ask.relation}' read as '{norm}'")
             plan.ask.relation = norm
         else:
             warnings.append(f"unknown relation '{plan.ask.relation}' ignored")
             plan.ask.relation = None
 
-    if plan.ask.target_type is not None and plan.ask.target_type not in ENTITY_TYPES:
-        warnings.append(f"unknown target_type '{plan.ask.target_type}' ignored")
-        plan.ask.target_type = None
+    plan.ask.target_type = etype(plan.ask.target_type, "target_type")
+    if plan.ask.attribute:
+        plan.ask.attribute = re.sub(r"[^a-z0-9_]", "_", plan.ask.attribute.strip().lower())[:40] or None
 
     c = plan.constraints
     for name in ("time", "message_time"):
@@ -194,17 +209,17 @@ def normalize(raw: dict | QueryPlan, today: str | None = None) -> tuple[QueryPla
     if c.status not in STATUSES:
         warnings.append(f"unknown status '{c.status}'; using 'any'")
         c.status = "any"
-    bad = [s for s in c.sources if s not in CHANNELS]
-    if bad:
-        warnings.append(f"unknown sources {bad} ignored")
-        c.sources = [s for s in c.sources if s in CHANNELS]
-    if c.domain not in (None, "personal", "business"):
-        warnings.append(f"unknown domain '{c.domain}' ignored")
-        c.domain = None
+    c.sources = list(dict.fromkeys(s.strip().lower() for s in c.sources if s and s.strip()))[:10]
+    c.domain = c.domain.strip().lower()[:40] or None if c.domain else None
     if plan.answer_shape not in ANSWER_SHAPES:
         warnings.append(f"unknown answer_shape '{plan.answer_shape}'; using 'summary'")
         plan.answer_shape = "summary"
-    plan.expansions = [e for e in (x.strip() for x in plan.expansions) if e][:12]
+    exp = list(dict.fromkeys(e for e in (x.strip() for x in plan.expansions) if e))
+    if len(exp) > MAX_EXPANSIONS:
+        warnings.append(f"{len(exp)} expansions; only the first {MAX_EXPANSIONS} are used")
+    plan.expansions = exp[:MAX_EXPANSIONS]
+    if not plan.question.strip():
+        warnings.append("the plan has no question text; keyword search will use the mentions only")
     return plan, warnings
 
 
@@ -257,7 +272,7 @@ EXAMPLES = [
      "answer_shape": "summary", "expansions": ["spend", "cost"]},
     {"question": "How is CPID calculated?",
      "mentions": [{"text": "CPID", "type": "metric", "role": "subject"}],
-     "ask": {"what": "its formula", "relation": "computed_from", "attribute": "expression", "target_type": None},
+     "ask": {"what": "its formula", "relation": "computed_from", "attribute": "definition", "target_type": None},
      "constraints": {"time": None, "message_time": None, "as_of": None, "status": "current", "sources": [],
                      "domain": "business"},
      "answer_shape": "value", "expansions": ["cost per incremental dollar"]},

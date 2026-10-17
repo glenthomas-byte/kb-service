@@ -378,8 +378,8 @@ logging:
 | 10 | Background jobs and schema governance | month close-out, attribute promotion, migrations, identity reminders, backup | A.10 |
 | 11 | Web app | review, browse, ask with "path taken", traces, settings — on the REST + WebSocket API | A.11 |
 | 12 | Server AI executor (optional) | Groq / Anthropic workers for unattended tasks; cost caps; sampling | A.12 |
-| 14 | Schema priors (later) | common world knowledge about relationships shared by all users: type hierarchy, inverse / symmetric / transitive relations, derived relationships, expectations | A.14 |
 | 13 | Scale and operations | knowledge and content as separate services, shared indexes, deletion, encryption, deployment, monitoring | A.13 |
+| 14 | Schema priors (later) | common world knowledge about relationships shared by all users: type hierarchy, inverse / symmetric / transitive relations, derived relationships, expectations | A.14 |
 
 **Later (not scheduled):** chat channels (OpenClaw: Telegram / WhatsApp), the voice client — both use the same
 tools; the original specs remain in Appendix E for reference.

@@ -112,7 +112,8 @@ class Labeller:
         except (nodes.NodeNotFound, ValueError):
             try:
                 s = src_mod.load(self.cp, i)
-                out = {"what": "message", "title": self.titles.get(s.external_id or "", s.external_id or "")}
+                out = {"what": "message", "title": self.titles.get(s.external_id or "", s.external_id or ""),
+                       "text": " ".join((s.text or "").split())[:120]}
             except Exception:
                 out = self._all_links().get(i) or self._all_events().get(i) or self._all_series().get(i) or out
         self.cache[i] = out

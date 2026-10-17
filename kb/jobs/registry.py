@@ -6,6 +6,7 @@ The sweep (every 15 minutes, Phase 3) asks run_due(); `kb jobs run <user> <job>`
   close_month         daily    months older than the last two → yearly summaries + archive (acts only when due)
   backup              daily    knowledge bundle + content archive into <backups>/<user>/<date>/, last 14 kept
   restore_check       weekly   the newest backup restored into a scratch user and compared, then removed
+  owner_checks        weekly   the owner's corrections re-checked (Phase 9, plan 9.5)
 
 Last runs live in content/manifest.json → cursors["job:<name>"] (operational)."""
 from collections import Counter
@@ -163,6 +164,18 @@ def _restore_check(user_id: str, now: datetime) -> str:
     return restore_check(user_id, now)
 
 
+def _owner_checks(user_id: str, now: datetime) -> str:
+    from kb.quality.owner import owner_checks
+    r = owner_checks(user_id)
+    if not r["checks"]:
+        return "no corrections with checks yet"
+    bad = "; ".join(f["id"] for f in r["failing"][:5])
+    return f"{r['holding']}/{r['checks']} checks from {r['corrections_with_checks']} correction(s) hold" + \
+        (f" — no longer: {bad}" if bad else "")
+
+
+register(Job("owner_checks", timedelta(days=7), _owner_checks,
+             "the owner's corrections, re-checked: what they changed must still hold (Phase 9)"))
 register(Job("backup", timedelta(days=1), _backup,
              "a copy of the memory (knowledge with its history, messages) kept for 14 days"))
 register(Job("restore_check", timedelta(days=7), _restore_check,

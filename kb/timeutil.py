@@ -6,8 +6,30 @@ from datetime import date, datetime, timezone
 PARTIAL_DATE = re.compile(r"^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$")
 
 
+_shift = None                                   # set by shifted(): quality replays run "as of" a set's date
+
+
 def now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    real = datetime.now(timezone.utc)
+    return real + _shift if _shift is not None else real
+
+
+class shifted:
+    """`with shifted(moment):` the clock reads `moment` on entry and keeps running from there (Phase 9 replays:
+    relative dates, "today" and leases behave as they did on the day the set was written)."""
+
+    def __init__(self, moment: datetime):
+        self.moment = to_utc(moment)
+
+    def __enter__(self):
+        global _shift
+        self.before = _shift
+        _shift = self.moment - datetime.now(timezone.utc)
+        return self
+
+    def __exit__(self, *exc):
+        global _shift
+        _shift = self.before
 
 
 def to_utc(dt: datetime) -> datetime:

@@ -15,6 +15,8 @@ Entries and facts are named, never given by id, so a set survives a replay or a 
   same         [[Lena, Lena Park]]            one entry answers to both names
   different    [[Sam Okafor, Sam Patel]]      two separate entries
   asks_same    [[Dev, Devin]]                 kept apart, but the owner is asked whether they are the same
+  waits        "Theo -*-> Austin"             withdrawing this fact waits for the owner (D-030 item 9, D-015), or
+                                              the owner has already approved it
   events       "2026-08-11 * with Dev, Marcus | happened"   date prefix, kind (or *), people, optional status
   nothing      true                           the message stores nothing
 
@@ -156,6 +158,7 @@ class Checks(BaseModel):
     no_entries: list[EntryPattern] = Field(default_factory=list)
     facts: list[FactPattern] = Field(default_factory=list)
     no_facts: list[FactPattern] = Field(default_factory=list)
+    waits: list[FactPattern] = Field(default_factory=list)
     details: list[DetailPattern] = Field(default_factory=list)
     no_details: list[DetailPattern] = Field(default_factory=list)
     says: list[SaysPattern] = Field(default_factory=list)
@@ -172,6 +175,7 @@ class Checks(BaseModel):
         if not isinstance(d, dict):
             return d
         conv = {"entries": EntryPattern, "no_entries": EntryPattern, "facts": FactPattern, "no_facts": FactPattern,
+                "waits": FactPattern,
                 "details": DetailPattern, "no_details": DetailPattern, "events": EventPattern, "says": SaysPattern}
         out = dict(d)
         for k, model in conv.items():
@@ -185,7 +189,8 @@ class Checks(BaseModel):
         return out
 
     def count(self) -> int:
-        return (len(self.entries) + len(self.no_entries) + len(self.facts) + len(self.no_facts) + len(self.details)
+        return (len(self.entries) + len(self.no_entries) + len(self.facts) + len(self.no_facts) + len(self.waits)
+                + len(self.details)
                 + len(self.no_details) + len(self.says) + len(self.same) + len(self.different) + len(self.asks_same)
                 + len(self.events) + int(self.nothing))
 
@@ -229,6 +234,7 @@ class ExpectationSet(BaseModel):
     domain: Literal["personal", "business"] | None = None   # default for the cases
     messages_file: str                   # relative to the set file (a file of notes, or a folder of threads)
     as_of: str                           # the day the set was written for: runs use it as "today"
+    owner: str = "Me"                    # the owner's own entry (alias "me") in a run's scratch user
     vocabulary: dict[str, list[str]] = Field(default_factory=dict)   # types/relations approved during the set
     messages: dict[str, Checks] = Field(default_factory=dict)        # external id → checks after all messages
     questions: list[Question] = Field(default_factory=list)
@@ -272,7 +278,7 @@ def _check_vocabulary(s: ExpectationSet) -> list[str]:
             for t in e.types:
                 if t != "*" and t not in types:
                     problems.append(f"{where}: unknown type {t!r}")
-        for f in [*c.facts, *c.no_facts]:
+        for f in [*c.facts, *c.no_facts, *c.waits]:
             rel_ok(f, where)
 
     for mid, c in s.messages.items():

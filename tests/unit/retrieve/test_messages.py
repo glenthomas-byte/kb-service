@@ -75,3 +75,19 @@ def test_reranking_can_be_off(user, world, monkeypatch):
     monkeypatch.setenv("KB_RERANKER", "none")
     f = run(user, question="Dev daughter", mentions=[{"text": "Dev", "type": "person"}])
     assert f.passages and all(p.score < 1 for p in f.passages) and f.notes == []    # fused scores, no complaint
+
+
+def test_a_loose_matchs_possible_twin_does_not_narrow_the_search(user, world):
+    """Found by the Phase 9 replay (B7): a loose match's possible duplicate (an open merge question) limited the
+    search to the twin's messages, so the messages that answer the question were never looked at."""
+    from kb.retrieve.resolve import Match, Resolved
+    e, ids = world
+    p, _ = qp.normalize({"question": "Who has twin daughters?"}, context.ctx(user).schema)
+    loose = Match(id=e["ana"].id, type="person", name="Ana Ruiz", score=40, method="vector", clear=False)
+    twin = Match(id=e["dev"].id, type="person", name="Dev Patel", score=0, method="possibly_same",
+                 possibly_same_as=e["ana"].id, clear=False)
+    f = search(user, p, [Resolved(text="twins", matches=[loose, twin])])
+    assert ids[3] in {x.source_id for x in f.passages}                   # Ana's message, not only Dev's
+    clear = loose.model_copy(update={"clear": True, "method": "exact"})
+    g = search(user, p, [Resolved(text="Ana", matches=[clear, twin])])    # a clear match's twin still counts
+    assert ids[3] in {x.source_id for x in g.passages} and not g.widened

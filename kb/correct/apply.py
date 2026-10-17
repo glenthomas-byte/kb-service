@@ -185,7 +185,7 @@ def apply(user_id: str, text: str, checked: ch.Checked, answer=None, node_id: st
         if any(isinstance(o, (ch.Same, ch.Split, ch.NotSame)) for o in ops):
             out.notes.append("merges, splits and 'different' records are not reversed by undo_proposal")
         out.test_case_id = _test_case(user_id, text, ops, answer, out.proposal_id,
-                                      [out.source_id] if out.source_id else [])
+                                      [out.source_id] if out.source_id else [], out.created_link_ids)
         out.answer_again = _answer_again(user_id, answer)
         st["output"] = out.model_dump(exclude={"answer_again"})
         st["summary"] = (f"{len(out.created_link_ids)} added, {len(out.ended_link_ids)} ended, "
@@ -194,13 +194,18 @@ def apply(user_id: str, text: str, checked: ch.Checked, answer=None, node_id: st
     return out
 
 
-def _test_case(user_id: str, text: str, ops, answer, proposal_id: str | None, source_ids: list[str]) -> str:
+def _test_case(user_id: str, text: str, ops, answer, proposal_id: str | None, source_ids: list[str],
+               created_link_ids: list[str] = ()) -> str:
     """Every correction is kept as a test case for the quality checks (Phase 9): what was asked and answered, what
     the owner said, and how memory was changed."""
     from kb.schema.models import TestCase
     from kb.store.commit import CommitSet, commit
+    from kb.quality.owner import checks_for
     c = ctx(user_id)
-    tc = TestCase(id=uuid7(), kind="correction", source_ids=source_ids or (answer.source_ids if answer else []),
+    checks, domain = checks_for(user_id, ops, list(created_link_ids))
+    if answer and (answer.decomposition.get("constraints") or {}).get("domain"):
+        domain = answer.decomposition["constraints"]["domain"]
+    tc = TestCase(id=uuid7(), kind="correction", domain=domain, checks=checks, source_ids=source_ids or (answer.source_ids if answer else []),
                   expected={"owner_said": text,
                             "operations": [o.model_dump(mode="json", by_alias=True) for o in ops],
                             **({"question": answer.question, "plan": answer.decomposition, "answer": answer.text,

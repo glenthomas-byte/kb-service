@@ -43,3 +43,4 @@ kb = ["schema/base_schema.json", "prompts/*.md"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 timeout = 300
+markers = ["quality: replays a quality set with the real local models (about 30 s; skipped if they are missing)"]

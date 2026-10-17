@@ -275,6 +275,30 @@ def quality_record_cmd(user_id: str, set_file: str,
                      indent=2))
 
 
+@quality_app.command("owner-checks")
+def quality_owner_checks_cmd(user_id: str):
+    """Re-check every correction the owner made: what it changed must still hold."""
+    from kb.quality.owner import owner_checks
+    print(json.dumps(owner_checks(user_id), indent=2, ensure_ascii=False))
+
+
+@quality_app.command("run")
+def quality_run_cmd(set_file: str, recording: str = typer.Option(None, "--recording",
+                                                                  help="default: <set>.recording.json"),
+                    keep: bool = typer.Option(False, "--keep", help="keep the scratch user for inspection"),
+                    embedder: str = EmbedOpt):
+    """Replay a set with its recording (no AI): checks, numbers per domain, report under <set folder>/runs/."""
+    from kb.quality import expect, replay, report
+    from kb.services import context
+    context.set_embedder(_emb(embedder))
+    s = expect.load(set_file)
+    out = replay.run_files(set_file, recording, keep_user=keep)
+    nums = report.numbers(out, set(s.messages), {q.id for q in s.questions}, {c.id for c in s.corrections})
+    doc, path = report.write(Path(set_file), s.set, out, nums)
+    print(report.markdown(doc))
+    print(f"report: {path}" + (f" · scratch user kept: {out.user}" if keep else ""))
+
+
 connectors_app = typer.Typer(no_args_is_help=True, help="Connectors (pull new items from a source)")
 app.add_typer(connectors_app, name="connectors")
 

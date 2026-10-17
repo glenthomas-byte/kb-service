@@ -4,6 +4,7 @@ set: personal
 domain: personal
 messages_file: notes.txt
 as_of: '2026-10-17'
+owner: Glen Thomas
 vocabulary:
   entity_types:
   - pet
@@ -414,7 +415,7 @@ questions:
       relation: works_at
     constraints:
       time: null
-      status: ended
+      status: any
       domain: personal
     answer_shape: list
     expansions:

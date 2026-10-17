@@ -273,7 +273,18 @@ agent (needs the owner's Claude account). Tests: 90.
   triage, 24 extractions, 3 duplicate verdicts, 18 questions; in the repo) and business (27, 26, 10, 10; outside).
   T6 has no recorded answer (answered without record_answer in Phase 7). Business thread 04 check removed (an open
   investigation: storing nothing is fine) (4 tests)
-- ☐ 3–5. See plan 9.8
+- ☑ 3. Replay runner (`kb quality run <set>`): a scratch user, the clock at the set's date, messages through the real
+  pipeline, every AI step answered from the recording (ids translated by what they stood for; triage mentions not
+  offered this time dropped), message checks, questions (retrieve → recorded answer → record_answer; lost
+  citations reported), corrections (@refs resolved, applied, checked, asked again); numbers per domain and a report
+  compared with the previous run (`<set folder>/runs/`). Check kinds: entries, facts, details, says, same /
+  different / asks-same, events, nothing, waits (a withdrawal held for the owner, D-030 item 9). Owner corrections now
+  save checks in names + domain on their test case; `kb quality owner-checks <user>` and a weekly `owner_checks` job
+  re-check them. Replays use the real local models (the fake embedder offers the AI other candidates).
+  Results: personal 172/175 (two genuine extraction misses: "old job at Northwind" kept current, Priya's Acme job not
+  ended in November; T6 has no recorded answer); business 85/85. **Found and fixed a regression:** a loose match's
+  possible duplicate narrowed the message search to the wrong thread (B7 lost its passages) (20 tests)
+- ☐ 4–5. See plan 9.8
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors ·

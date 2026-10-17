@@ -385,6 +385,8 @@ class TestCase(Model):
     schema_version: str
     prompt_version: str
     created_at: Timestamp
+    domain: str | None = None                 # personal | business (Phase 9, D-014)
+    checks: dict[str, Any] = {}               # what must now hold, in names (quality set form, plan 9.5)
 
 
 class IdentityLink(Model):

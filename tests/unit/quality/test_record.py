@@ -71,7 +71,8 @@ def test_a_recording_keys_answers_by_message_and_question(user, emb, tmp_path):
     assert rec.answers["triage:note_02"].result == {"source_id": sids[1], "relevant": True}   # one batch, split
     assert rec.answers["extract:note_01"].usage == {"input": 5, "output": 2}
     assert rec.ids[people[0].id] == {"what": "entry", "type": "person", "name": "Priya Raman"}
-    assert rec.ids[sids[0]] == {"what": "message", "title": "note_01"}
+    assert rec.ids[sids[0]] == {"what": "message", "title": "note_01",
+                                "text": "Met Priya Raman at the Acme vendor summit."}   # text: untitled messages
     p = record.save(rec, tmp_path / "set.recording.json")
     assert record.load(p).answers == rec.answers
 

@@ -82,8 +82,9 @@ def search(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
     query_meaning = " ".join([plan.question, *plan.expansions])
     with trace.step("message_vectors", "search the original messages", sources=cst.sources or "all",
                     domain=cst.domain, received_from=str(since or ""), received_to=str(until or "")) as st:
-        ids = [m.id for r in resolved for m in r.matches if m.method != "me" and (m.clear or m.method ==
-                                                                                   "possibly_same")]
+        clear = {m.id for r in resolved for m in r.matches if m.method != "me" and m.clear}
+        ids = [m.id for r in resolved for m in r.matches if m.method != "me" and (m.clear or (
+            m.method == "possibly_same" and m.possibly_same_as in clear))]   # a loose match's twin never narrows
         restricted = None
         if ids and not wide:
             restricted = []

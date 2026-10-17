@@ -144,7 +144,9 @@ def normalize(raw: dict | QueryPlan, schema=None, today: str | None = None) -> t
     (plan, warnings); never raises for content problems. Channels and domains are open vocabularies (lowercased)."""
     plan = raw.model_copy(deep=True) if isinstance(raw, QueryPlan) else QueryPlan.model_validate(raw)
     warnings: list[str] = []
-    today = today or date.today().isoformat()
+    if not today:
+        from kb import timeutil
+        today = timeutil.local_date(timeutil.now_utc()).isoformat()
     schema = schema or _BASE
     etypes = [n for n, d in schema.entity_types.items() if not d.get("reserved")]
     ltypes = list(schema.link_types)

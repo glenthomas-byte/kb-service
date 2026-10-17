@@ -121,11 +121,10 @@ note_25:
   facts:
     - Raj Mehta -works_at-> Loomwork | role~founder
 note_26:
-  note: Never true — withdrawn, not closed — and Dallas recorded instead.
+  note: Never true — Dallas recorded at once; withdrawing Austin waits for the owner (D-030 item 9) — not closed.
   facts:
-    - Theo -*-> Austin | retracted
     - Theo -*-> Dallas
-  no_facts:
-    - Theo -*-> Austin | current
+  waits:
+    - Theo -*-> Austin
 note_27:
   nothing: true

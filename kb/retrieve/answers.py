@@ -87,7 +87,8 @@ def _learn(user_id: str, m: retrieve_mod.Material, cited: list[str], confidence:
 
 def record_answer(user_id: str, material_id: str, answer: str, cited: list[str], confidence: float,
                   needs_clarification: str | None = None, model: str | None = None, path: str = "retrieve",
-                  executor: str = "client") -> RecordOut:
+                  executor: str = "client", claim: bool = True) -> RecordOut:
+    """claim=False (the task loop): learn tasks are returned waiting; the submit reply hands them out."""
     c = ctx(user_id)
     m = retrieve_mod.load(user_id, material_id)
     cited = list(dict.fromkeys(cited))
@@ -115,6 +116,8 @@ def record_answer(user_id: str, material_id: str, answer: str, cited: list[str],
                    material_id=material_id, wide=m.wide, executor=executor, model=model,
                    learn_task_ids=[t.id for t in learn])
         commit(CommitSet(user_id=user_id, reason=f"answer {a.id}", by="user", answers_upsert=[a]), embedder=embedder())
+        if not claim:
+            return RecordOut(answer_id=a.id, caveats=cav, learn_tasks=learn)
         claimed = queue.claim(user_id, task_ids=[t.id for t in learn[:FOLLOW_UP_MAX]],
                               limit=FOLLOW_UP_MAX) if learn else []
         st["output"] = {"answer_id": a.id, "caveats": cav, "learn_tasks": [t.id for t in learn]}

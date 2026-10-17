@@ -198,10 +198,8 @@ def test_feed_query_schema_export_and_stubs(api, emb, tmp_path):
     assert len(qs["examples"]) == 4 and "person" in qs["entity_types"]
     ex = api.post("/api/export").json()
     assert ex["size_bytes"] > 0 and ex["path"].startswith(str(tmp_path))
-    for path, body in [("/api/ask", {"question": "q"}), ("/api/search", {"question": "q"}),
-                       ("/api/ask_structured", {"plan": {"question": "q"}})]:
-        r = api.post(path, json=body)
-        assert r.status_code == 501 and r.json()["error"]["code"] == "not_ready"
+    for path, body in [("/api/ask", {"question": "q"}), ("/api/search", {"question": "q"})]:
+        assert api.post(path, json=body).json()["tasks"][0]["kind"] == "decompose"
     assert api.delete(f"/api/nodes/{uuid7()}").status_code == 501
 
 

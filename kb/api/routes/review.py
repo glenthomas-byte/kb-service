@@ -7,6 +7,7 @@ from fastapi import APIRouter, Body, Depends, Query
 from kb.api.deps import current_user, mcp
 from kb.extract.apply import ProposalEdits
 from kb.retrieve import answers as answers_mod
+from kb.retrieve import ask as ask_mod
 from kb.retrieve import retrieve as retrieve_mod
 from kb.schema.models import Answer
 from kb.retrieve.query_plan import QueryPlan
@@ -163,18 +164,23 @@ def export(user: str = Depends(current_user)):
 
 
 # ---------------------------------------------------------------- registered now, built later (final signatures)
-@router.post("/ask", operation_id="ask", openapi_extra=RO,
-             summary="Answer a question from memory with cited sources (Phase 5)")
+@router.post("/ask", operation_id="ask", response_model=ask_mod.AskOut,
+             openapi_extra=mcp(read_only=False, idempotent=False),
+             summary="Ask a question in plain words; returns AI tasks (break it down, then write the answer)")
 def ask(question: str = Body(..., embed=True, max_length=2000), as_of: str | None = Body(None, embed=True),
         search_messages: bool = Body(True, embed=True), user: str = Depends(current_user)):
-    misc.not_ready("ask", 5, "use find and get_node meanwhile")
+    """For callers without their own reasoning. A client AI should prefer query_schema → retrieve → record_answer
+    (fewer round trips). Do the returned decompose task, then the compose task that follows it; the compose reply
+    carries answer_id."""
+    return ask_mod.ask(user, question, as_of, search_messages)
 
 
-@router.post("/ask_structured", operation_id="ask_structured", openapi_extra=RO,
-             summary="Answer from a question breakdown you supply (Phase 5)")
+@router.post("/ask_structured", operation_id="ask_structured", response_model=ask_mod.AskOut,
+             openapi_extra=mcp(read_only=False, idempotent=False),
+             summary="Ask with a breakdown you supply; returns the compose task (material included)")
 def ask_structured(plan: QueryPlan = Body(..., embed=True), search_messages: bool = Body(True, embed=True),
                    user: str = Depends(current_user)):
-    misc.not_ready("ask_structured", 5)
+    return ask_mod.ask_structured(user, plan, search_messages)
 
 
 @router.post("/retrieve", operation_id="retrieve", response_model=Material, openapi_extra=mcp(read_only=True, idempotent=False),
@@ -211,10 +217,11 @@ def get_answer(id: str, user: str = Depends(current_user)):
     return answers_mod.get_answer(user, id)
 
 
-@router.post("/search", operation_id="search", openapi_extra=RO, summary="Same as ask (the plan's original name)")
-def search(question: str = Body(..., embed=True, max_length=2000), as_of: datetime | None = Body(None, embed=True),
+@router.post("/search", operation_id="search", response_model=ask_mod.AskOut,
+             openapi_extra=mcp(read_only=False, idempotent=False), summary="Same as ask (the plan's original name)")
+def search(question: str = Body(..., embed=True, max_length=2000), as_of: str | None = Body(None, embed=True),
            user: str = Depends(current_user)):
-    misc.not_ready("search", 5, "use find and get_node meanwhile")
+    return ask_mod.ask(user, question, as_of)
 
 
 @router.delete("/nodes/{id}", operation_id="delete_node", openapi_extra=mcp(read_only=False, destructive=True),

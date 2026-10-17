@@ -157,7 +157,12 @@ agent (needs the owner's Claude account). Tests: 90.
   possible duplicates, ambiguous names); Answer records saved (D-031 item 2); learn tasks for cited passages of
   processed messages that no cited fact came from (confidence ≥ 0.7), handed back as follow-ups, once per passage.
   Fix found live: the sweep retries extractions left half-done by a failed store (5 tests)
-- ☐ 7–8. See plan 5.11
+- ☑ 7. The task loop (`kb/retrieve/ask.py`, prompts `decompose.md`, `compose.md`): `ask` → decompose task (the
+  user's vocabulary and examples) → retrieve → compose task (material inside); `ask_structured` → compose task;
+  compose citations checked as record_answer; one wider second pass when the answer cites nothing or confidence <
+  0.5; the answer recorded and its id returned in the submit reply (`refs`); learn tasks as follow-ups; `search`
+  is an alias of `ask` (4 tests)
+- ☐ 8. Evaluation on `samples` + live check on the owner's memory
 
 ## Later phases (summaries in the plan, Appendix A)
 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·

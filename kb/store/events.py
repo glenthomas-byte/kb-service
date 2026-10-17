@@ -65,6 +65,8 @@ def build_summary(kp: KnowledgePaths, year: str) -> dict[str, list[EncounterSumm
     """Encounter roll-up per participant for one year (derived): participant → one line per (other, context)."""
     acc: dict[tuple[str, str, str | None], dict] = {}
     for ev in read_year(kp, year, "encounter"):
+        if ev.status != "happened":                    # plans and cancellations are not encounters (D-033)
+            continue
         for a in ev.participants:
             for b in ev.participants:
                 if a == b:

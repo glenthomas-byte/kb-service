@@ -107,7 +107,7 @@ def split(node_id: str = Body(..., embed=True), new_name: str = Body(..., embed=
              openapi_extra=WRITE, summary="Propose a new type, attribute or relation (always waits for the owner)")
 def schema_propose(change: dict[str, Any] = Body(..., embed=True, description=(
         "exactly one of: add_entity_type {name, attributes{attr: type}}, add_attribute {type, name, attr_type}, "
-        "add_link_type {name, from[], to[], attributes{}}")),
+        "add_link_type {name, from[], to[], attributes{}}, add_event_kind {name, description}")),
         reason: str | None = Body(None, embed=True), user: str = Depends(current_user)):
     return review.schema_propose(user, change, reason)
 

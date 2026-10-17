@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "entity_types": {
     "unclassified": {
       "reserved": true,
@@ -362,6 +362,69 @@
       "belongs_to": "member_of",
       "attended": "member_of",
       "met": "encountered"
+    },
+    "event_kinds": {
+      "lunch": "meal",
+      "dinner": "meal",
+      "breakfast": "meal",
+      "brunch": "meal",
+      "coffee": "meal",
+      "sync": "meeting",
+      "standup": "meeting",
+      "1:1": "meeting",
+      "one_on_one": "meeting",
+      "review": "meeting",
+      "zoom": "call",
+      "phone_call": "call",
+      "video_call": "call",
+      "party": "celebration",
+      "birthday": "celebration",
+      "wedding": "celebration",
+      "anniversary": "celebration",
+      "vacation": "trip",
+      "holiday": "trip",
+      "travel": "trip",
+      "doctor": "appointment",
+      "dentist": "appointment",
+      "checkup": "appointment",
+      "hangout": "encounter",
+      "game": "encounter"
+    }
+  },
+  "event_kinds": {
+    "encounter": {
+      "description": "spending time with people (catch-up, game, hangout)"
+    },
+    "meeting": {
+      "description": "a scheduled work or group meeting"
+    },
+    "call": {
+      "description": "a phone or video call"
+    },
+    "meal": {
+      "description": "breakfast, lunch, dinner, coffee with people"
+    },
+    "trip": {
+      "description": "travel away from home"
+    },
+    "visit": {
+      "description": "someone visiting, or visiting someone"
+    },
+    "celebration": {
+      "description": "birthday, party, wedding, anniversary"
+    },
+    "appointment": {
+      "description": "doctor, dentist, school, services"
+    },
+    "email_exchange": {
+      "description": "an email thread with people"
+    },
+    "other": {
+      "description": "anything else (suggested kind noted)"
+    },
+    "run": {
+      "reserved": true,
+      "description": "a process run (system)"
     }
   }
 }

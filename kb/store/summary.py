@@ -49,6 +49,7 @@ def render(e: Entity, names: dict[str, str]) -> str:
     today = timeutil.now_utc().date()
     current = [l for l in e.links if l.status != Status.retracted
                and (not l.valid_to or timeutil.period_start(l.valid_to) > today)       # ends later: still current
+               and (not l.ended_by or timeutil.period_start(l.ended_by) > today)
                and (links_mod.is_current(l) or l.valid_from or l.valid_to)]
     current.sort(key=lambda l: (l.status == Status.proposed, TYPE_ORDER.index(l.type) if l.type in TYPE_ORDER
                                 else len(TYPE_ORDER), l.type, names.get(l.to_id, ""), l.id))

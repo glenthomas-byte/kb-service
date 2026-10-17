@@ -60,6 +60,7 @@ class Link(Model):
     attributes: dict[str, Any] = {}
     valid_from: PartialDate | None = None
     valid_to: PartialDate | None = None
+    ended_by: PartialDate | None = None       # ended at the latest by then, exact end unknown (D-033 item 3)
     recorded_at: Timestamp
     expired_at: Timestamp | None = None
     status: Status = Status.confirmed
@@ -69,13 +70,21 @@ class Link(Model):
 
 # ---------------------------------------------------------------- 1.1.4 event
 class Event(Model):
+    """Something that happened, is planned, or was cancelled (Phase 7, D-033). Kinds come from the schema
+    (encounter, meeting, call, meal, trip, visit, celebration, appointment, email_exchange, other; run = system)."""
     id: Id
-    kind: Literal["encounter", "run"]
+    kind: str = Field(min_length=1, max_length=40)
     occurred_on: PartialDate
     participants: list[Id]
     context_id: Id | None = None
     attributes: dict[str, Any] = {}
     provenance: Provenance
+    title: str | None = Field(None, max_length=200)
+    ends_on: PartialDate | None = None
+    at: str | None = Field(None, pattern=r"^\d{2}:\d{2}$")           # time of day, when known
+    status: Literal["happened", "planned", "cancelled"] = "happened"
+    place_id: Id | None = None
+    series_id: Id | None = None               # the schedule this is an occurrence of
 
 
 class EncounterSummary(Model):

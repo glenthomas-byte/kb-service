@@ -278,7 +278,8 @@ def _bump(version: str) -> str:
 def _apply_schema_change(ext: dict, change: dict) -> dict:
     ext = {"base_version": ext.get("base_version"), "version": ext.get("version", "0"),
            "entity_types": dict(ext.get("entity_types") or {}), "link_types": dict(ext.get("link_types") or {}),
-           "synonyms": ext.get("synonyms") or {"entity_types": {}, "link_types": {}}}
+           "synonyms": ext.get("synonyms") or {"entity_types": {}, "link_types": {}},
+           "event_kinds": dict(ext.get("event_kinds") or {})}
     if "add_entity_type" in change:
         d = change["add_entity_type"]
         ext["entity_types"][d["name"]] = {"attributes": dict(d.get("attributes") or {})}
@@ -286,6 +287,9 @@ def _apply_schema_change(ext: dict, change: dict) -> dict:
         d = change["add_attribute"]
         t = ext["entity_types"].setdefault(d["type"], {"attributes": {}})
         t.setdefault("attributes", {})[d["name"]] = d["attr_type"]
+    elif "add_event_kind" in change:
+        d = change["add_event_kind"]
+        ext.setdefault("event_kinds", {})[d["name"]] = {"description": d.get("description", "")}
     elif "add_link_type" in change:
         d = change["add_link_type"]
         ext["link_types"][d["name"]] = {"from": list(d["from"]), "to": list(d["to"]),
@@ -810,10 +814,11 @@ class SchemaProposeOut(BaseModel):
 
 def schema_propose(user_id: str, change: dict, reason: str | None = None, by: str = "user") -> SchemaProposeOut:
     c = ctx(user_id)
-    kinds = [k for k in ("add_entity_type", "add_attribute", "add_link_type", "rename") if k in change]
+    kinds = [k for k in ("add_entity_type", "add_attribute", "add_link_type", "add_event_kind", "rename")
+             if k in change]
     if len(kinds) != 1:
         raise KbError("validation", "change must contain exactly one of add_entity_type, add_attribute, "
-                                    "add_link_type, rename")
+                                    "add_link_type, add_event_kind, rename")
     if kinds[0] == "rename":
         raise KbError("not_ready", "renames need migrations (Phase 9)")
     try:
@@ -824,12 +829,14 @@ def schema_propose(user_id: str, change: dict, reason: str | None = None, by: st
     name = (change[kinds[0]] or {}).get("name") if kinds[0] != "add_attribute" else None
     if kinds[0] == "add_entity_type" and name in c.schema.entity_types:
         raise KbError("conflict", f"type {name!r} already exists")
+    if kinds[0] == "add_event_kind" and name in c.schema.event_kinds:
+        raise KbError("conflict", f"event kind {name!r} already exists")
     preview = f"+ {kinds[0]}: {change[kinds[0]]}"
     for p in _all_proposals(c):                  # D-015: suggestions of the same new type collect into one approval
         if p.status == "open" and p.kind == "schema" and p.schema_change == change:
             return SchemaProposeOut(proposal_id=p.id, preview=preview, joined_existing=True)
     now = timeutil.now_utc()
-    flag = "new_entity_type" if kinds[0] == "add_entity_type" else "schema_change"
+    flag = {"add_entity_type": "new_entity_type", "add_event_kind": "new_event_kind"}.get(kinds[0], "schema_change")
     prop = Proposal(id=uuid7(), kind="schema", origin="user", source_ids=[], flags=[flag], created_at=now,
                     schema_change=change, edits={"reason": reason} if reason else None)
     _commit(c, CommitSet(user_id=user_id, reason=prop.id, by=by, proposals_update=[prop]))

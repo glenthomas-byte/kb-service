@@ -84,6 +84,7 @@ def query_schema(user_id: str) -> dict[str, Any]:
         "link_types": {n: {"from": d["from"], "to": d["to"], "attributes": d.get("attributes", {})}
                        for n, d in c.schema.link_types.items()},
         "synonyms": c.schema.synonyms,
+        "event_kinds": {n: d.get("description", "") for n, d in c.schema.event_kinds.items() if not d.get("reserved")},
         "domains": list(dict.fromkeys(domains)),
         "channels": qp.CHANNELS,
         "answer_shapes": qp.ANSWER_SHAPES, "statuses": qp.STATUSES,

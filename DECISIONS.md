@@ -321,6 +321,11 @@ claims) · **Date:** 2026-10-16 · **Plan:** Phase 4
 3. A fact that ended at an unknown date ("my old job") is stored as "ended by <message date>" rather than current. **Accepted 2026-10-17.**
 4. A starter list of event kinds; new kinds need the owner's approval, like new entity types. **Accepted 2026-10-17.**
 
+Implementation note: base schema 1.2.0 adds `event_kinds` (encounter, meeting, call, meal, trip, visit, celebration,
+appointment, email_exchange, other; `run` reserved for the system) with synonyms (lunch / dinner / coffee → meal,
+standup / sync → meeting, zoom → call, party / birthday → celebration, …); `schema_propose` takes
+`add_event_kind`. Existing events and facts stay valid (new fields have defaults).
+
 ---
 
 ## Open (from plan Appendix D)

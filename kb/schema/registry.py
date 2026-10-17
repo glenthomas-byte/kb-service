@@ -26,7 +26,9 @@ class Schema:
     version: str
     entity_types: dict[str, dict] = field(default_factory=dict)
     link_types: dict[str, dict] = field(default_factory=dict)
-    synonyms: dict[str, dict[str, str]] = field(default_factory=lambda: {"entity_types": {}, "link_types": {}})
+    synonyms: dict[str, dict[str, str]] = field(default_factory=lambda: {"entity_types": {}, "link_types": {},
+                                                                        "event_kinds": {}})
+    event_kinds: dict[str, dict] = field(default_factory=dict)              # Phase 7 (D-033)
     base_version: str | None = None           # extensions only
 
     @classmethod
@@ -35,12 +37,13 @@ class Schema:
         return cls(version=str(d.get("version", "0")), entity_types=dict(d.get("entity_types") or {}),
                    link_types=dict(d.get("link_types") or {}),
                    synonyms={"entity_types": dict(syn.get("entity_types") or {}),
-                             "link_types": dict(syn.get("link_types") or {})},
-                   base_version=d.get("base_version"))
+                             "link_types": dict(syn.get("link_types") or {}),
+                             "event_kinds": dict(syn.get("event_kinds") or {})},
+                   event_kinds=dict(d.get("event_kinds") or {}), base_version=d.get("base_version"))
 
     def to_dict(self) -> dict:
         out = {"version": self.version, "entity_types": self.entity_types, "link_types": self.link_types,
-               "synonyms": self.synonyms}
+               "synonyms": self.synonyms, **({"event_kinds": self.event_kinds} if self.event_kinds else {})}
         if self.base_version is not None:
             out["base_version"] = self.base_version
         return out
@@ -69,7 +72,13 @@ def load_user(knowledge_dir: Path) -> Schema:
 def merge(base: Schema, ext: Schema) -> MergedSchema:
     m = MergedSchema(version=base.version, entity_types=json.loads(json.dumps(base.entity_types)),
                      link_types=json.loads(json.dumps(base.link_types)),
-                     synonyms=json.loads(json.dumps(base.synonyms)), ext_version=ext.version)
+                     synonyms=json.loads(json.dumps(base.synonyms)), ext_version=ext.version,
+                     event_kinds=json.loads(json.dumps(base.event_kinds)))
+    m.synonyms.setdefault("event_kinds", {})
+    for name, d in ext.event_kinds.items():
+        if m.event_kinds.get(name, {}).get("reserved"):
+            raise SchemaError(f"the reserved event kind {name!r} cannot be redefined")
+        m.event_kinds[name] = {"description": (d or {}).get("description", "")}
     for name, d in ext.entity_types.items():
         if name == "unclassified":
             raise SchemaError("the reserved type 'unclassified' cannot be redefined by an extension")
@@ -93,8 +102,8 @@ def merge(base: Schema, ext: Schema) -> MergedSchema:
             m.link_types[name] = {"from": list(d["from"]), "to": list(d["to"]),
                                   "attributes": {a: _check_attr_type(t, f"{name}.{a}")
                                                  for a, t in (d.get("attributes") or {}).items()}}
-    for kind in ("entity_types", "link_types"):
-        m.synonyms[kind].update(ext.synonyms.get(kind, {}))
+    for kind in ("entity_types", "link_types", "event_kinds"):
+        m.synonyms.setdefault(kind, {}).update(ext.synonyms.get(kind, {}))
     for name, d in m.link_types.items():          # endpoints must be existing types (or "*")
         for end in ("from", "to"):
             unknown = [t for t in d[end] if t != "*" and t not in m.entity_types]
@@ -201,3 +210,9 @@ def render(schema: MergedSchema) -> str:
         desc = f" — {d['description']}" if d.get("description") else ""
         lines.append(f"- {name}: {'|'.join(d['from'])} -> {'|'.join(d['to'])}" + (f" [{attrs}]" if attrs else "") + desc)
     return "\n".join(lines)
+
+
+def event_kind(name: str, schema: "Schema") -> str | None:
+    """The approved event kind for a name (synonyms applied), or None (Phase 7, D-033 item 4)."""
+    n = normalize_type(name, schema, "event_kinds")
+    return n if n in schema.event_kinds and not schema.event_kinds[n].get("reserved") else None

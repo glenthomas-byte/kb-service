@@ -14,6 +14,8 @@ def is_current(link: Link, at: date | datetime | None = None) -> bool:
         return False
     if link.valid_to and timeutil.period_end(link.valid_to) < day:
         return False
+    if link.ended_by and timeutil.period_start(link.ended_by) <= day:      # ended at the latest by then
+        return False
     return True
 
 

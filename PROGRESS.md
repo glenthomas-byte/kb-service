@@ -198,7 +198,11 @@ agent (needs the owner's Claude account). Tests: 90.
 
 ## Phase 7 — Timeline ◐
 - ☑ 0. Specified in full (plan Phase 7, 7.1–7.8); choices for review in D-033
-- ☐ 1–5. See plan 7.7
+- ☑ 1. Events generalised (`Event.kind` from the schema, `title`, `ends_on`, `at`, `status` happened / planned /
+  cancelled, `place_id`, `series_id`); base schema 1.2.0 with `event_kinds` + synonyms, new kinds by approval
+  (`add_event_kind`), checked on commit; `Link.ended_by` (end unknown) — not current, ended in gather, "ended by"
+  in answers, out of summaries; plans and cancellations not counted as encounters; old data loads unchanged (4 tests)
+- ☐ 2–5. See plan 7.7
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 9 Quality ·

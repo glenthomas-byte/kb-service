@@ -162,6 +162,8 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
         raise CommitValidationError(str(e)) from e
 
     for ev in cs.events_append:
+        if ev.kind not in schema.event_kinds:
+            raise CommitValidationError(f"event {ev.id}: unknown kind {ev.kind!r}")
         if ev.kind == "run" and not ev.participants:
             raise CommitValidationError(f"run event {ev.id} needs its process as a participant")
 

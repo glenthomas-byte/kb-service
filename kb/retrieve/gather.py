@@ -94,10 +94,10 @@ def _ref_day(plan: qp.QueryPlan) -> str:
     return qp.date_bounds(plan.constraints.as_of)[1] if plan.constraints.as_of else timeutil.now_utc().date().isoformat()
 
 
-def _ended(valid_to: str | None, ref: str) -> bool:
+def _ended(valid_to: str | None, ref: str, ended_by: str | None = None) -> bool:
     """Ended once its end period has begun: 'quit in October' has ended on 17 October; 'leaves in November' has
-    not (evaluation 6.C4)."""
-    return bool(valid_to) and (qp.date_bounds(valid_to)[0] or "9999") <= ref
+    not (evaluation 6.C4). `ended_by` (end unknown, at the latest then — D-033) counts the same way."""
+    return any(bool(v) and (qp.date_bounds(v)[0] or "9999") <= ref for v in (valid_to, ended_by))
 
 
 def _why_not(l: Link, plan: qp.QueryPlan, wide: bool, ignore_relation: bool = False) -> str | None:
@@ -109,16 +109,16 @@ def _why_not(l: Link, plan: qp.QueryPlan, wide: bool, ignore_relation: bool = Fa
     if plan.ask.relation and not ignore_relation and l.type != plan.ask.relation:
         return f"not {plan.ask.relation}"
     lo, hi = qp.window_bounds(c.time)
-    if (lo or hi) and not qp.could_overlap(l.valid_from, l.valid_to, lo, hi):
+    if (lo or hi) and not qp.could_overlap(l.valid_from, l.valid_to or l.ended_by, lo, hi):
         return "outside the period"
     if c.as_of:
         day_lo, day_hi = qp.date_bounds(c.as_of)
         end_of_day = datetime.fromisoformat(day_hi).replace(hour=23, minute=59, tzinfo=timezone.utc)
         if not links_mod.is_believed(l, end_of_day):
             return f"not yet known on {c.as_of}"
-        if not qp.could_overlap(l.valid_from, l.valid_to, day_lo, day_hi):
+        if not qp.could_overlap(l.valid_from, l.valid_to or l.ended_by, day_lo, day_hi):
             return f"not true on {c.as_of}"
-    ended = _ended(l.valid_to, _ref_day(plan))
+    ended = _ended(l.valid_to, _ref_day(plan), l.ended_by)
     if c.status == "current" and ended:
         return "ended (asked for current)"
     if c.status == "ended" and not ended:
@@ -129,12 +129,14 @@ def _why_not(l: Link, plan: qp.QueryPlan, wide: bool, ignore_relation: bool = Fa
 def _fact(l: Link, names: dict[str, str], ref: str) -> Fact:
     attrs = ", ".join(f"{k}: {v}" for k, v in l.attributes.items())
     when = f" {l.valid_from or '…'} → {l.valid_to or '…'}" if (l.valid_from or l.valid_to) else ""
+    if l.ended_by and not l.valid_to:
+        when += f" (ended by {l.ended_by}, exact end unknown)"
     status = {"proposed": "unconfirmed", "disputed": "disputed"}.get(l.status.value, "confirmed")
     text = f"{names.get(l.from_id, '?')} {l.type} {names.get(l.to_id, '?')}" + (f" ({attrs})" if attrs else "") + when
     return Fact(id=l.id, text=text + ("" if status == "confirmed" else f" [{status}]"), type=l.type,
                 from_id=l.from_id, to_id=l.to_id, attributes=l.attributes, valid_from=l.valid_from,
                 valid_to=l.valid_to, status=status,
-                ended=_ended(l.valid_to, ref),
+                ended=_ended(l.valid_to, ref, l.ended_by),
                 planned=bool(l.valid_from) and (qp.date_bounds(l.valid_from)[0] or "") > ref,
                 source_ids=list(dict.fromkeys(p.source_id for p in l.provenance)),
                 evidence=next((p.evidence for p in l.provenance if p.evidence), None))

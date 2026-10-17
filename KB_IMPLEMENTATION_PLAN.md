@@ -378,6 +378,7 @@ logging:
 | 10 | Background jobs and schema governance | month close-out, attribute promotion, migrations, identity reminders, backup | A.10 |
 | 11 | Web app | review, browse, ask with "path taken", traces, settings — on the REST + WebSocket API | A.11 |
 | 12 | Server AI executor (optional) | Groq / Anthropic workers for unattended tasks; cost caps; sampling | A.12 |
+| 14 | Schema priors (later) | common world knowledge about relationships shared by all users: type hierarchy, inverse / symmetric / transitive relations, derived relationships, expectations | A.14 |
 | 13 | Scale and operations | knowledge and content as separate services, shared indexes, deletion, encryption, deployment, monitoring | A.13 |
 
 **Later (not scheduled):** chat channels (OpenClaw: Telegram / WhatsApp), the voice client — both use the same
@@ -2103,7 +2104,73 @@ ended_by in gather; timeline filters and counts.
 
 ---
 
-# Appendix A — Phases 8–13 (summaries; each is specified in full before it is built)
+# Phase 10 — Background jobs and schema governance
+
+**Goal:** memory stays tidy and its vocabulary grows safely as it fills up: old months roll up, waiting questions
+are raised again, details the AI keeps using become part of the vocabulary (with the owner's approval), approved
+changes are applied to existing data properly, relationships can be widened to new kinds, and everything is backed
+up. (World-knowledge priors shared by all users are a separate later phase — A.14.)
+
+**Done when:** a month leaving the hot window is rolled up into yearly summaries and archived, with nothing lost;
+a possible duplicate left unanswered for two weeks comes back to the owner's list; "allergy" used on 5 people
+becomes a suggested person detail; approving "pet" re-types the waiting entries in place (same id, links, names and
+vectors updated) and "related_to may also link a person to a pet" can be approved; tables can be linked "built
+from" another table; a daily backup exists and can be restored into a fresh user.
+
+## 10.1 The jobs
+
+A small job registry run by the scheduler (Phase 3 sweep stays as is), each job idempotent, recorded as a JobRecord
+and traced:
+
+| Job | When | Does |
+|---|---|---|
+| `close_month` | 1st of the month | months older than the hot window (2): per-year summaries rebuilt, `EncounterSummary` on the people involved, the month file compressed into `events/YYYY/archive/` (read transparently, already supported) |
+| `identity_reminders` | weekly | suspected duplicates older than 14 days → flagged `reminder` on the owner's list (once per 30 days each) |
+| `promote_details` | weekly | free-form detail keys used on ≥ 5 entries of one type → one schema proposal `add_attribute` each (once) |
+| `backup` | daily | knowledge git bundle + content archive (zstd tar) into `backups/<user>/<date>/`; keep the last 14 |
+
+`kb jobs run <user> <job>` runs one now; `kb jobs status` lists the last runs.
+
+## 10.2 Schema changes applied properly (migrations)
+
+- **Re-typing in place:** commit supports changing an entity's type — files move to the new type folder, the ids
+  map, name index, vectors and the type copies on every link (both ends) update in one commit. Approving a new
+  entity type re-types its waiting `unclassified` entries this way (replacing the Phase 4 merge-based re-type).
+- **Widening a relation:** `add_link_endpoint {link_type, side: from|to, entity_type}` (owner approval) — e.g.
+  `related_to` to: + `pet`; facts that waited for it are released.
+- **Renaming a term:** `rename {kind: entity_type|link_type|attribute, from, to}` — the old name becomes a synonym;
+  stored data is migrated (re-typing / re-labelling) in one commit.
+
+## 10.3 Base schema 1.3.0
+
+New relations for the business data seen in the samples: `derived_from` (table / metric → table / metric),
+`reads_from` and `writes_to` (process / step → table), `defined_in` (metric / business_rule → document) — the
+schema proposals the prototype and the sample runs kept needing.
+
+## 10.4 Restore
+
+`kb restore <backup> --as <user>`: the knowledge bundle cloned, the content archive unpacked, indexes rebuilt
+(Phase 1 rebuild); checked by an automatic restore of the newest backup into a scratch user once a week.
+
+## 10.5 Build steps
+
+1. Job registry + scheduler wiring + `kb jobs`; `identity_reminders`, `promote_details`.
+2. `close_month` (summaries, archive) — the hot window read path is already in place.
+3. Migrations: re-type in place, widen relations, renames; base schema 1.3.0.
+4. Backups and restore (+ weekly restore check).
+5. Evaluation on `samples` (approve pet, widen related_to, release the waiting facts; a month closed; a backup
+   restored and compared) and live check.
+
+## 10.6 Tests and acceptance
+
+- [ ] Jobs registered, idempotent, recorded; reminders and detail promotions reach the owner's list once.
+- [ ] Months close into summaries and archives with nothing lost (answers unchanged before/after).
+- [ ] Re-typing in place, widening relations and renames migrate existing data in one commit.
+- [ ] Backups made daily; a restore rebuilds an identical user.
+
+---
+
+# Appendix A — Phases 8–14 (except 10) (summaries; each is specified in full before it is built)
 
 ## A.4 Extraction and review (Phase 4)
 
@@ -2138,11 +2205,7 @@ for prompt and code changes.
 
 ## A.10 Background jobs and schema governance (Phase 10)
 
-Month close-out (events leaving the hot window → yearly summaries + `EncounterSummary` on nodes + archive; the
-single `encountered` rollup link per pair), sweeps (Phase 3), identity reminders (suspected duplicates older than N
-days), attribute promotion (free-form keys recurring ≥ N times per type → schema proposal), migrations (a confirmed
-schema change re-types `unclassified` nodes in place), backups (knowledge bundle + content copy), communities
-(optional).
+Specified in full in Phase 10 above.
 
 ## A.11 Web app (Phase 11)
 
@@ -2165,6 +2228,21 @@ stop scaling (search engine for words and names, vector database, object storage
 (tombstones, scrubbing links, chunks, vectors, mentions; `git filter-repo` for erasure requests); encryption at rest;
 deployment (containers, TLS, token rotation); observability (metrics from traces, alerts on backlog and errors);
 rate limits per user and per token.
+
+## A.14 Schema priors — common world knowledge (Phase 14, owner's request 2026-10-17)
+
+A broader built-in layer of **common world knowledge about relationships**, shared by all users and applied over
+each user's own data — beyond today's base schema (types, relations with allowed endpoints, synonyms):
+- **type hierarchy** (pet ⊂ animal; school ⊂ organization; city ⊂ place) so a relation allowed for the parent
+  type works for the child;
+- **relation properties:** inverse (child_of ⇔ parent_of), symmetric (sibling, married_to, knows), transitive
+  (part_of, located_in);
+- **derived relationships** (rules): sister + her son → nephew; lives in Boulder + Boulder in Colorado → lives in
+  Colorado;
+- **expectations** (cardinality): one birthday; usually one current employer → a second becomes a likely conflict.
+Principles to decide then: derived facts are worked out at question time and labelled "inferred", never stored as
+facts; priors drawn from public vocabularies (schema.org, Wikidata properties) rather than invented; a user can
+switch off or override a prior. Specified in full before it is built.
 
 ---
 

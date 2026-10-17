@@ -225,7 +225,12 @@ agent (needs the owner's Claude account). Tests: 90.
   from it: dated "event" entries (Grandpa Walt's 90th) appear in the timeline; correcting an event keeps its
   original message as the source; plainer caveat for corrected messages (2 tests)
 
+## Phase 10 — Background jobs and schema governance ◐
+- ☑ 0. Specified in full (plan Phase 10, 10.1–10.6); choices for review in D-034. Schema priors (common world
+  knowledge across users) recorded for later as Phase 14 (plan A.14)
+- ☐ 1–5. See plan 10.5
+
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 9 Quality ·
-10 Background jobs and schema governance · 11 Web app · 12 Server AI executor (optional) · 13 Scale and operations.
+11 Web app · 12 Server AI executor (optional) · 13 Scale and operations.
 Deferred: chat channels, voice client.

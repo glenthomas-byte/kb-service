@@ -326,6 +326,22 @@ appointment, email_exchange, other; `run` reserved for the system) with synonyms
 standup / sync → meeting, zoom → call, party / birthday → celebration, …); `schema_propose` takes
 `add_event_kind`. Existing events and facts stay valid (new fields have defaults).
 
+## D-034 — Phase 10 specification: background jobs and schema governance
+
+**Status:** pending review (one at a time with the owner) · **Date:** 2026-10-17 · **Plan:** Phase 10, A.14
+
+1. Backups: daily, to a local `backups/` folder beside the service, keeping the last 14, with a weekly automatic
+   restore check.
+2. A possible duplicate left unanswered for 14 days comes back to the owner's list (at most once a month each).
+3. A detail the AI keeps using (on ≥ 5 entries of one type) is suggested as a vocabulary addition, for approval.
+4. Relations can be widened to new kinds of entry, by approval, like new types.
+5. Months older than the hot window are rolled up into yearly summaries and compressed into the archive (nothing
+   deleted).
+
+Owner's request (same day): plan later a broader layer of **schema priors** — common world knowledge about
+relationships shared by all users (type hierarchy, inverse / symmetric / transitive relations, derived
+relationships, expectations) — recorded as Phase 14 (plan A.14).
+
 ---
 
 ## Open (from plan Appendix D)

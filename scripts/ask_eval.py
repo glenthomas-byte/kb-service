@@ -3,7 +3,13 @@ Runs the same service functions the MCP tools call.
 
   python scripts/ask_eval.py schema                         # the breakdown format and vocabulary
   python scripts/ask_eval.py retrieve <plan.json> [--wide]  # the material (prints JSON)
-  python scripts/ask_eval.py record <material_id> <answer.json>   # {answer, cited, confidence, needs_clarification}"""
+  python scripts/ask_eval.py record <material_id> <answer.json>   # {answer, cited, confidence, needs_clarification}
+  python scripts/ask_eval.py find <name>                    # entries by name (ids)
+  python scripts/ask_eval.py node <id>                      # one entry with all its facts (link ids, status)
+  python scripts/ask_eval.py unconfirmed                    # unconfirmed claims
+  python scripts/ask_eval.py correction_schema              # the correction format
+  python scripts/ask_eval.py correct <words.txt> [--answer <id>] [--node <id>] [--changes <changes.json>]
+  python scripts/ask_eval.py undo <proposal_id>"""
 import json
 import sys
 from pathlib import Path
@@ -27,6 +33,28 @@ def main(a):
                             model="claude-subagent")
         print(json.dumps({"answer_id": out.answer_id, "caveats": out.caveats,
                           "learn_tasks": len(out.learn_tasks) + out.learn_tasks_waiting}))
+    elif a[0] == "find":
+        from kb.services.read import find
+        print(find(USER, " ".join(a[1:])).model_dump_json(indent=1))
+    elif a[0] == "node":
+        from kb.services.read import get_node
+        print(get_node(USER, a[1], include_closed_links=True).model_dump_json(indent=1))
+    elif a[0] == "unconfirmed":
+        from kb.services.review import unconfirmed
+        print(unconfirmed(USER, limit=50).model_dump_json(indent=1))
+    elif a[0] == "correction_schema":
+        from kb.correct.changes import schema_for
+        print(json.dumps(schema_for(USER), indent=1))
+    elif a[0] == "correct":
+        from kb.services.review import correct
+        opt = lambda k: a[a.index(k) + 1] if k in a else None
+        words = Path(a[1]).read_text().strip()
+        changes = json.loads(Path(opt("--changes")).read_text()) if opt("--changes") else None
+        out = correct(USER, words, opt("--answer"), opt("--node"), changes=changes)
+        print(out.model_dump_json(indent=1))
+    elif a[0] == "undo":
+        from kb.services.review import undo_proposal
+        print(undo_proposal(USER, a[1]).model_dump_json(indent=1))
     else:
         raise SystemExit(__doc__)
 

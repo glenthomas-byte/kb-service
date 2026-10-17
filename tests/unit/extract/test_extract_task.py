@@ -100,7 +100,8 @@ def test_result_becomes_a_proposal_that_can_be_confirmed(user, world):
                  "participants": [me, e["dev"].id], "context_ref": None}])
     r = task_svc.submit_task(user, t.id, result, model="claude-test")
     assert r.status == "done"
-    [claim] = review.pending(user).proposals                                         # ordinary facts: stored at once;
+    assert review.pending(user).proposals == []                                      # ordinary facts: stored at once;
+    [claim] = review.unconfirmed(user).proposals
     assert claim.kind == "claim" and claim.flags == ["claim", "detail"]              # the unquoted age waits
     [p] = [x for x in review._all_proposals(context.ctx(user)) if x.kind == "extraction"]
     assert p.status == "auto_applied" and p.decided_by == "auto"
@@ -147,7 +148,7 @@ def test_checks_run_on_submit_and_claims_are_stored_unconfirmed(user, world):
     assert {(n["rule"], n["action"]) for n in full["notes"]} >= {
         ("evidence_not_in_message", "dropped"), ("relative_date", "fixed"), ("hedged", "fixed"), ("uncertain", "claim")}
     assert len(full["links"]) == 1 and full["links"][0]["valid_from"] == "2026-10-19"
-    [claim] = review.pending(user).proposals                                         # the claim waits on its own
+    [claim] = review.unconfirmed(user).proposals                                     # the claim waits on its own
     assert claim.kind == "claim" and "unconfirmed" in claim.summary_line
     dev = nodes.load_node(KnowledgePaths.for_user(user), e["dev"].id)
     acme = [l for l in dev.links if l.to_id == e["acme"].id and l.valid_from == "2026-10-19"]

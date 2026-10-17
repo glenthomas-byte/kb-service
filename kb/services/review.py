@@ -138,8 +138,12 @@ def _name(c: UserCtx | None, eid: str | None) -> str:
 
 def pending(user_id: str, kinds: list[str] | None = None, flags: list[str] | None = None,
             min_confidence: float | None = None, limit: int = 20, cursor: str | None = None) -> PendingOut:
+    """Items that need the owner's decision. Unconfirmed claims are listed separately (`unconfirmed`) unless asked
+    for with kinds=["claim"] (D-030 item 10)."""
     c = ctx(user_id)
-    open_ = [p for p in _all_proposals(c) if p.status == "open"]
+    every = [p for p in _all_proposals(c) if p.status == "open"]
+    claims = sum(1 for p in every if p.kind == "claim")
+    open_ = every if kinds and "claim" in kinds else [p for p in every if p.kind != "claim"]
     by_flag: dict[str, int] = {}
     for p in open_:
         for f in p.flags:
@@ -162,7 +166,13 @@ def pending(user_id: str, kinds: list[str] | None = None, flags: list[str] | Non
     nxt = start + limit
     return PendingOut(proposals=items,
                       next_cursor=base64.urlsafe_b64encode(str(nxt).encode()).decode() if nxt < len(rows) else None,
-                      totals={"open": len(open_), "by_flag": dict(sorted(by_flag.items()))})
+                      totals={"open": len(open_), "by_flag": dict(sorted(by_flag.items())),
+                              "unconfirmed_claims": claims})
+
+
+def unconfirmed(user_id: str, limit: int = 20, cursor: str | None = None) -> PendingOut:
+    """Unconfirmed claims: stored and used with a warning; confirmed by the owner (confirm) or by a later message."""
+    return pending(user_id, kinds=["claim"], limit=limit, cursor=cursor)
 
 
 class SourceView(BaseModel):

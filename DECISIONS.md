@@ -283,6 +283,10 @@ claims) · **Date:** 2026-10-16 · **Plan:** Phase 4
    owner's own note (a typed chat message with no other sender) replaces the value, the old one moving to history
    (undo restores it). Corrections in other people's messages still become claims; hedged notes still make claims.
    Retractions of facts ("never true") still wait (D-015). **Accepted 2026-10-16.**
+10. **The review list holds only what needs the owner's decision** (possible duplicates, new types, "never true",
+    changes to the owner's own facts). Unconfirmed claims have their own list (`unconfirmed` tool); they are stored
+    and used with a warning, and confirm themselves when a later message agrees. Prompted by the samples re-run: 47
+    of 57 waiting items were claims. **Accepted 2026-10-16.**
 
 ---
 

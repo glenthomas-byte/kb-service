@@ -23,8 +23,19 @@ def pending(kinds: list[str] | None = Query(None, description="extraction, corre
             flags: list[str] | None = Query(None, description="e.g. merge_candidate, retraction, new_entity_type"),
             min_confidence: float | None = Query(None, ge=0, le=1), limit: int = Query(20, ge=1, le=100),
             cursor: str | None = Query(None), user: str = Depends(current_user)):
-    """Open proposals, oldest first, with a one-line summary, flags and totals by flag. Page with next_cursor."""
+    """Items that need the owner's decision (possible duplicates, new types, 'never true', changes to the owner's own
+    facts), oldest first, with a one-line summary, flags and totals by flag. Unconfirmed claims are listed by
+    `unconfirmed` (or here with kinds=claim). Page with next_cursor."""
     return review.pending(user, kinds, flags, min_confidence, limit, cursor)
+
+
+@router.get("/claims", operation_id="unconfirmed", response_model=review.PendingOut, openapi_extra=RO,
+            summary="Unconfirmed claims: stored facts and details nobody has confirmed yet")
+def unconfirmed(limit: int = Query(20, ge=1, le=100), cursor: str | None = Query(None),
+                user: str = Depends(current_user)):
+    """Each is already stored and used with a warning; confirm or reject it with its id, or let a later message
+    that says the same thing confirm it."""
+    return review.unconfirmed(user, limit, cursor)
 
 
 @router.get("/proposals/{id}", operation_id="get_proposal", response_model=review.ProposalOut, openapi_extra=RO,

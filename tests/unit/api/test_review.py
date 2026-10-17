@@ -54,7 +54,7 @@ def test_capture_and_duplicate(api, user):
 def test_pending_and_get_proposal(api, emb):
     p, *_ = _proposal(api, emb)
     j = api.get("/api/proposals").json()
-    assert j["totals"] == {"open": 1, "by_flag": {"new_entity": 1}}
+    assert j["totals"] == {"open": 1, "by_flag": {"new_entity": 1}, "unconfirmed_claims": 0}
     item = j["proposals"][0]
     assert item["id"] == p.id and item["source_channel"] == "email" and "Dev, Mia" in item["summary_line"]
     assert api.get("/api/proposals", params={"flags": ["retraction"]}).json()["proposals"] == []

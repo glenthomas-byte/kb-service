@@ -73,7 +73,8 @@ def test_phase4_end_to_end(server):
         await s.call_tool("submit_task", {"task_id": d["id"], "result": {"verdicts": [
             {"pair_id": p["pair_id"], "verdict": "unsure", "confidence": 0.6, "reason": "only the name is similar"}
             for p in d["input"]["pairs"]]}})
-        out["pending1"] = (await s.call_tool("pending", {})).structured_content["proposals"]
+        out["pending1"] = [*(await s.call_tool("pending", {})).structured_content["proposals"],
+                         *(await s.call_tool("unconfirmed", {})).structured_content["proposals"]]
         out["dev"] = (await s.call_tool("get_node", {"id": cand["Dev Patel"]})).structured_content
         out["source"] = (await s.call_tool("get_source", {"id": sid})).structured_content
         # 2. a second message states the hedged detail plainly → the claim settles
@@ -81,13 +82,15 @@ def test_phase4_end_to_end(server):
         await s.call_tool("submit_task", {"task_id": x2["id"], "result": R([
             {**E(cand2["Arjun Patel"], "Arjun Patel"), "existing_id": cand2["Arjun Patel"],
              "attributes": [{"key": "age", "value": "7", "evidence": "Arjun Patel turned 7"}]}])})
-        out["pending2"] = (await s.call_tool("pending", {})).structured_content["proposals"]
+        out["pending2"] = [*(await s.call_tool("pending", {})).structured_content["proposals"],
+                         *(await s.call_tool("unconfirmed", {})).structured_content["proposals"]]
         out["arjun"] = (await s.call_tool("get_node", {"id": cand2["Arjun Patel"]})).structured_content
         # 3. undo the second message: the claim waits again
         feed = (await s.call_tool("feed_read", {"since_seq": 0, "limit": 1000})).structured_content["entries"]
         last = [f for f in feed if f["op"] == "proposal.auto_applied"][-1]["proposal_id"]
         out["undo"] = (await s.call_tool("undo_proposal", {"id": last})).structured_content
-        out["pending3"] = (await s.call_tool("pending", {})).structured_content["proposals"]
+        out["pending3"] = [*(await s.call_tool("pending", {})).structured_content["proposals"],
+                         *(await s.call_tool("unconfirmed", {})).structured_content["proposals"]]
         # 4. propose_facts after a search
         hit = (await s.call_tool("search_messages", {"query": "Devi from work"})).structured_content["results"][0]
         out["propose"] = (await s.call_tool("propose_facts", {"id": hit["source_id"], "result": R(

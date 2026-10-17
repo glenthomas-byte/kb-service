@@ -65,7 +65,8 @@ def node(user, eid):
 
 def waiting(user):
     return {q.kind + ":" + ",".join(sorted(q.flags)): q for q in
-            (review.load_proposal(context.ctx(user), x.id) for x in review.pending(user).proposals)}
+            (review.load_proposal(context.ctx(user), x.id) for x in
+             [*review.pending(user).proposals, *review.unconfirmed(user).proposals])}
 
 
 def test_ordinary_facts_are_stored_and_the_message_archived(user, world):
@@ -91,11 +92,11 @@ def test_claims_wait_and_are_confirmed_by_another_message(user, world):
     assert out["confirmed_claims"] == 1 and out["stored_facts"] == 0                # no second copy
     l = next(x for x in node(user, e["dev"].id).links if x.to_id == e["league"].id)
     assert l.status == Status.confirmed and len(l.provenance) == 2
-    assert review.pending(user).proposals == []                                    # the claim is settled
+    assert review.unconfirmed(user).proposals == []                                # the claim is settled
     u = review.undo_proposal(user, out["proposal_id"])                             # undo the confirming message
     l = next(x for x in node(user, e["dev"].id).links if x.to_id == e["league"].id)
     assert l.status == Status.proposed and len(l.provenance) == 1
-    [back] = review.pending(user).proposals                                        # the claim waits again
+    [back] = review.unconfirmed(user).proposals                                    # the claim waits again
     assert back.summary_line == "claim: Dev Patel member_of Tuesday league (unconfirmed)"
 
 
@@ -118,7 +119,7 @@ def test_a_changed_detail_is_a_claim_beside_the_value(user, world):
     t = node(user, e["theo"].id)
     assert t.free_attributes["city"] == "Austin" and t.claims["city"][0].value == "Dallas"
     [claim] = waiting(user).values()
-    assert "attribute_change" in claim.flags and "city = 'Dallas'" in review.pending(user).proposals[0].summary_line
+    assert "attribute_change" in claim.flags and "city = 'Dallas'" in review.unconfirmed(user).proposals[0].summary_line
     review.confirm(user, claim.id)
     t = node(user, e["theo"].id)
     assert t.free_attributes["city"] == "Dallas" and t.claims is None
@@ -203,11 +204,11 @@ def test_undo_reverses_one_extraction(user, world):
               links=[lk(e["dev"].id, "related_to", "n1", attributes={"relation": "son"}),
                      lk(e["dev"].id, "member_of", e["league"].id, "maybe", 0.5, claim=True)],
               invalidations=[Invalidation(link_id=ls["rail"].id, action="close", at="2026-09", reason="left")])
-    assert len(review.pending(user).proposals) == 1                    # the claim
+    assert len(review.unconfirmed(user).proposals) == 1 and review.pending(user).proposals == []   # the claim
     u = review.undo_proposal(user, out["proposal_id"])
     assert len(u.retracted_link_ids) == 2 and u.reopened_link_ids == [ls["rail"].id]
     assert len(u.hidden_entity_ids) == 1 and u.removed_attributes == ["Theo Brooks.job"]
-    assert review.pending(user).proposals == [] and len(u.withdrawn_proposal_ids) == 1
+    assert review.unconfirmed(user).proposals == [] and len(u.withdrawn_proposal_ids) == 1
     dev = node(user, e["dev"].id)
     assert next(l for l in dev.links if l.id == ls["rail"].id).valid_to is None
     assert all(l.status == Status.retracted for l in dev.links if l.id not in (ls["rail"].id, ls["acme"].id))

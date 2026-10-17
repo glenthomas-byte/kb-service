@@ -62,7 +62,10 @@ def caveats(m: retrieve_mod.Material, cited: list[str]) -> list[str]:
                 same = next((y.name for y in r.matches if y.id == x.possibly_same_as), "?")
                 out.append(f"{x.name} may be the same as {same} (not confirmed)")
         if r.ambiguous:
-            out.append(f"'{r.text}' may mean {', '.join(x.name for x in r.matches if x.method != 'possibly_same')}")
+            shown = [x for x in r.matches if x.clear and x.method != "possibly_same"]
+            same_names = len({x.name for x in shown}) < len(shown)
+            out.append(f"'{r.text}' may mean " + "; ".join(
+                f"{x.name} ({x.label})" if same_names and x.label and x.label != x.name else x.name for x in shown))
     return list(dict.fromkeys(out))
 
 
@@ -90,6 +93,16 @@ def record_answer(user_id: str, material_id: str, answer: str, cited: list[str],
                   executor: str = "client", claim: bool = True) -> RecordOut:
     """claim=False (the task loop): learn tasks are returned waiting; the submit reply hands them out."""
     c = ctx(user_id)
+    try:
+        confidence = float(confidence)
+    except (TypeError, ValueError):
+        raise KbError("validation", f"confidence must be a number from 0 to 1, not {confidence!r}") from None
+    if not 0 <= confidence <= 1:
+        raise KbError("validation", f"confidence must be from 0 to 1, not {confidence}")
+    if needs_clarification is not None and not isinstance(needs_clarification, str):
+        raise KbError("validation", "needs_clarification must be a question (text) or null")
+    if not isinstance(cited, list) or not all(isinstance(i, str) for i in cited):
+        raise KbError("validation", "cited must be a list of ids")
     m = retrieve_mod.load(user_id, material_id)
     cited = list(dict.fromkeys(cited))
     errors = check(m, answer, cited, needs_clarification)

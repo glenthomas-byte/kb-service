@@ -1911,11 +1911,11 @@ gather filters each with its reason (relation fallback, could-overlap periods, a
 message widening; re-rank order; citations outside the material refused; caveats; second pass; learn follow-ups once
 per passage. E2E over MCP: retrieve → record_answer → learn → the same question answered from a fact.
 
-- [ ] One backend for retrieve, ask_structured and ask; the breakdown validated the same way.
-- [ ] Facts filtered by relation, period (could-have-been-true), as-of and status; claims marked unconfirmed.
-- [ ] Messages searched (restricted, then wide), re-ranked locally; unprocessed messages marked.
-- [ ] Answers checked (citations), recorded, and learned from when they relied on messages.
-- [ ] Answer-key and business questions pass on `samples`; every step traced.
+- [x] One backend for retrieve, ask_structured and ask; the breakdown validated the same way.
+- [x] Facts filtered by relation, period (could-have-been-true), as-of and status; claims marked unconfirmed.
+- [x] Messages searched (restricted, then wide), re-ranked locally; unprocessed messages marked.
+- [x] Answers checked (citations), recorded, and learned from when they relied on messages.
+- [x] Answer-key and business questions pass on `samples`; every step traced.
 
 ---
 

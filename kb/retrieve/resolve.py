@@ -30,6 +30,7 @@ class Match(BaseModel):
     method: str                  # exact | alias | segment | prefix | fuzzy | vector | me | possibly_same
     label: str = ""
     possibly_same_as: str | None = None   # for method possibly_same: the match it may duplicate
+    clear: bool = True                    # False: only a loose match (other prefix, spelling, meaning)
 
 
 class Resolved(BaseModel):
@@ -77,6 +78,7 @@ def resolve(user_id: str, plan: QueryPlan, wide: bool = False) -> list[Resolved]
                      or (m.type is None and x.method in ("exact", "alias", "segment"))
                      or (" " not in m.text.strip() and x.type == "person" and x.method == "prefix"
                          and names.name_key(x.name).startswith(first))]          # first name: Sam → Sam Patel
+            loose = not clear
             if clear and not wide:
                 keep = clear
             elif found:
@@ -85,11 +87,15 @@ def resolve(user_id: str, plan: QueryPlan, wide: bool = False) -> list[Resolved]
             else:
                 keep = []
             keep = keep[:MAX_MATCHES]
-            r.matches = [Match(id=x.id, type=x.type, name=x.name, score=x.score, method=x.method, label=x.label)
-                         for x in keep]
-            r.ambiguous = len(r.matches) > 1
+            clear_ids = {x.id for x in clear}
+            r.matches = [Match(id=x.id, type=x.type, name=x.name, score=x.score, method=x.method, label=x.label,
+                               clear=x.id in clear_ids) for x in keep]
+            r.ambiguous = len([x for x in r.matches if x.clear]) > 1
             if not r.matches:
                 r.note = f"nothing in memory is called {m.text!r}"
+            elif loose:
+                r.note = (f"nothing in memory is called {m.text!r}; closest: "
+                          + ", ".join(x.name for x in r.matches[:3]) + " (loose matches)")
             elif r.ambiguous:
                 r.note = f"{m.text!r} may mean {len(r.matches)} different entries"
             have = {x.id for x in r.matches}
@@ -102,7 +108,8 @@ def resolve(user_id: str, plan: QueryPlan, wide: bool = False) -> list[Resolved]
                             continue
                         if not e.tombstone:
                             r.matches.append(Match(id=e.id, type=e.type, name=e.name, score=0, method="possibly_same",
-                                                   label=(e.summary or e.name)[:80], possibly_same_as=a))
+                                                   label=(e.summary or e.name)[:80], possibly_same_as=a,
+                                                   clear=False))
                             have.add(e.id)
             out.append(r)
         st["output"] = [{"text": r.text, "matches": [f"{x.name} ({x.type}, {x.method})" for x in r.matches],

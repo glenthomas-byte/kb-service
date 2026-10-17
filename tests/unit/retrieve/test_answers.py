@@ -96,3 +96,18 @@ def test_record_answer_over_rest(api, world):
     bad = api.post("/api/answers", json={"material_id": m["material_id"], "answer": "x", "cited": ["nope"],
                                          "confidence": 0.8})
     assert bad.status_code == 422 and "not in the material" in bad.json()["error"]["message"]
+
+
+def test_bad_input_gets_a_clear_error_and_same_names_are_told_apart(user, world, emb):
+    m = rmod.retrieve(user, ASK)
+    for conf, clar, why in [("high", None, "number from 0 to 1"), (1.5, None, "from 0 to 1"),
+                            (0.9, True, "question \\(text\\) or null")]:
+        with pytest.raises(KbError, match=why):
+            answers.record_answer(user, m.material_id, "Theo.", [m.facts[0].id], conf, clar)
+    commit(cs(entities_upsert=[ent("person", "Theo", summary="Person. software engineer at Loomwork."),
+                               ent("person", "Theo", summary="Person. member of the Tuesday league.")]),
+           embedder=emb)
+    two = rmod.retrieve(user, {"question": "Who is Theo?", "mentions": [{"text": "Theo", "type": "person"}]})
+    out = answers.record_answer(user, two.material_id, "Which Theo?", [], 0.3, needs_clarification="Which Theo?")
+    [cav] = [c for c in out.caveats if c.startswith("'Theo' may mean")]
+    assert "software engineer at Loomwork" in cav and "Tuesday league" in cav

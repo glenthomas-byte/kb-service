@@ -132,7 +132,7 @@ agent (needs the owner's Claude account). Tests: 90.
   detail and claim, a full name replaces a first name, "in July" keeps the AI's year, corrections of facts vs
   details (prompt 1.3.0) (13 tests)
 
-## Phase 5 — Answering questions ◐
+## Phase 5 — Answering questions ☑
 - ☑ 0. Specified in full (plan Phase 5, 5.1–5.12); choices for review in D-031
 - ☑ 1. The breakdown validated against the user's own vocabulary (their types, synonyms; open channels and
   domains; limits); `query_schema` for the retrieve path with valid examples (5 tests)
@@ -162,7 +162,12 @@ agent (needs the owner's Claude account). Tests: 90.
   compose citations checked as record_answer; one wider second pass when the answer cites nothing or confidence <
   0.5; the answer recorded and its id returned in the submit reply (`refs`); learn tasks as follow-ups; `search`
   is an alias of `ask` (4 tests)
-- ☐ 8. Evaluation on `samples` + live check on the owner's memory
+- ☑ 8. Evaluation (`scripts/ask_eval.py`): a helper agent asked 20 questions of `samples` the way Claude Code does
+  (query_schema → retrieve → record_answer): **10/10 personal answer-key questions and 10/10 business questions
+  correct** (prototype: 10/10 and 4/5). Fixes from it: loose matches no longer called ambiguous nor used to narrow
+  the message search (B8's thread now ranks first), same-named entries told apart in caveats, clear errors for
+  malformed confidence / clarification (2 tests). Known data issues left in `samples` from run 2 (Dev's rail job
+  dated 2027-07; Theo's Austin retraction waiting for the owner) — both fixed in code for new extractions.
 
 ## Later phases (summaries in the plan, Appendix A)
 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·

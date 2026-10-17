@@ -76,12 +76,13 @@ def search(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
     cst = plan.constraints
     since, until = _bounds(cst.message_time)
     filters = {"since": since, "until": until, "channels": cst.sources or None, "domain": cst.domain}
-    names = [m.name for r in resolved for m in r.matches if m.method != "me"]
+    names = [m.name for r in resolved for m in r.matches if m.method != "me" and m.clear]
     query_words = " ".join([plan.question, *plan.expansions, *names, *(r.text for r in resolved if r.text != "me")])
     query_meaning = " ".join([plan.question, *plan.expansions])
     with trace.step("message_vectors", "search the original messages", sources=cst.sources or "all",
                     domain=cst.domain, received_from=str(since or ""), received_to=str(until or "")) as st:
-        ids = [m.id for r in resolved for m in r.matches if m.method != "me"]
+        ids = [m.id for r in resolved for m in r.matches if m.method != "me" and (m.clear or m.method ==
+                                                                                   "possibly_same")]
         restricted = None
         if ids and not wide:
             restricted = []

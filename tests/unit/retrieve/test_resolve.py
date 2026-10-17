@@ -63,3 +63,10 @@ def test_merged_names_still_find_the_kept_entry(user, world):
     review.merge(user, world["dev"].id, world["devin"].id, "same person")
     [r] = ask(user, ("Devin", "person"))
     assert names_of(r)[0] == ("Dev", "alias")
+
+
+def test_loose_matches_are_not_ambiguous(user, world):
+    """Evaluation B8: a table not in memory matched 5 unrelated tables loosely and was called ambiguous."""
+    [r] = ask(user, ("vw_fact_reward_variant", "table"))           # near-spelling only
+    assert r.matches and not r.ambiguous and all(not m.clear for m in r.matches)
+    assert "loose matches" in r.note and "nothing in memory is called" in r.note

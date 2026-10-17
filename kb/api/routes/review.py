@@ -112,11 +112,18 @@ def schema_propose(change: dict[str, Any] = Body(..., embed=True, description=(
     return review.schema_propose(user, change, reason)
 
 
-@router.post("/correct", operation_id="correct", response_model=review.CorrectOut, openapi_extra=WRITE,
-             summary="Correct a stored detail, e.g. node_id + 'job=nurse' (creates a proposal to confirm)")
-def correct(text: str = Body(..., embed=True, max_length=2000), node_id: str | None = Body(None, embed=True),
-            answer_id: str | None = Body(None, embed=True), user: str = Depends(current_user)):
-    return review.correct(user, text, answer_id, node_id)
+@router.post("/correct", operation_id="correct", openapi_extra=WRITE,
+             summary="Correct memory with the owner's words: operations from correction_schema, applied at once")
+def correct(text: str = Body(..., embed=True, max_length=2000, description="what the owner said, word for word"),
+            answer_id: str | None = Body(None, embed=True, description="the answer being corrected"),
+            node_id: str | None = Body(None, embed=True, description="the entry being corrected"),
+            changes: dict[str, Any] | None = Body(None, embed=True, description=(
+                "{operations: [...]} — see correction_schema; ids from get_answer / get_node")),
+            user: str = Depends(current_user)) -> dict[str, Any]:
+    """The owner's correction is applied at once (undo_proposal reverses it). If it is unclear whether something
+    was never true or is just no longer true, send ask_owner alone and put its question to the owner first."""
+    r = review.correct(user, text, answer_id, node_id, changes=changes)
+    return r.model_dump(mode="json")
 
 
 # ---------------------------------------------------------------- capture, feed, export

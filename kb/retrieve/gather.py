@@ -55,6 +55,7 @@ class Fact(BaseModel):
     planned: bool = False        # starts after the reference date
     source_ids: list[str] = Field(default_factory=list)
     evidence: str | None = None
+    from_disputed_message: bool = False   # a message that had a fact the owner said was never true (D-032)
 
 
 class Encounter(BaseModel):
@@ -188,7 +189,11 @@ def gather(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
                 loaded.setdefault(i, o)
             except nodes.NodeNotFound:
                 names[i] = "?"
+        from kb.content import disputed as disputed_mod
+        bad = disputed_mod.sources(c.cp)
         out.facts = [_fact(l, names, ref) for l in links]
+        for f in out.facts:
+            f.from_disputed_message = bool(bad & set(f.source_ids))
         out.excluded_facts = excluded
         order = [*main, *context, *(x for x in dict.fromkeys(ends))]
         for i in order[:MAX_THINGS]:

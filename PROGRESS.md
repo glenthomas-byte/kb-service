@@ -175,7 +175,14 @@ agent (needs the owner's Claude account). Tests: 90.
   remove_detail, confirm_claim, not_same, same, split, answer_only, ask_owner (alone); checks — ids exist, a fact
   must belong to an entry involved (the answer's or one named), types / directions / dates, claims really
   unconfirmed, same-type merges, split facts belong to the entry; `correction_schema` tool with examples (4 tests)
-- ☐ 2–5. See plan 6.7
+- ☑ 2. Applying (`kb/correct/apply.py`): the owner's words stored as a `correction` message (the source); one
+  correction proposal applied at once (`auto_applied`, by the owner) — end / withdraw / add facts, fix dates (new
+  `fix_dates`), set / remove details, confirm claims — summaries in the same commit; messages of withdrawn facts
+  marked disputed (`content/disputed.jsonl`), flagged on facts and passages and as answer caveats; waiting items
+  about the same facts settled; merge / split / not-same through their own functions; undo reverses everything
+  except identity operations (and clears disputed marks). Live on `samples`: Theo's Austin withdrawn (the waiting
+  retraction settled), Dev's rail job re-dated 2026-07 (6 tests)
+- ☐ 3–5. See plan 6.7
 
 ## Later phases (summaries in the plan, Appendix A)
 7 Timeline · 8 Connectors · 9 Quality ·

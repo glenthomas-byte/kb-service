@@ -54,6 +54,11 @@ def caveats(m: retrieve_mod.Material, cited: list[str]) -> list[str]:
     for i in cited:
         if i in facts and facts[i].status != "confirmed":
             out.append(f"unconfirmed: {facts[i].text}")
+        if i in facts and facts[i].from_disputed_message:
+            out.append(f"from a message that had a fact you said was never true: {facts[i].text}")
+        if i in passages and passages[i].disputed:
+            out.append("from a message that had a fact you said was never true "
+                       f"({passages[i].channel}, {(passages[i].received_at or '')[:10]})")
         if i in passages and passages[i].unprocessed:
             out.append(f"from a message not processed yet ({passages[i].channel}, {(passages[i].received_at or '')[:10]})")
     for r in m.resolved:

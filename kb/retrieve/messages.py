@@ -25,6 +25,7 @@ class Passage(BaseModel):
     received_at: str | None = None
     tier: str
     unprocessed: bool = False     # the message has not been through fact-finding yet
+    disputed: bool = False        # the message had a fact the owner said was never true (D-032)
     text: str
     how_matched: list[str] = Field(default_factory=list)
     score: float = 0.0            # re-rank score (or fused score when re-ranking is off)
@@ -107,11 +108,14 @@ def search(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
                 out.notes.append("the re-ranking model is unavailable: passages are in search order")
         else:
             ranked = [(h, s, how) for (h, _, how), s in sorted(zip(pool, scores), key=lambda x: -x[1])]
+        from kb.content import disputed as disputed_mod
+        bad = disputed_mod.sources(c.cp)
         for h, s, how in ranked[:_cfg("passages", 6)]:
             out.passages.append(Passage(
                 id=h.chunk_id, source_id=h.source_id, channel=h.channel, tier=h.tier,
                 received_at=timeutil.iso(h.received_at) if h.received_at else None, unprocessed=h.tier != "archive",
-                text=h.text[:PASSAGE_CHARS], how_matched=how, score=round(float(s), 4)))
+                text=h.text[:PASSAGE_CHARS], how_matched=how, score=round(float(s), 4),
+                disputed=h.source_id in bad))
         for n in out.notes:
             trace.note(n)
         st["output"] = [{"id": p.id, "score": p.score, "how": p.how_matched, "unprocessed": p.unprocessed,

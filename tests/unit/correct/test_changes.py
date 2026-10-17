@@ -67,6 +67,6 @@ def test_reversed_facts_are_turned_round_and_ask_owner_stands_alone(user, world)
 
 def test_correction_schema(user, world):
     s = ch.schema_for(user)
-    assert "ask_owner" in s["how_to"] and len(s["examples"]) == 6 and "works_at" in s["link_types"]
+    assert "ask_owner" in s["how_to"] and len(s["examples"]) == 7 and "works_at" in s["link_types"]
     for ex in s["examples"]:
         ch.Changes.model_validate(ex["changes"])                     # every example fits the format

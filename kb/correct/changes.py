@@ -4,7 +4,8 @@ checks every one before anything is written. A correction acts only on what it n
 
   retract_fact   it was never true                 end_fact       it was true, no longer (ended: partial date)
   add_fact       the right fact                    set_detail     a detail is wrong or missing
-  remove_detail  a detail is wrong                 confirm_claim  "yes, that's right"
+  fix_dates      the dates of a fact are wrong     remove_detail  a detail is wrong
+  confirm_claim  "yes, that's right"
   not_same       two entries are different things  same           two entries are the same (merge)
   split          one entry is really two           answer_only    the facts are right; the answer was worded wrong
   ask_owner      unclear (never vs no longer): a question back to the owner, nothing changed"""
@@ -50,6 +51,14 @@ class AddFact(BaseModel):
     valid_from: str | None = _PD
     valid_to: str | None = _PD
     model_config = {"populate_by_name": True}
+
+
+class FixDates(BaseModel):
+    op: Literal["fix_dates"]
+    link_id: str
+    valid_from: str | None = Field(None, description="the right start (partial date); null = unknown")
+    valid_to: str | None = Field(None, description="the right end; null = still true")
+    node_id: str | None = None
 
 
 class SetDetail(BaseModel):
@@ -102,7 +111,7 @@ class AskOwner(BaseModel):
     question: str
 
 
-Operation = Annotated[Union[RetractFact, EndFact, AddFact, SetDetail, RemoveDetail, ConfirmClaim, NotSame, Same,
+Operation = Annotated[Union[RetractFact, EndFact, FixDates, AddFact, SetDetail, RemoveDetail, ConfirmClaim, NotSame, Same,
                             Split, AnswerOnly, AskOwner], Field(discriminator="op")]
 
 
@@ -181,6 +190,14 @@ def check(user_id: str, changes: Changes, answer=None, node_id: str | None = Non
                     errs.append(f"{where}: ended {o.ended!r} is not a date")
                 elif l is not None and l.valid_to:
                     notes.append(f"{where}: the fact already ended {l.valid_to}; the end date is replaced")
+        elif isinstance(o, FixDates):
+            fact(o.link_id, o.node_id, where)
+            for f in ("valid_from", "valid_to"):
+                v = getattr(o, f)
+                if v and not dates.valid_partial(v):
+                    errs.append(f"{where}: {f} {v!r} is not a date")
+            if o.valid_from and o.valid_to and o.valid_to < o.valid_from[:len(o.valid_to)]:
+                errs.append(f"{where}: it cannot end ({o.valid_to}) before it starts ({o.valid_from})")
         elif isinstance(o, AddFact):
             lt = registry.normalize_type(o.type, schema, "link_types")
             if lt not in schema.link_types:
@@ -270,6 +287,9 @@ EXAMPLES = [
      "changes": {"operations": [{"op": "not_same", "a": "<Sam Okafor>", "b": "<Sam Patel>"}]}},
     {"said": "Yes, Maya is Dev's daughter.",
      "changes": {"operations": [{"op": "confirm_claim", "link_id": "<Dev related_to Maya>"}]}},
+    {"said": "Dev started at the rail company in July 2026, not 2027.",
+     "changes": {"operations": [{"op": "fix_dates", "link_id": "<Dev works_at rail company>",
+                                 "valid_from": "2026-07", "valid_to": None}]}},
     {"said": "Leo is 5 now.", "changes": {"operations": [{"op": "set_detail", "node_id": "<Leo>", "key": "age",
                                                           "value": "5"}]}},
 ]
@@ -280,7 +300,7 @@ def schema_for(user_id: str) -> dict:
     return {
         "how_to": ("Turn what the owner said into operations naming exact ids (from get_answer's citations / material "
                    "or get_node). never true → retract_fact; no longer true → end_fact (+ add_fact for what replaced "
-                   "it); a wrong or missing detail → set_detail / remove_detail; 'yes, that's right' → confirm_claim; "
+                   "it); wrong dates on a fact → fix_dates; a wrong or missing detail → set_detail / remove_detail; 'yes, that's right' → confirm_claim; "
                    "different things → not_same; the same thing → same; one entry that is two → split; facts fine but "
                    "the answer worded wrong → answer_only. If it is unclear whether something was never true or is "
                    "just no longer true, use ask_owner alone with one short question. Then call correct(text, "

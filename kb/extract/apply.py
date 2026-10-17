@@ -55,6 +55,7 @@ class Applied:
     claim_link_ids: list[str] = field(default_factory=list)            # facts stored as unconfirmed claims
     confirmed_claims: list[dict] = field(default_factory=list)         # claims another message confirmed
     reinforced_link_ids: list[str] = field(default_factory=list)       # known facts this message stated again
+    redated: list[dict] = field(default_factory=list)                  # {link_id, old: [from, to], new: [from, to]}
     replaced_attributes: list[dict] = field(default_factory=list)      # the owner's own corrections {node_id, attribute,
                                                                        # old, new}
 
@@ -263,6 +264,47 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
             at = inv.at if not isinstance(inv.at, str) else now
             changed_links.append(links_mod.retract(old, at, prov(inv.reason)))
             out.retracted_link_ids.append(old.id)
+
+    # 3b. the owner's own operations (corrections, Phase 6): remove a detail, confirm a claim
+    for op in p.extra_ops:
+        if op["op"] == "remove_detail":
+            e = refmap.get(op["node_id"])
+            k = op["key"]
+            old = e.attributes.get(k, e.free_attributes.get(k)) if e else None
+            if e is None or old is None:
+                continue
+            e.free_attributes.setdefault("_history", {}).setdefault(k, []).append(
+                {"value": old, "replaced_at": timeutil.iso(now), "by": p.id})
+            e.attributes.pop(k, None) if k in e.attributes else e.free_attributes.pop(k, None)
+            e.updated_at = now
+            upserts[e.id] = e
+            out.replaced_attributes.append({"node_id": e.id, "attribute": k, "old": old, "new": None})
+        elif op["op"] == "fix_dates":
+            owner = _find_link_owner(kp, op["link_id"], [*refmap.values()])
+            old = next((l for l in owner.links if l.id == op["link_id"]), None) if owner else None
+            if old is not None:
+                changed_links[:] = [x for x in changed_links if x.id != old.id]
+                changed_links.append(old.model_copy(update={"valid_from": op.get("valid_from"),
+                                                            "valid_to": op.get("valid_to"),
+                                                            "provenance": [*old.provenance, prov("dates corrected by the owner")]}))
+                out.redated.append({"link_id": old.id, "old": [old.valid_from, old.valid_to],
+                                    "new": [op.get("valid_from"), op.get("valid_to")]})
+        elif op["op"] == "confirm_claim" and op.get("link_id"):
+            owner = _find_link_owner(kp, op["link_id"], [*refmap.values()])
+            old = next((l for l in owner.links if l.id == op["link_id"]), None) if owner else None
+            if old is not None and old.status == Status.proposed:
+                changed_links.append(old.model_copy(update={"status": Status.confirmed,
+                                                            "provenance": [*old.provenance, prov("confirmed by the owner")]}))
+                out.confirmed_claims.append({"node_id": owner.id, "link_id": old.id})
+        elif op["op"] == "confirm_claim":
+            e = refmap.get(op["node_id"])
+            claims = (e.claims or {}).get(op["key"], []) if e else []
+            if claims:
+                v = claims[-1].value
+                _replace_attribute(e, op["key"], v, now, p.id)
+                e.updated_at = now
+                upserts[e.id] = e
+                out.confirmed_claims.append({"node_id": e.id, "attribute": op["key"], "value": v})
 
     # 4. events (participants may be proposal refs)
     events = [ev.model_copy(update={"participants": [refmap[x].id if x in refmap else x for x in ev.participants],

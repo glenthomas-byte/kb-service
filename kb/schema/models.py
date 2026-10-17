@@ -283,6 +283,7 @@ class Proposal(Model):
     flags: list[str] = []
     notes: list[CheckNote] = []               # Phase 4.4: what the code checks changed
     parent_id: Id | None = None               # a held item split from this extraction (D-015, Phase 4.6)
+    extra_ops: list[dict[str, Any]] = []      # corrections (Phase 6): remove_detail, confirm_claim
     target: dict[str, Any] | None = None      # merge: {keep_id, drop_id}; claim: {node_id, link_id | attribute, value};
                                               # held until a schema proposal is confirmed: {after_schema}
     confidence: float = Field(1.0, ge=0, le=1)

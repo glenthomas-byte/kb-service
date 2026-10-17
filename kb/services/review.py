@@ -227,6 +227,7 @@ class ConfirmOut(BaseModel):
     confirmed_claims: list[dict] = Field(default_factory=list)
     reinforced_link_ids: list[str] = Field(default_factory=list)
     replaced_attributes: list[dict] = Field(default_factory=list)
+    redated: list[dict] = Field(default_factory=list)
 
 
 def _archive_sources(c: UserCtx, source_ids: list[str], proposal_id: str | None, by: str,
@@ -338,7 +339,8 @@ def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, 
                "closed_link_ids": a.closed_link_ids, "retracted_link_ids": a.retracted_link_ids,
                "ref_ids": a.ref_ids, "added_attributes": a.added_attributes, "attribute_claims": a.attribute_claims,
                "claim_link_ids": a.claim_link_ids, "confirmed_claims": a.confirmed_claims,
-               "reinforced_link_ids": a.reinforced_link_ids, "replaced_attributes": a.replaced_attributes}
+               "reinforced_link_ids": a.reinforced_link_ids, "replaced_attributes": a.replaced_attributes,
+               "redated": a.redated}
     done = p.model_copy(update={"status": final_status, "decided_at": now, "decided_by": by, "flags": a.flags,
                                 "edits": edits.model_dump(exclude_defaults=True) if edits else None, "outcome": outcome})
     a.cs.proposals_update = [done]
@@ -618,6 +620,12 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
         if l is not None:
             links[lid] = l.model_copy(update={"valid_to": None, "provenance": [*l.provenance, pv]})
             out.reopened_link_ids.append(lid)
+    for x in o.get("redated", []):                                     # dates the owner corrected: back
+        l = link(x["link_id"])
+        if l is not None:
+            links[l.id] = l.model_copy(update={"valid_from": x["old"][0], "valid_to": x["old"][1],
+                                               "provenance": [*l.provenance, pv]})
+            out.reopened_link_ids.append(l.id)
     for lid in o.get("retracted_link_ids", []):
         l = link(lid)
         if l is not None:
@@ -700,6 +708,10 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
                            *(x["node_id"] for x in o.get("attribute_claims", [])),
                            *(x["node_id"] for x in o.get("confirmed_claims", []) if x.get("attribute")),
                            *(x["node_id"] for x in o.get("replaced_attributes", []))}]
+    if p.kind == "correction":                                             # its disputed marks go too
+        from kb.content import disputed as disputed_mod
+        if disputed_mod.unmark_by(c.cp, p.id):
+            out.notes.append("messages marked disputed by this correction are no longer disputed")
     done = p.model_copy(update={"status": "undone", "decided_at": now, "decided_by": by})
     _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=touched,
                          links_upsert=list(links.values()), proposals_update=[done, *children],
@@ -826,10 +838,23 @@ _ATTR_EDIT = re.compile(r"^\s*([A-Za-z_][\w]*)\s*=\s*(.+?)\s*$")
 
 
 def correct(user_id: str, text: str, answer_id: str | None = None, node_id: str | None = None,
-            by: str = "user") -> CorrectOut:
+            by: str = "user", changes: dict | None = None):
+    """Phase 6: with `changes` (correction_schema), checked and applied at once (D-032). Without them: the Phase 2
+    attribute form ('job=nurse' on a node) still makes a proposal; the classify task arrives in Phase 6 step 4."""
     c = ctx(user_id)
-    if not answer_id and not node_id:
+    if not answer_id and not node_id and changes is None:
         raise KbError("validation", "give answer_id or node_id")
+    if changes is not None:
+        from kb.correct import apply as apply_mod
+        from kb.correct import changes as ch
+        from kb.retrieve.answers import get_answer
+        answer = get_answer(user_id, answer_id) if answer_id else None
+        try:
+            parsed = ch.Changes.model_validate(changes)
+        except Exception as e:
+            raise KbError("validation", f"the changes do not fit the format: {str(e).splitlines()[0]}",
+                          "call correction_schema for the format and examples") from None
+        return apply_mod.apply(user_id, text, ch.check(user_id, parsed, answer, node_id), answer, node_id)
     m = _ATTR_EDIT.match(text)
     if not (node_id and m):
         raise KbError("not_ready", "only `<attribute>=<value>` corrections on a node are supported until Phase 6",

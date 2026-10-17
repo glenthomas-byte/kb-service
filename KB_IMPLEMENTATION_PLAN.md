@@ -1950,6 +1950,7 @@ A list of operations, each naming what it acts on by id:
 |---|---|---|
 | `retract_fact {link_id}` | it was never true | link retracted; its messages marked **disputed** |
 | `end_fact {link_id, ended}` | it was true, no longer | link closed at `ended` (partial date; default today) |
+| `fix_dates {link_id, valid_from, valid_to}` | the fact's dates are wrong | dates replaced (old ones kept for undo) |
 | `add_fact {from, type, to, attributes, valid_from, valid_to}` | the right fact | new link (endpoints: ids, or a new entity by name + type) |
 | `set_detail {node_id, key, value}` | a detail is wrong or missing | value replaced, old one to history |
 | `remove_detail {node_id, key}` | a detail is wrong | removed, kept in history |

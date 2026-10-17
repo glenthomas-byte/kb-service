@@ -211,3 +211,13 @@ def test_a_month_keeps_the_ais_year(schema):
     q = checks.run(prop(links=[lk(DEV, "works_at", RAIL, "Dev started at Rail Company in July",
                                   valid_from=None, when_text="in July")]), inp, schema)
     assert q.links[0].valid_from == "2027-07"                          # no date from the AI: code's best guess
+
+
+def test_a_rule_with_its_own_statement_is_kept_without_facts(schema):
+    """Phase 9 live run: a rule whose only link was refused was dropped as unused, statement and all."""
+    text = "Overlapping offer features are ordered arrays: each index is an overlapping offer group."
+    p = checks.run(prop(entities=[
+        ent("n1", "business_rule", "Overlapping offer array features",
+            attributes={"statement": "Overlapping offer features are ordered arrays"}),
+        ent("n2", "organization", "Acme")]), _input(text), schema)
+    assert [e.ref for e in p.entities] == ["n1"]                       # the rule stays; a bare name does not

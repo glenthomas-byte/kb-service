@@ -256,7 +256,7 @@ agent (needs the owner's Claude account). Tests: 90.
   passages, order) and an identical timeline; restored copy removed. Live: the scheduler ran all five jobs for every
   user (backups made, restore check matched). Also: the manifest's schema version now follows the base (1.3.0)
 
-## Phase 9 — Quality ◐
+## Phase 9 — Quality ☑
 - ☑ 0. Specified in full (plan Phase 9, 9.1–9.9); choices in D-035, all 5 accepted
 - ☑ 1. Expectations (`kb/quality/expect.py`): YAML sets checked by a loader that refuses badly written ones
   (syntax, unknown types / relations, unknown messages, breakdowns with warnings, duplicate ids, missing questions).
@@ -291,7 +291,16 @@ agent (needs the owner's Claude account). Tests: 90.
   `kb quality run` also reports and exits non-zero when worse. A broken quote check fails the gate (tested). MCP
   evaluation 10 → 20 questions (timeline, schedules, withdrawn facts, unconfirmed claims; fixture extended; all
   reachable by composing tools, scripted test) (4 tests)
-- ☐ 5. See plan 9.8
+- ☑ 5. Live runs (`scripts/quality_live.py`): helper Claude agents as the client AI (seeing only what a client
+  sees), results checked as they arrive, a new recording saved. Personal live: messages 86/89 (same two misses as
+  the recorded run + "never true" for Austin could not be expressed: the fact had ended, so it was not shown to the
+  AI), answers 22/22, corrections 10/10. Business live: 53/54 (a rule dropped because its only link was refused —
+  **fixed**: entries carrying a statement / definition are kept), answers 10/10, correction 1/1. Checks refined
+  where they were stricter than the expectations meant (details kept on facts, either-direction ownership, any
+  attribute, "Sept 15", main names win over AI-given aliases in pair checks); replay matches entries by every name
+  they had and prefers the task's candidates. Open findings for the owner: AI-given aliases can silently blend two
+  entries (cube table / cpid table, two model_type columns); ended facts are not offered for "never true";
+  business keeps 20 unconfirmed claims (5 tests)
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors ·

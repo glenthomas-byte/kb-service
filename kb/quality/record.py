@@ -50,7 +50,7 @@ class Recording(BaseModel):
     made_from: str                         # the user the answers were taken from
     made_at: str
     answers: dict[str, Answer] = Field(default_factory=dict)
-    ids: dict[str, dict[str, str]] = Field(default_factory=dict)
+    ids: dict[str, dict[str, Any]] = Field(default_factory=dict)
     skipped: dict[str, int] = Field(default_factory=dict)     # kind → tasks that belong to nothing in the set
 
     def counts(self) -> dict[str, int]:
@@ -108,7 +108,7 @@ class Labeller:
         out: dict[str, str] = {"what": "unknown"}
         try:
             e = nodes.load_node(self.c.kp, i, follow_merges=False)
-            out = {"what": "entry", "type": e.type, "name": e.name}
+            out = {"what": "entry", "type": e.type, "name": e.name, "names": [e.name, *e.aliases]}
         except (nodes.NodeNotFound, ValueError):
             try:
                 s = src_mod.load(self.cp, i)

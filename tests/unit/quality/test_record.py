@@ -70,7 +70,8 @@ def test_a_recording_keys_answers_by_message_and_question(user, emb, tmp_path):
     assert rec.skipped == {"decompose": 1}                       # a question that is not in the set
     assert rec.answers["triage:note_02"].result == {"source_id": sids[1], "relevant": True}   # one batch, split
     assert rec.answers["extract:note_01"].usage == {"input": 5, "output": 2}
-    assert rec.ids[people[0].id] == {"what": "entry", "type": "person", "name": "Priya Raman"}
+    assert rec.ids[people[0].id] == {"what": "entry", "type": "person", "name": "Priya Raman",
+                                     "names": ["Priya Raman"]}                  # every name, for replays
     assert rec.ids[sids[0]] == {"what": "message", "title": "note_01",
                                 "text": "Met Priya Raman at the Acme vendor summit."}   # text: untitled messages
     p = record.save(rec, tmp_path / "set.recording.json")

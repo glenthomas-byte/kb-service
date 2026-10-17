@@ -23,8 +23,8 @@ def numbers(out: RunOut, message_scopes: set[str], question_ids: set[str], corre
         msg = [r for r in rs if r.scope in message_scopes]
         pos = [r for r in msg if r.kind in POSITIVE]
         neg = [r for r in msg if r.kind in NEGATIVE]
-        wrong_merges = [r for r in msg if (r.kind == "different" and not r.ok) or
-                        (r.kind == "asks_same" and r.detail == "merged without asking")]
+        wrong_merges = [r for r in msg if r.kind == "different" and not r.ok]
+        unasked = [r for r in msg if r.kind == "asks_same" and r.detail == "merged without asking"]
         q = defaultdict(list)
         for r in rs:
             if r.scope in question_ids:
@@ -37,7 +37,7 @@ def numbers(out: RunOut, message_scopes: set[str], question_ids: set[str], corre
         nums[d] = {
             "expected_found": f"{sum(r.ok for r in pos)}/{len(pos)}", "expected_found_pct": _pct(sum(r.ok for r in pos),
                                                                                                  len(pos)),
-            "wrong_items": len(wrong), "wrong_merges": len(wrong_merges),
+            "wrong_items": len(wrong), "wrong_merges": len(wrong_merges), "merged_without_asking": len(unasked),
             "precision_pct": _pct(max(out.stored_facts - len(wrong), 0), out.stored_facts) if out.stored_facts else None,
             "answers_right": f"{sum(all(x.ok for x in v) for v in q.values())}/{len(q)}",
             "answers_right_pct": _pct(sum(all(x.ok for x in v) for v in q.values()), len(q)),
@@ -87,6 +87,7 @@ def markdown(doc: dict) -> str:
         lines += [f"## {d}", "",
                   f"- expected items found: {n['expected_found']} ({n['expected_found_pct']}%)",
                   f"- wrong items stored: {n['wrong_items']} · wrong merges: {n['wrong_merges']}"
+                  + (f" · merged without asking: {n['merged_without_asking']}" if n.get("merged_without_asking") else "")
                   + (f" · precision ≈ {n['precision_pct']}%" if n["precision_pct"] is not None else ""),
                   f"- answers right: {n['answers_right']}"
                   + (f" ({n['answers_right_pct']}%)" if n["answers_right_pct"] is not None else ""),

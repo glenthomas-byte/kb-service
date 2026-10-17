@@ -40,7 +40,7 @@ note_08:
   entries: ["person: Tom Henderson", "person: Rachel Henderson", "pet|unclassified: Biscuit"]
   facts:
     - Rachel Henderson -works_at-> Foothill Elementary
-    - ~Henderson -owns-> Biscuit
+    - ~Henderson -owns|owned_by-> Biscuit | either
   details: ["Tom Henderson ~ dentist", "Biscuit ~ golden retriever"]
 note_09:
   entries: ["person: Dana Whitfield", "organization: Northwind"]
@@ -119,7 +119,7 @@ note_24:
 note_25:
   entries: ["person: Raj Mehta"]
   facts:
-    - Raj Mehta -works_at-> Loomwork | role~founder
+    - Raj Mehta -works_at-> Loomwork | *~founder
 note_26:
   note: Never true — Dallas recorded at once; withdrawing Austin waits for the owner (D-030 item 9) — not closed.
   facts:

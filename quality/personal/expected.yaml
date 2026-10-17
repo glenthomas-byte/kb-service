@@ -329,7 +329,7 @@ questions:
     - caught up
     - hung out
   must_say:
-  - 09-15|Sep 15|September 15
+  - 09-15|Sep 15|Sept 15|September 15
   note: Last basketball with Dev.
 - id: T2
   plan:

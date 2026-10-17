@@ -9,6 +9,7 @@ runs is the code.
     is no longer in the material is dropped and reported) → recorded through record_answer → key points, citations
   4 each correction: its first question, the operations (@refs resolved), the checks after it, its later questions
   5 the scratch user is removed (unless kept for inspection)"""
+import json
 import re
 import shutil
 import time
@@ -55,6 +56,7 @@ class Translator:
         self.rec, self.user_id, self.as_of = rec, user_id, as_of
         self.titles: dict[str, str] = {}                      # message title → new source id
         self._snap: checks_mod.Snapshot | None = None
+        self.prefer: set[str] = set()                         # ids the current task offered (candidates)
 
     def dirty(self):
         self._snap = None
@@ -66,13 +68,16 @@ class Translator:
         return self._snap
 
     def _entry(self, label: dict) -> str | None:
+        """By any name the entry had when recorded (it may have been renamed later in that run); an entry the task
+        offered as a candidate first — the AI could only have meant one of those."""
         name, typ = label.get("name", "").lower(), label.get("type")
-        cands = [e for e in self.snap.live() if name in (x.lower() for x in self.snap._names(e))]
-        cands = cands or [self.snap.entities[self.snap.canon[e.id]] for e in self.snap.entities.values()
-                          if name in (x.lower() for x in self.snap._names(e))]
+        names = {x.lower() for x in (label.get("names") or [label.get("name", "")])}
+        has = lambda e: bool(names & {x.lower() for x in self.snap._names(e)})
+        cands = [e for e in self.snap.live() if has(e)]
+        cands = cands or [self.snap.entities[self.snap.canon[e.id]] for e in self.snap.entities.values() if has(e)]
         if not cands:
             return None
-        cands.sort(key=lambda e: (e.type != typ, e.name.lower() != name, e.created_at))
+        cands.sort(key=lambda e: (e.id not in self.prefer, e.type != typ, e.name.lower() != name, e.created_at))
         return cands[0].id
 
     def new_id(self, old: str) -> str:
@@ -142,6 +147,8 @@ class Replayer:
 
     def answer_for(self, t) -> tuple[dict | None, str | None, record_mod.Answer | None]:
         """(result, gap reason, the recorded answer used)."""
+        self.tr.prefer = set(UUID.findall(json.dumps(t.input.get("candidates", []))) +
+                             UUID.findall(json.dumps([it.get("candidates", []) for it in t.input.get("items", [])])))
         if t.kind == "triage":
             items, used = [], None
             for it in t.input.get("items", []):
@@ -300,7 +307,7 @@ def resolve_refs(obj: Any, snap: checks_mod.Snapshot, problems: list[str]) -> An
             problems.append(f"{obj}: no such event")
             return obj
         return evs[0].id
-    ids = snap.resolve(Name.parse(rest))
+    ids = snap.resolve_main(Name.parse(rest))
     if not ids:
         problems.append(f"{obj}: no such entry")
         return obj

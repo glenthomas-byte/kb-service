@@ -98,3 +98,20 @@ def test_waits_for_the_owner(user, emb, snap):
                                                       "Dev -works_at-> ~freight"])
     assert r == {"waits Dev -works_at-> ~rail": True, "waits Dev -*-> Austin": True,      # asked · already withdrawn
                  "waits Dev -works_at-> ~freight": False}
+
+
+def test_refinements_from_the_live_run(user, emb, snap):
+    """Live run findings: a detail kept on a fact counts; any attribute may hold the text; a new entry given
+    another's name as an alias does not make the two look merged."""
+    dev = next(iter(snap.resolve(ck.Name(text="Dev"))))
+    other = ent("person", "Devon", aliases=["Dev"])                       # an AI-given alias
+    freight = next(i for i, e in snap.entities.items() if e.name == "a freight company")
+    l = next(x for x in snap.links.values() if x.to_id == freight)
+    commit(cs(entities_upsert=[other], links_upsert=[l.model_copy(update={"attributes": {"title": "logistics"}})]),
+           embedder=emb)
+    s2 = ck.Snapshot.take(user, AS_OF)
+    r = results(s2, details=["Dev ~ logistics"], facts=["Dev -works_at-> ~freight | *~logist"],
+                different=[["Dev", "Devon"]])
+    assert r == {"detail Dev ~ logistics": True, "fact Dev -works_at-> ~freight | *~logist": True,
+                 "different Dev ≠ Devon": True}
+    assert s2.resolve_main(ck.Name(text="Dev")) == {dev}

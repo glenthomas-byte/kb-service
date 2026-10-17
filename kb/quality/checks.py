@@ -77,6 +77,16 @@ class Snapshot:
         out = {self.canon[e.id] for e in self.entities.values() if self.matches(e, n)}
         return {i for i in out if i in self.entities and not self.entities[i].tombstone}
 
+    def resolve_main(self, n: Name) -> set[str]:
+        """Like resolve, but an entry's own name wins over another entry's alias (pair checks: a new "Devin" given
+        the alias "Dev" does not make "Dev" mean both)."""
+        if n.text == "*" or n.contains:
+            return self.resolve(n)
+        t = n.text.lower()
+        own = {self.canon[e.id] for e in self.entities.values() if e.name.lower() == t}
+        own = {i for i in own if i in self.entities and not self.entities[i].tombstone}
+        return own or self.resolve(n)
+
     def text_of(self, e: Entity, key: str | None = None) -> str:
         if key:
             vals = [e.attributes.get(key), e.free_attributes.get(key),
@@ -86,6 +96,9 @@ class Snapshot:
         parts += [f"{k} {v}" for k, v in {**e.free_attributes, **e.attributes}.items() if not k.startswith("_")]
         for k, cs in (e.claims or {}).items():
             parts += [f"{k} {c.value}" for c in cs]
+        for l in e.links:                                # details kept on its facts ("works_at … role: logistics")
+            if l.status != "retracted":
+                parts += [f"{k} {v}" for k, v in (l.attributes or {}).items()]
         return " ".join(str(p) for p in parts)
 
     # ------------------------------------------------------------ facts
@@ -120,7 +133,9 @@ class Snapshot:
                 continue
             if f.valid_to and not (l.valid_to or "").startswith(f.valid_to):
                 continue
-            if any(v.lower() not in str((l.attributes or {}).get(k, "")).lower() for k, v in f.attrs.items()):
+            attrs = l.attributes or {}
+            if any(v.lower() not in (" ".join(map(str, attrs.values())) if k == "*" else str(attrs.get(k, ""))).lower()
+                   for k, v in f.attrs.items()):
                 continue
             out.append(l)
         return out
@@ -235,14 +250,14 @@ def run(checks: Checks, s: Snapshot, scope: str, domain: str | None = None) -> l
         m = _says(s, p)
         add("says", p.text, bool(m), names(m) or "no entry says this")
     for a, b in checks.same:
-        ia, ib = s.resolve(a), s.resolve(b)
+        ia, ib = s.resolve_main(a), s.resolve_main(b)
         add("same", f"{a} = {b}", bool(ia & ib), "one entry" if ia & ib else f"{len(ia)} vs {len(ib)} entries, apart")
     for a, b in checks.different:
-        ia, ib = s.resolve(a), s.resolve(b)
+        ia, ib = s.resolve_main(a), s.resolve_main(b)
         ok = bool(ia) and bool(ib) and not (ia & ib)
         add("different", f"{a} ≠ {b}", ok, "kept apart" if ok else ("merged" if ia & ib else "one is missing"))
     for a, b in checks.asks_same:
-        ia, ib = s.resolve(a), s.resolve(b)
+        ia, ib = s.resolve_main(a), s.resolve_main(b)
         if ia & ib:
             add("asks_same", f"{a} ~ {b}", False, "merged without asking")
         else:

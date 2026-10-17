@@ -33,6 +33,9 @@ def _norm(s: str) -> str:
     return " ".join(s.split())
 
 
+SELF_CONTAINED = ("statement", "definition", "description")   # details that are knowledge on their own
+
+
 def is_quote(evidence: str, text: str) -> bool:
     e, t = _norm(evidence).strip(" .\"'"), _norm(text)
     if not e:
@@ -324,6 +327,8 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
             keep_ent.append(pe)
         elif pe.resolution.decision == "match" and (pe.attributes or pe.aliases):
             keep_ent.append(pe)                                    # a detail about someone known
+        elif any(k in (pe.attributes or {}) for k in SELF_CONTAINED):
+            keep_ent.append(pe)            # a rule / metric carries its knowledge in its statement (Phase 9 finding)
         elif pe.resolution.decision != "match":
             note(f"entity {pe.ref}", "unused_entity", "dropped", f"{pe.name!r} is used by no fact or event")
     p.entities = keep_ent

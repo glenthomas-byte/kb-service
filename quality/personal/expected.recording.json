@@ -1,7 +1,7 @@
 {
  "set": "personal",
  "made_from": "samples",
- "made_at": "2026-10-17T20:55:12.101433Z",
+ "made_at": "2026-10-17T21:58:39.990060Z",
  "answers": {
   "answer:How do I know Dev?": {
    "key": "answer:How do I know Dev?",
@@ -4048,7 +4048,11 @@
   "01a147a2-7c29-7625-b76a-977ce72067a1": {
    "what": "entry",
    "type": "person",
-   "name": "Glen Thomas"
+   "name": "Glen Thomas",
+   "names": [
+    "Glen Thomas",
+    "me"
+   ]
   },
   "01a147a7-9ed1-71bc-95f5-b661a6850f13": {
    "what": "message",
@@ -4058,17 +4062,27 @@
   "01a147a7-ef81-74c1-9465-6e4ed2755a2e": {
    "what": "entry",
    "type": "person",
-   "name": "Priya Raman"
+   "name": "Priya Raman",
+   "names": [
+    "Priya Raman",
+    "Priya"
+   ]
   },
   "01a147a7-ef81-74c2-85ac-21195f235995": {
    "what": "entry",
    "type": "organization",
-   "name": "Acme"
+   "name": "Acme",
+   "names": [
+    "Acme"
+   ]
   },
   "01a147a7-ef81-74c3-b683-949e13c91b86": {
    "what": "entry",
    "type": "event",
-   "name": "Acme vendor summit"
+   "name": "Acme vendor summit",
+   "names": [
+    "Acme vendor summit"
+   ]
   },
   "01a147a7-ef81-74c5-8f7c-260aea95fb7d": {
    "what": "fact",
@@ -4084,17 +4098,27 @@
   "01a147a8-3a5b-7382-8794-cbd148a483e4": {
    "what": "entry",
    "type": "person",
-   "name": "Dev"
+   "name": "Dev",
+   "names": [
+    "Dev",
+    "Devin"
+   ]
   },
   "01a147a8-3a5b-7383-8a51-615030968185": {
    "what": "entry",
    "type": "group",
-   "name": "Tuesday night basketball league"
+   "name": "Tuesday night basketball league",
+   "names": [
+    "Tuesday night basketball league"
+   ]
   },
   "01a147a8-3a5b-7385-8a21-465438a229ff": {
    "what": "entry",
    "type": "organization",
-   "name": "a freight company (Dev's employer)"
+   "name": "a freight company (Dev's employer)",
+   "names": [
+    "a freight company (Dev's employer)"
+   ]
   },
   "01a147a8-3a5c-7453-a077-5c77d6f3f93b": {
    "what": "fact",
@@ -4122,17 +4146,26 @@
   "01a147a8-9a09-705c-b7b4-4aa9b26e01d6": {
    "what": "entry",
    "type": "person",
-   "name": "Marcus"
+   "name": "Marcus",
+   "names": [
+    "Marcus"
+   ]
   },
   "01a147a8-9a09-705d-9af2-1a5e795d8de9": {
    "what": "entry",
    "type": "person",
-   "name": "Theo"
+   "name": "Theo",
+   "names": [
+    "Theo"
+   ]
   },
   "01a147a8-9a09-705e-9fdc-c4c79debd464": {
    "what": "entry",
    "type": "place",
-   "name": "Austin"
+   "name": "Austin",
+   "names": [
+    "Austin"
+   ]
   },
   "01a147a8-9a09-705f-83aa-5aff047dc2fb": {
    "what": "fact",
@@ -4160,17 +4193,26 @@
   "01a147a9-0b18-7476-bf32-d564932c29e6": {
    "what": "entry",
    "type": "person",
-   "name": "Claire"
+   "name": "Claire",
+   "names": [
+    "Claire"
+   ]
   },
   "01a147a9-0b18-7479-bff7-76118754090f": {
    "what": "entry",
    "type": "person",
-   "name": "Leo"
+   "name": "Leo",
+   "names": [
+    "Leo"
+   ]
   },
   "01a147a9-0b18-747a-922d-6120b7a54b23": {
    "what": "entry",
    "type": "place",
-   "name": "Portland"
+   "name": "Portland",
+   "names": [
+    "Portland"
+   ]
   },
   "01a147a9-0b19-7271-a38e-8b95e49ef14e": {
    "what": "fact",
@@ -4203,17 +4245,28 @@
   "01a147a9-c23f-72d0-8bca-6e2d32ae5b56": {
    "what": "entry",
    "type": "person",
-   "name": "Sam Okafor"
+   "name": "Sam Okafor",
+   "names": [
+    "Sam Okafor",
+    "Sam"
+   ]
   },
   "01a147a9-c23f-72d1-b04e-3bbeb421edce": {
    "what": "entry",
    "type": "group",
-   "name": "the running club"
+   "name": "the running club",
+   "names": [
+    "the running club",
+    "running club"
+   ]
   },
   "01a147a9-c23f-72d2-b4ef-1a9ea15350fa": {
    "what": "entry",
    "type": "event",
-   "name": "Chicago marathon"
+   "name": "Chicago marathon",
+   "names": [
+    "Chicago marathon"
+   ]
   },
   "01a147a9-c23f-72d4-8ea4-6699a643d5ea": {
    "what": "fact",
@@ -4252,7 +4305,11 @@
   "01a147aa-9509-77ef-80e7-2ba324158c9f": {
    "what": "entry",
    "type": "person",
-   "name": "Tom Henderson"
+   "name": "Tom Henderson",
+   "names": [
+    "Tom Henderson",
+    "Tom"
+   ]
   },
   "01a147aa-99ce-712e-b9b8-72bf5d9cfa2a": {
    "what": "message",
@@ -4262,12 +4319,18 @@
   "01a147ab-155a-7321-8475-09602b8ef88c": {
    "what": "entry",
    "type": "person",
-   "name": "Dana Whitfield"
+   "name": "Dana Whitfield",
+   "names": [
+    "Dana Whitfield"
+   ]
   },
   "01a147ab-155a-7322-b44a-466dd0efa5e9": {
    "what": "entry",
    "type": "organization",
-   "name": "Northwind"
+   "name": "Northwind",
+   "names": [
+    "Northwind"
+   ]
   },
   "01a147ab-155a-7325-977b-59bc191bd342": {
    "what": "fact",
@@ -4295,17 +4358,27 @@
   "01a147ab-5ffa-72f2-8593-60d54e8974af": {
    "what": "entry",
    "type": "group",
-   "name": "book club"
+   "name": "book club",
+   "names": [
+    "book club"
+   ]
   },
   "01a147ab-5ffa-72f3-b02d-a8fc5c5787df": {
    "what": "entry",
    "type": "person",
-   "name": "Lena"
+   "name": "Lena",
+   "names": [
+    "Lena",
+    "Lena Park"
+   ]
   },
   "01a147ab-5ffa-72f4-be49-b301ebe7a5e7": {
    "what": "entry",
    "type": "place",
-   "name": "Lena's place"
+   "name": "Lena's place",
+   "names": [
+    "Lena's place"
+   ]
   },
   "01a147ab-5ffa-72f5-8ebb-92d7c91d5dc4": {
    "what": "fact",
@@ -4331,12 +4404,18 @@
   "01a147ad-6229-72b6-8479-347595bcd37a": {
    "what": "entry",
    "type": "person",
-   "name": "Theo"
+   "name": "Theo",
+   "names": [
+    "Theo"
+   ]
   },
   "01a147ad-6229-72b8-99cc-cdceb8c90898": {
    "what": "entry",
    "type": "organization",
-   "name": "Loomwork"
+   "name": "Loomwork",
+   "names": [
+    "Loomwork"
+   ]
   },
   "01a147ad-6229-72bb-8cbb-64675b8bd943": {
    "what": "fact",

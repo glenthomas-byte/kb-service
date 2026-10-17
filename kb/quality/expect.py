@@ -7,7 +7,7 @@ Entries and facts are named, never given by id, so a set survives a replay or a 
                                               "*" (in facts) = any entry
   facts        "Priya Raman -works_at-> Acme | ended, to 2026-11, role~vendor"
                relation may be * or a|b; after "|": current · ended · retracted · claim · any (default: stored and
-               not withdrawn), "from <date>" / "to <date>" (prefix match), "<attribute>~<text>", "either" (either
+               not withdrawn), "from <date>" / "to <date>" (prefix match), "<attribute>~<text>" ("*~text": any attribute), "either" (either
                direction — family relations are stored both ways)
   details      "Leo ~ peanut" (anywhere on the entry) or "Dev.handedness ~ left" (that detail)
   says         "business_rule: order date & delivery|fulfil"   some entry of that type mentions every &-part

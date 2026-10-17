@@ -1,6 +1,6 @@
 {
  "set": "personal",
- "written_at": "2026-10-17T21:25:13.168020Z",
+ "written_at": "2026-10-17T22:02:23.076704Z",
  "as_of": "2026-10-17",
  "passing": [
   "C1 · applied · the correction is applied",
@@ -69,7 +69,7 @@
   "P9 · citations · the cited items are in the material",
   "P9 · say · Dallas",
   "T1 · citations · the cited items are in the material",
-  "T1 · say · 09-15|Sep 15|September 15",
+  "T1 · say · 09-15|Sep 15|Sept 15|September 15",
   "T2 · citations · the cited items are in the material",
   "T2 · say · Thanksgiving|11-26|Nov 26|November 26",
   "T2 · say · Walt|90",
@@ -120,7 +120,7 @@
   "note_08 · entry · person: Tom Henderson",
   "note_08 · entry · pet|unclassified: Biscuit",
   "note_08 · fact · Rachel Henderson -works_at-> Foothill Elementary",
-  "note_08 · fact · ~Henderson -owns-> Biscuit",
+  "note_08 · fact · ~Henderson -owns|owned_by-> Biscuit | either",
   "note_09 · entry · organization: Northwind",
   "note_09 · entry · person: Dana Whitfield",
   "note_09 · fact · Dana Whitfield -works_at-> Northwind",
@@ -171,7 +171,7 @@
   "note_23 · no_detail · book club.schedule ~ first Thursday",
   "note_24 · detail · Sam Okafor ~ 3:41",
   "note_25 · entry · person: Raj Mehta",
-  "note_25 · fact · Raj Mehta -works_at-> Loomwork | role~founder",
+  "note_25 · fact · Raj Mehta -works_at-> Loomwork | *~founder",
   "note_26 · fact · Theo -*-> Dallas",
   "note_26 · waits · Theo -*-> Austin",
   "note_27 · nothing · stores nothing"

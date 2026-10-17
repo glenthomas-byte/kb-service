@@ -294,7 +294,7 @@ claims) · **Date:** 2026-10-16 · **Plan:** Phase 4
 
 1. How the owner's Claude asks by default: `retrieve` (it breaks the question down and writes the answer itself,
    2 tool calls) rather than the `ask` task loop. **Accepted 2026-10-16.**
-2. Every answer is recorded in memory (question, answer, what it cited), for corrections and learning.
+2. Every answer is recorded in memory (question, answer, what it cited), for corrections and learning. **Accepted 2026-10-16.**
 3. Messages are searched first among those involving the people/things asked about, then all messages if fewer than
    3 are found.
 4. Material kept 7 days so citations can be checked; an answer citing something it was not given is refused.

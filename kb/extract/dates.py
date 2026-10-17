@@ -35,6 +35,8 @@ def resolve(when_text: str | None, ref: date) -> str | None:
         return None
     w = " ".join(re.sub(r"[^\w\s]", " ", when_text.lower()).split())
     w = re.sub(r"^(on|from|starting|since|until|by|as of) ", "", w)
+    if w in MONTHS:                                   # "from November" = in November
+        w = f"in {w}"
     simple = {"today": 0, "tonight": 0, "tomorrow": 1, "yesterday": -1, "the day after tomorrow": 2,
               "day after tomorrow": 2, "the day before yesterday": -2}
     if w in simple:
@@ -85,7 +87,7 @@ def month_only(when_text: str | None) -> bool:
     w = " ".join(re.sub(r"[^\w\s]", " ", (when_text or "").lower()).split())
     w = re.sub(r"^(on|from|starting|since|until|by|as of) ", "", w)
     m = re.fullmatch(r"(in|this) (\w+)", w)
-    return bool(m and m.group(2) in MONTHS)
+    return bool(m and m.group(2) in MONTHS) or w in MONTHS
 
 
 def date_start(value: str | None) -> date | None:

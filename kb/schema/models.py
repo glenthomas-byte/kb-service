@@ -87,6 +87,36 @@ class Event(Model):
     series_id: Id | None = None               # the schedule this is an occurrence of
 
 
+class Series(Model):
+    """A recurring schedule (Phase 7, D-033 item 2): one record with a rule; dates are worked out when asked."""
+    id: Id
+    title: str = Field(min_length=1, max_length=200)
+    kind: str = Field(min_length=1, max_length=40)
+    rule: str                                 # kb.timeline.rules: "monthly: 2nd thu 19:00", "weekly: tue" …
+    participants: list[Id] = []
+    place_id: Id | None = None
+    context_id: Id | None = None              # the group / organisation it belongs to (book club)
+    valid_from: PartialDate | None = None
+    valid_to: PartialDate | None = None       # ended (e.g. replaced by a new schedule)
+    status: Literal["active", "withdrawn"] = "active"
+    replaced_by: Id | None = None
+    provenance: list[Provenance] = []
+    created_at: Timestamp
+
+
+class ProposedSeries(Model):
+    title: str
+    kind: str = "other"
+    rule: str
+    participants: list[str] = []
+    place_ref: str | None = None
+    context_ref: str | None = None
+    valid_from: PartialDate | None = None
+    when_text: str | None = None
+    evidence: str
+    replaces: Id | None = None
+
+
 class EncounterSummary(Model):
     with_id: Id
     context_id: Id | None = None
@@ -297,6 +327,7 @@ class Proposal(Model):
     invalidations: list[Invalidation] = []
     events: list[Event] = []
     proposed_events: list[ProposedEvent] = []
+    proposed_series: list["ProposedSeries"] = []
     flags: list[str] = []
     notes: list[CheckNote] = []               # Phase 4.4: what the code checks changed
     parent_id: Id | None = None               # a held item split from this extraction (D-015, Phase 4.6)
@@ -408,3 +439,4 @@ class ContentManifest(Model):
 
 Source.model_rebuild()
 Entity.model_rebuild()
+Proposal.model_rebuild()

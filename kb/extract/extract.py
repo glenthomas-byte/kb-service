@@ -13,8 +13,8 @@ from kb.content import sources as src_mod
 from kb.content.layout import ContentPaths
 from kb.ids import uuid7
 from kb.ingest.triage import _me, _thread
-from kb.schema.models import (Invalidation, Proposal, ProposedEntity, ProposedEvent, ProposedLink, Resolution,
-                              Source)
+from kb.schema.models import (Invalidation, Proposal, ProposedEntity, ProposedEvent, ProposedLink, ProposedSeries,
+                              Resolution, Source)
 from kb.services.context import ctx, embedder
 from kb.store import links as links_mod
 from kb.store import names, nodes
@@ -95,6 +95,22 @@ OUTPUT_SCHEMA = {
                 "ends_on": _DATE, "at": {"type": ["string", "null"], "pattern": "^\\d{2}:\\d{2}$"},
                 "place_ref": {"type": ["string", "null"]}}}},
         "no_facts_reason": {"type": ["string", "null"], "maxLength": 300},
+        "series": {"type": "array", "maxItems": 10, "description": "recurring schedules (book club, weekly game)",
+                   "items": {"type": "object", "additionalProperties": False,
+                             "required": ["title", "kind", "rule", "participants", "evidence"],
+                             "properties": {
+                                 "title": {"type": "string", "minLength": 1, "maxLength": 200},
+                                 "kind": {"type": "string", "maxLength": 40},
+                                 "rule": {"type": "string", "maxLength": 60,
+                                          "description": "daily | weekly: tue 19:00 | every 2 weeks: sat | "
+                                                         "monthly: 2nd thu | monthly: day 15 | yearly: 03-14"},
+                                 "participants": {"type": "array", "items": {"type": "string"}, "maxItems": 30},
+                                 "place_ref": {"type": ["string", "null"]},
+                                 "context_ref": {"type": ["string", "null"]},
+                                 "valid_from": _DATE, "when_text": _WHEN,
+                                 "evidence": {"type": "string", "minLength": 1, "maxLength": 300},
+                                 "replaces": {"type": ["string", "null"],
+                                              "description": "series_id of a schedule in candidates it replaces"}}}},
     },
 }
 
@@ -139,7 +155,11 @@ def _card(kp, e, names_cache: dict) -> dict:
             (l.status.value != "retracted" and l.valid_to and
              timeutil.period_end(l.valid_to) >= (now - ENDED_WITHIN).date())]
     keep.sort(key=lambda l: (not links_mod.is_current(l), l.type, l.id))
+    from kb.timeline.series import involving
+    schedules = [{"series_id": s.id, "title": s.title, "kind": s.kind, "rule": s.rule, "valid_from": s.valid_from}
+                 for s in involving(kp, {e.id})]
     return {"id": e.id, "type": e.type, "name": e.name, "aliases": e.aliases[:10],
+            **({"schedules": schedules} if schedules else {}),
             "attributes": {k: v for k, v in {**e.free_attributes, **e.attributes}.items() if not str(k).startswith("_")},
             **({"claims": {k: [c.value for c in v] for k, v in e.claims.items()}} if e.claims else {}),
             "summary": e.summary[:300],
@@ -245,6 +265,13 @@ def validate(result: dict, task: LLMTask) -> list[str]:
     for i, v in enumerate(result["invalidations"]):
         if v["link_id"] not in shown_links:
             errors.append(f"invalidations[{i}].link_id {v['link_id']} is not a fact shown in candidates")
+    shown_series = {s["series_id"] for c in task.input["candidates"] for s in c.get("schedules", [])}
+    for i, s in enumerate(result.get("series", [])):
+        if s.get("replaces") and s["replaces"] not in shown_series:
+            errors.append(f"series[{i}].replaces {s['replaces']} is not a schedule shown in candidates")
+        for x in [*s["participants"], *(r for r in (s.get("place_ref"), s.get("context_ref")) if r)]:
+            if x not in ok:
+                errors.append(f"series[{i}] refers to {x!r}, which is neither an entity ref nor a candidate id")
     for i, ev in enumerate(result["events"]):
         for x in [*ev["participants"], *([ev["context_ref"]] if ev["context_ref"] else []),
                   *([ev["place_ref"]] if ev.get("place_ref") else [])]:
@@ -259,7 +286,9 @@ def to_proposal(task: LLMTask, result: dict) -> Proposal:
     me = task.input.get("me")
     ents = []
     used = {r for l in result["links"] for r in (l["from_ref"], l["to_ref"])} | \
-        {r for ev in result["events"] for r in [*ev["participants"], ev["context_ref"], ev.get("place_ref")] if r}
+        {r for ev in result["events"] for r in [*ev["participants"], ev["context_ref"], ev.get("place_ref")] if r} | \
+        {r for s in result.get("series", []) for r in [*s["participants"], s.get("place_ref"), s.get("context_ref")]
+         if r}
     referenced = {e["ref"] for e in result["entities"]}
     for e in result["entities"]:
         if e["existing_id"]:
@@ -293,12 +322,17 @@ def to_proposal(task: LLMTask, result: dict) -> Proposal:
                             status=ev.get("status") or "happened", ends_on=ev.get("ends_on"), at=ev.get("at"),
                             place_ref=ev.get("place_ref"))
               for ev in result["events"] if ev["occurred_on"]]
+    series = [ProposedSeries(title=s["title"], kind=s["kind"], rule=s["rule"], participants=s["participants"],
+                             place_ref=s.get("place_ref"), context_ref=s.get("context_ref"),
+                             valid_from=s.get("valid_from"), when_text=s.get("when_text"), evidence=s["evidence"],
+                             replaces=s.get("replaces")) for s in result.get("series", [])]
     conf = min([l.confidence for l in links], default=1.0)
     src = task.input["source"]
     own = src["channel"] == "chat" and (not src.get("author") or (me and src["author"].get("name") == me["name"]))
     flags = (["no_facts"] if not links and not events and not inv else []) + (["owner_note"] if own else [])
     return Proposal(id=uuid7(), kind="extraction", origin="message", source_ids=[sid], entities=ents, links=links,
-                    invalidations=inv, proposed_events=events, confidence=conf, created_at=timeutil.now_utc(),
+                    invalidations=inv, proposed_events=events, proposed_series=series, confidence=conf,
+                    created_at=timeutil.now_utc(),
                     prompt_version=task.prompt_version, model=task.model, executor=task.executor, flags=flags)
 
 

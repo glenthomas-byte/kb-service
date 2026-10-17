@@ -1,6 +1,6 @@
 ---
 name: learn
-version: 1.4.0
+version: 1.5.0
 model_hint: large
 adapted_from: extract.md 1.0.0 + D-021 (learn from answers)
 ---
@@ -69,7 +69,13 @@ Return:
    `participants` (refs; include `me.id` for the user's own notes), `place_ref` and `context_ref` (or null). A
    future plan ("Claire is visiting over Thanksgiving") is planned; a later "had a great Thanksgiving with Claire"
    is happened — memory matches it to the plan.
-5. Nothing lasting → empty lists and a short `no_facts_reason`.
+5. `series` (optional): recurring schedules — "book club meets the first Thursday at Lena's", "basketball every
+   Tuesday at 7" — as `{title, kind, rule, participants, place_ref, context_ref, valid_from, when_text, evidence,
+   replaces}`. `rule` is one of: `daily [HH:MM]` · `weekly: tue[,thu] [HH:MM]` · `every 2 weeks: sat [HH:MM]` ·
+   `monthly: 2nd thu [HH:MM]` (1st…4th, last) · `monthly: day 15` · `yearly: 03-14`. When a schedule changes ("moved
+   to the second Thursday"), give the new one with `replaces` = the `series_id` of the old one from
+   `candidates[].schedules` — memory ends the old one. A single occurrence ("basketball tonight") is an event.
+6. Nothing lasting → empty lists and a short `no_facts_reason`.
 
 Prefer a few valuable facts over many trivial ones. Skip greetings, thanks, who-is-looking-into-what, unanswered
 questions and speculation the thread itself rejects. In work threads, an answered question is a fact.

@@ -18,7 +18,7 @@ from kb.embed.base import Embedder
 from kb.embed.base import check as check_embedder
 from kb.logging import get_logger
 from kb.schema import registry
-from kb.schema.models import (Answer, Entity, Event, IdentityLink, Link, Model, Proposal, Status, TestCase,
+from kb.schema.models import (Answer, Entity, Event, IdentityLink, Link, Model, Proposal, Series, Status, TestCase,
                               UserId, dump)
 from kb.store import events as events_mod
 from kb.store import feed as feed_mod
@@ -38,6 +38,7 @@ class CommitSet(Model):
     links_upsert: list[Link] = []               # new or modified (closed / retracted / disputed / re-pointed) links
     links_detach: list[tuple[str, str]] = []    # (entity id, link id): remove that entity's copy (merge / split re-points)
     events_append: list[Event] = []
+    series_upsert: list[Series] = []            # recurring schedules (Phase 7)
     proposals_update: list[Proposal] = []
     identity_links_upsert: list[IdentityLink] = []
     answers_upsert: list[Answer] = []
@@ -161,6 +162,14 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
             raise
         raise CommitValidationError(str(e)) from e
 
+    from kb.timeline import rules as rules_mod
+    for s in cs.series_upsert:
+        if s.kind not in schema.event_kinds:
+            raise CommitValidationError(f"schedule {s.id}: unknown kind {s.kind!r}")
+        try:
+            rules_mod.parse(s.rule)
+        except rules_mod.RuleError as e:
+            raise CommitValidationError(f"schedule {s.id}: {e}") from None
     for ev in cs.events_append:
         if ev.kind not in schema.event_kinds:
             raise CommitValidationError(f"event {ev.id}: unknown kind {ev.kind!r}")
@@ -187,6 +196,7 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
         for p, data in nodes.node_files(kp, e, manifest, names_of).items():
             staged.add(p, data)
     for kind, objs in (("proposals", cs.proposals_update), ("identity_links", cs.identity_links_upsert),
+                       ("series", cs.series_upsert),
                        ("answers", cs.answers_upsert), ("tests", cs.tests_upsert)):
         for o in objs:
             staged.add_json(kp.record_dir(kind) / f"{o.id}.json", o)
@@ -296,6 +306,8 @@ def _feed_for(cs: CommitSet, before: dict, work: dict, link_changes, now) -> lis
         out.append(feed_mod.entry(op, by, now, pid, link=link.id, **{"from": link.from_id, "to": link.to_id}))
     for ev in cs.events_append:
         out.append(feed_mod.entry(F.event_appended, by, now, pid, event=ev.id))
+    for s in cs.series_upsert:
+        out.append(feed_mod.entry(F.series_changed, by, now, pid, series=s.id))
     for p in cs.proposals_update:
         if p.status == "confirmed":
             out.append(feed_mod.entry(F.proposal_confirmed, by, now, p.id, proposal=p.id))

@@ -253,6 +253,28 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
         keep_ev.append(ev)
     p.proposed_events = keep_ev
 
+    # 9b. schedules: a real rule, a quote, an approved kind, a start worked out by code (Phase 7.3)
+    from kb.timeline import rules as rules_mod
+    keep_s = []
+    for i, s in enumerate(p.proposed_series):
+        item = f"schedule {i} ({s.title})"
+        if not is_quote(s.evidence, text):
+            note(item, "evidence_not_in_message", "dropped", f"quote not found: {s.evidence[:80]!r}")
+            continue
+        try:
+            s.rule = rules_mod.parse(s.rule).text()
+        except rules_mod.RuleError as e:
+            note(item, "bad_rule", "dropped", str(e)[:200])
+            continue
+        s.kind = registry.event_kind(s.kind, schema) or "other"
+        resolved = dates.resolve(s.when_text, ref)
+        if resolved:
+            s.valid_from = resolved
+        if s.valid_from and not dates.valid_partial(s.valid_from):
+            s.valid_from = None
+        keep_s.append(s)
+    p.proposed_series = keep_s
+
     # 2a. typed details must fit their type (samples run 2: event.date "2025 (summer)" broke storing)
     for pe in p.entities:
         types_ = schema.entity_types.get(type_of(pe.ref) or pe.type, {}).get("attributes", {})
@@ -287,7 +309,8 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
 
     # 5. entities used by nothing
     used = {r for l in p.links for r in (l.from_ref, l.to_ref)} | \
-        {r for ev in p.proposed_events for r in [*ev.participants, ev.context_ref] if r}
+        {r for ev in p.proposed_events for r in [*ev.participants, ev.context_ref, ev.place_ref] if r} | \
+        {r for s in p.proposed_series for r in [*s.participants, s.context_ref, s.place_ref] if r}
     keep_ent = []
     for pe in p.entities:
         if pe.ref in used:

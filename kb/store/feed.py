@@ -22,6 +22,7 @@ class FeedOp(StrEnum):
     link_disputed = "link.disputed"
     link_confirmed = "link.confirmed"                # a claim confirmed (by the owner or by another message)
     event_appended = "event.appended"
+    series_changed = "series.changed"                # a recurring schedule added, ended or withdrawn
     source_created = "source.created"
     source_moved = "source.moved"
     source_archived = "source.archived"

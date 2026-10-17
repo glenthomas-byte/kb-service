@@ -208,7 +208,12 @@ agent (needs the owner's Claude account). Tests: 90.
   plan (happened / cancelled) instead of adding a second event; `ended: true` → `ended_by` the message date; events
   are append-only versions (latest wins; undo withdraws or restores). Live on `demo`: the planned Thanksgiving
   visit became happened from a dinner message (4 tests)
-- ☐ 3–5. See plan 7.7
+- ☑ 3. Recurring schedules: rule language (`kb/timeline/rules.py`: daily, weekly, every N weeks, monthly nth /
+  last weekday, monthly day, yearly; strict parsing; month ends and 29 Feb handled), `Series` records (git) with
+  projected dates (`kb/timeline/series.py`); extraction (prompts 1.5.0) gives schedules, cards show existing ones,
+  a change names `replaces` (or the same group's schedule of the same kind) → the old one ends (`valid_to`,
+  `replaced_by`), history kept; bad rules dropped; undo restores; "from November" understood (3 tests)
+- ☐ 4–5. See plan 7.7
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 9 Quality ·

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from kb import timeutil
 from kb.ids import uuid7
 from kb.schema import registry
-from kb.schema.models import AttributeClaim, Entity, Event, IdentityLink, Link, Proposal, Provenance, Status
+from kb.schema.models import AttributeClaim, Entity, Event, IdentityLink, Link, Proposal, Provenance, Series, Status
 from kb.services.errors import KbError
 from kb.store import links as links_mod
 from kb.store import nodes
@@ -57,6 +57,8 @@ class Applied:
     reinforced_link_ids: list[str] = field(default_factory=list)       # known facts this message stated again
     redated: list[dict] = field(default_factory=list)                  # {link_id, old: [from, to], new: [from, to]}
     created_events: list[dict] = field(default_factory=list)           # events written (for undo)
+    created_series: list[dict] = field(default_factory=list)           # schedules added (for undo)
+    ended_series: list[dict] = field(default_factory=list)             # schedules ended: previous version
     events_updated: list[dict] = field(default_factory=list)           # plans settled: their previous version
     replaced_attributes: list[dict] = field(default_factory=list)      # the owner's own corrections {node_id, attribute,
                                                                        # old, new}
@@ -335,9 +337,35 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
             events.append(new)
             out.created_events.append(new.model_dump(mode="json"))
 
+    # 5. recurring schedules (Phase 7.3): a new one; a change ends the old one
+    from kb.timeline import series as series_mod
+    series_out: list[Series] = []
+    for ps in p.proposed_series:
+        ctx_id = resolve(ps.context_ref).id if ps.context_ref else None
+        new = Series(id=uuid7(), title=ps.title, kind=ps.kind, rule=ps.rule,
+                     participants=[resolve(x).id for x in ps.participants],
+                     place_id=resolve(ps.place_ref).id if ps.place_ref else None, context_id=ctx_id,
+                     valid_from=ps.valid_from, provenance=[prov(ps.evidence)], created_at=now)
+        old = None
+        if ps.replaces:
+            old = next((s for s in series_mod.all_series(kp) if s.id == ps.replaces), None)
+        elif ctx_id:                                   # the same group's schedule of the same kind: a change
+            same = [s for s in series_mod.involving(kp, {ctx_id}) if s.context_id == ctx_id and s.kind == new.kind
+                    and s.rule != new.rule]
+            old = same[0] if len(same) == 1 else None
+        if old is not None and not old.valid_to:
+            end = new.valid_from or now.date().isoformat()
+            series_out.append(old.model_copy(update={"valid_to": end, "replaced_by": new.id}))
+            out.ended_series.append(old.model_dump(mode="json"))
+            if not new.valid_from:
+                new = new.model_copy(update={"valid_from": end})
+        series_out.append(new)
+        out.created_series.append(new.model_dump(mode="json"))
+
     out.flags = sorted(set(p.flags) | ({"attribute_conflict"} if conflicts else set()))
     out.cs = CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=list(upserts.values()),
                        links_upsert=new_links + changed_links, events_append=events, identity_links_upsert=idents,
+                       series_upsert=series_out,
                        reembed_entity_ids=sorted(upserts))
     return out
 

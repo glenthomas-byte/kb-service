@@ -342,7 +342,8 @@ def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, 
                "reinforced_link_ids": a.reinforced_link_ids, "replaced_attributes": a.replaced_attributes,
                "redated": a.redated}
     done = p.model_copy(update={"status": final_status, "decided_at": now, "decided_by": by, "flags": a.flags,
-                                "edits": edits.model_dump(exclude_defaults=True) if edits else None, "outcome": outcome})
+                                "edits": edits.model_dump(exclude_defaults=True) if edits else p.edits,
+                                "outcome": outcome})
     a.cs.proposals_update = [done]
     a.cs.refresh_summaries = True
     r = _commit(c, a.cs)

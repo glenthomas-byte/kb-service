@@ -142,6 +142,8 @@ def test_correcting_an_answer_keeps_a_test_case_and_answers_again(user, world, e
         {"op": "add_fact", "from": e["priya"].id, "type": "works_at", "to": {"name": "Globex", "type": "organization"},
          "valid_from": "2026-11"}]})
     assert out.status == "applied" and out.test_case_id
+    p = review.load_proposal(context.ctx(user), out.proposal_id)
+    assert p.edits["text"] == "She moved to Globex in November." and p.edits["answer_id"] == rec.answer_id
     again = out.answer_again
     assert again["question"] == "Where does Priya work?"
     assert any("Globex" in f["text"] for f in again["facts"])                   # answer again from fresh material

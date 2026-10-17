@@ -304,7 +304,7 @@ claims) · **Date:** 2026-10-16 · **Plan:** Phase 4
 **Status:** pending review (one at a time with the owner) · **Date:** 2026-10-17 · **Plan:** Phase 6
 
 1. The owner's corrections apply at once — including "that was never true" — with undo; they do not wait for review
-   (D-015's held retractions are about messages, not the owner's own word).
+   (D-015's held retractions are about messages, not the owner's own word). **Accepted 2026-10-17.**
 2. When a fact is corrected as never true, the message(s) it came from are marked "disputed", and answers that use
    other facts from a disputed message say so.
 3. When it is unclear whether something was never true or is just no longer true, the AI asks the owner one short

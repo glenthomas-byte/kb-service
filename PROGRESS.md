@@ -139,7 +139,12 @@ agent (needs the owner's Claude account). Tests: 90.
 - ☑ 2. Resolve (`kb/retrieve/resolve.py`): "me" → the owner; clear matches (exact, nickname, dotted name, a
   person's first name) win over vague ones; equally good matches kept and marked ambiguous (Sam → both); suspected
   duplicates come along as "possibly the same"; merged names find the kept entry; `wide` keeps vague matches (4 tests)
-- ☐ 3–8. See plan 5.11
+- ☑ 3. Gather (`kb/retrieve/gather.py`): facts of the resolved entries kept or excluded with a reason — retracted,
+  wrong relation (falls back to any relation when none), outside the period (could-have-been-true), not yet known /
+  not true as of a date, ended / current; claims kept and marked unconfirmed; ended and planned facts marked; the
+  user's own facts only where they meet the question; context things only via the subject; encounters in the
+  period that involve the people asked about; things with details and unconfirmed details (5 tests)
+- ☐ 4–8. See plan 5.11
 
 ## Later phases (summaries in the plan, Appendix A)
 6 Corrections · 7 Timeline · 8 Connectors · 9 Quality ·

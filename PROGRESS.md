@@ -225,7 +225,7 @@ agent (needs the owner's Claude account). Tests: 90.
   from it: dated "event" entries (Grandpa Walt's 90th) appear in the timeline; correcting an event keeps its
   original message as the source; plainer caveat for corrected messages (2 tests)
 
-## Phase 10 — Background jobs and schema governance ◐
+## Phase 10 — Background jobs and schema governance ☑
 - ☑ 0. Specified in full (plan Phase 10, 10.1–10.6); choices for review in D-034. Schema priors (common world
   knowledge across users) recorded for later as Phase 14 (plan A.14)
 - ☑ 1. Job registry (`kb/jobs/registry.py`): jobs run when due from the sweep, recorded (last run in the content
@@ -249,7 +249,12 @@ agent (needs the owner's Claude account). Tests: 90.
   (history kept, every index rebuilt, compared with the backup's record), weekly `restore_check` into a scratch
   user that is then removed (never seen by the scheduler). Live on `samples`: restored and matched (141 entries,
   65 messages) in ~9 s (4 tests)
-- ☐ 5. See plan 10.5
+- ☑ 5. Evaluation on `samples`: "pet" approved → Biscuit re-typed in place (same id; Tom and Rachel Henderson's
+  "owns" facts follow); nothing was waiting for `related_to` to be widened (Biscuit's facts used "owns"), so it was
+  not widened on real data (tested on a copy and in tests); August closed, nothing newer due, timeline identical
+  (15 items); backup restored as a new user: 20/20 evaluation questions got identical material (facts, encounters,
+  passages, order) and an identical timeline; restored copy removed. Live: the scheduler ran all five jobs for every
+  user (backups made, restore check matched). Also: the manifest's schema version now follows the base (1.3.0)
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 9 Quality ·

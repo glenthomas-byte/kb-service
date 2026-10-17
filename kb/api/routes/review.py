@@ -104,10 +104,14 @@ def split(node_id: str = Body(..., embed=True), new_name: str = Body(..., embed=
 
 
 @router.post("/schema/propose", operation_id="schema_propose", response_model=review.SchemaProposeOut,
-             openapi_extra=WRITE, summary="Propose a new type, attribute or relation (always waits for the owner)")
+             openapi_extra=WRITE, summary="Propose a vocabulary change: a new type, detail, relation or event kind, "
+                                          "widening a relation, or a rename (always waits for the owner)")
 def schema_propose(change: dict[str, Any] = Body(..., embed=True, description=(
         "exactly one of: add_entity_type {name, attributes{attr: type}}, add_attribute {type, name, attr_type}, "
-        "add_link_type {name, from[], to[], attributes{}}, add_event_kind {name, description}")),
+        "add_link_type {name, from[], to[], attributes{}}, add_event_kind {name, description}, "
+        "add_link_endpoint {link_type, side: from|to, entity_type} (e.g. related_to may link a person to a pet), "
+        "rename {kind: entity_type|link_type|attribute, from, to, type (attribute only)} (the owner's own terms; "
+        "stored data follows, the old name stays understood)")),
         reason: str | None = Body(None, embed=True), user: str = Depends(current_user)):
     return review.schema_propose(user, change, reason)
 

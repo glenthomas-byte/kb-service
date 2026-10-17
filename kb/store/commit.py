@@ -303,9 +303,7 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
     counts["events"] += sum(1 for ev in cs.events_append if ev.kind == "encounter")
     counts["runs"] += sum(1 for ev in cs.events_append if ev.kind == "run")
     manifest.counts = {k: v for k, v in sorted(counts.items()) if v}
-    if cs.schema_update is not None:
-        manifest.schema_version = registry.merge(registry.load_base(),
-                                                 registry.Schema.from_dict(cs.schema_update)).schema_version
+    manifest.schema_version = schema.schema_version      # also follows a newer base schema (e.g. 1.2.0 → 1.3.0)
     manifest_mod.save(kp, manifest)
     written.append(kp.manifest)
 

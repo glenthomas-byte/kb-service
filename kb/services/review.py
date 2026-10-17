@@ -144,6 +144,7 @@ def pending(user_id: str, kinds: list[str] | None = None, flags: list[str] | Non
     every = [p for p in _all_proposals(c) if p.status == "open"]
     claims = sum(1 for p in every if p.kind == "claim")
     open_ = every if kinds and "claim" in kinds else [p for p in every if p.kind != "claim"]
+    open_.sort(key=lambda p: "reminder" not in p.flags)               # reminders first (D-034 item 2)
     by_flag: dict[str, int] = {}
     for p in open_:
         for f in p.flags:

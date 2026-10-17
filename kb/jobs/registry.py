@@ -1,0 +1,151 @@
+"""Background jobs (plan 10.1, D-034): each job is idempotent, runs when due, is recorded as a JobRecord and traced.
+The sweep (every 15 minutes, Phase 3) asks run_due(); `kb jobs run <user> <job>` runs one now.
+
+  identity_reminders  weekly   possible duplicates unanswered for 14 days → back on the owner's list (once a month)
+  promote_details     weekly   a free-form detail on ≥ 5 entries of one type → suggested vocabulary addition
+  (close_month, backup and restore_check are added in Phase 10 steps 2 and 4)
+
+Last runs live in content/manifest.json → cursors["job:<name>"] (operational)."""
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Callable
+
+from kb import timeutil, trace
+from kb.schema.models import ContentManifest, IdentityLink, JobRecord
+from kb.services.context import ctx
+from kb.store import files, nodes
+
+REMIND_AFTER_DAYS = 14
+REMIND_EVERY_DAYS = 30
+PROMOTE_MIN = 5
+
+
+@dataclass
+class Job:
+    name: str
+    every: timedelta
+    run: Callable[[str, datetime], str]          # returns a one-line summary
+    description: str
+
+
+_JOBS: dict[str, Job] = {}
+
+
+def register(job: Job) -> None:
+    _JOBS[job.name] = job
+
+
+def jobs() -> dict[str, Job]:
+    return dict(_JOBS)
+
+
+def _last(c, name: str) -> datetime | None:
+    v = files.read_json(c.cp.manifest, ContentManifest).cursors.get(f"job:{name}")
+    return datetime.fromisoformat(v.replace("Z", "+00:00")) if v else None
+
+
+def _record(c, name: str, started: datetime, outcome: str, detail: str) -> None:
+    with files.UserLock(c.cp.root):
+        m = files.read_json(c.cp.manifest, ContentManifest)
+        m.cursors = {**m.cursors, f"job:{name}": timeutil.iso(started)}
+        m.jobs = [*m.jobs, JobRecord(name=f"job {name}", started_at=started, ended_at=timeutil.now_utc(),
+                                     outcome=outcome, detail=detail[:500])][-100:]
+        files.write_json(c.cp.manifest, m)
+
+
+def run(user_id: str, name: str, now: datetime | None = None) -> str:
+    if name not in _JOBS:
+        raise KeyError(f"unknown job {name!r}; known: {', '.join(sorted(_JOBS))}")
+    c = ctx(user_id)
+    now = now or timeutil.now_utc()
+    with trace.step("pipeline", f"job {name}") as st:
+        try:
+            summary = _JOBS[name].run(user_id, now)
+            outcome = "ok"
+        except Exception as e:                       # recorded; the job runs again when next due
+            summary, outcome = f"failed: {type(e).__name__}: {e}"[:300], "failed"
+        _record(c, name, now, outcome, summary)
+        st["summary"] = summary
+    return summary
+
+
+def run_due(user_id: str, now: datetime | None = None) -> dict[str, str]:
+    c = ctx(user_id)
+    now = now or timeutil.now_utc()
+    out = {}
+    for name, job in sorted(_JOBS.items()):
+        last = _last(c, name)
+        if last is None or last + job.every <= now:
+            out[name] = run(user_id, name, now)
+    return out
+
+
+def status(user_id: str) -> dict[str, dict]:
+    c = ctx(user_id)
+    m = files.read_json(c.cp.manifest, ContentManifest)
+    out = {}
+    for name, job in sorted(_JOBS.items()):
+        last = _last(c, name)
+        rec = next((j for j in reversed(m.jobs) if j.name == f"job {name}"), None)
+        out[name] = {"every": str(job.every), "last_run": timeutil.iso(last) if last else None,
+                     "next_due": timeutil.iso(last + job.every) if last else "now",
+                     "outcome": rec.outcome if rec else None, "detail": rec.detail if rec else None,
+                     "description": job.description}
+    return out
+
+
+# ---------------------------------------------------------------- identity_reminders (D-034 item 2)
+def _identity_reminders(user_id: str, now: datetime) -> str:
+    from kb.services.review import _all_proposals, save_proposals
+    c = ctx(user_id)
+    d = c.kp.record_dir("identity_links")
+    old = set()
+    for p in d.glob("*.json") if d.exists() else []:
+        il = files.read_json(p, IdentityLink)
+        if il.relation == "same_as" and il.status == "suspected" and \
+                timeutil.to_utc(il.created_at) <= now - timedelta(days=REMIND_AFTER_DAYS):
+            old.add(frozenset((il.a_id, il.b_id)))
+    due = []
+    for q in _all_proposals(c):
+        t = q.target or {}
+        if q.kind != "merge" or q.status != "open" or frozenset((t.get("keep_id"), t.get("drop_id"))) not in old:
+            continue
+        last = t.get("reminded_at")
+        if last and datetime.fromisoformat(last.replace("Z", "+00:00")) > now - timedelta(days=REMIND_EVERY_DAYS):
+            continue
+        due.append(q.model_copy(update={"flags": sorted({*q.flags, "reminder"}),
+                                        "target": {**t, "reminded_at": timeutil.iso(now)}}))
+    if due:
+        save_proposals(user_id, due, by="job")
+    return f"{len(due)} possible duplicate(s) raised again"
+
+
+# ---------------------------------------------------------------- promote_details (D-034 item 3)
+def _promote_details(user_id: str, now: datetime) -> str:
+    from kb.services.review import _all_proposals, schema_propose
+    c = ctx(user_id)
+    counts: Counter = Counter()
+    for p in nodes.iter_node_paths(c.kp):                       # weekly job: a full pass is acceptable here
+        e = nodes._read(p)
+        if e.tombstone or e.type == "unclassified":
+            continue
+        for k in e.free_attributes:
+            if not k.startswith("_"):
+                counts[(e.type, k)] += 1
+    asked = {(q.schema_change or {}).get("add_attribute", {}).get("type", "") + "." +
+             (q.schema_change or {}).get("add_attribute", {}).get("name", "")
+             for q in _all_proposals(c) if q.kind == "schema"}      # suggested before (any outcome): not again
+    made = []
+    for (t, k), n in sorted(counts.items()):
+        if n >= PROMOTE_MIN and f"{t}.{k}" not in asked and k not in c.schema.entity_types.get(t, {}).get("attributes", {}):
+            schema_propose(user_id, {"add_attribute": {"type": t, "name": k, "attr_type": "string"}},
+                           reason=f"used on {n} {t} entries", by="job")
+            made.append(f"{t}.{k} ({n})")
+    return f"{len(made)} detail(s) suggested" + (f": {', '.join(made)}" if made else "")
+
+
+register(Job("identity_reminders", timedelta(days=7), _identity_reminders,
+             "possible duplicates unanswered for 14 days come back to the owner's list"))
+register(Job("promote_details", timedelta(days=7), _promote_details,
+             "details used on 5+ entries of one type are suggested for the vocabulary"))

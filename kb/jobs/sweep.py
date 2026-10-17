@@ -37,6 +37,7 @@ class SweepReport(BaseModel):
     traces_pruned: int = 0
     connector_runs: int = 0
     connector_stored: int = 0
+    jobs_run: dict[str, str] = Field(default_factory=dict)
     inbox: int = 0
     staged: int = 0
     triage_waiting: int = 0
@@ -136,10 +137,16 @@ def sweep(user_id: str, now=None, channel: str = "scheduler") -> SweepReport:
                 raise RuntimeError("; ".join(failed))
             return f"{len(runs)} run(s), {r.connector_stored} stored"
 
+        def background_jobs():
+            from kb.jobs import registry
+            r.jobs_run = registry.run_due(user_id, now)
+            return f"{len(r.jobs_run)} job(s) due: " + ", ".join(r.jobs_run) if r.jobs_run else "none due"
+
         for name, fn in (("expire task leases", leases), ("follow merges in the mentions index", mentions),
                          ("triage tasks for messages without one", missing_triage),
                          ("extract tasks for kept messages without one", missing_extract),
-                         ("untriaged policy", untriaged), ("prune", prune), ("connectors", connectors)):
+                         ("untriaged policy", untriaged), ("prune", prune), ("connectors", connectors),
+                         ("background jobs", background_jobs)):
             _part(r, name, fn)
 
         with trace.step("content", "sweep: record") as st:

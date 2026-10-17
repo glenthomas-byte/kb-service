@@ -207,6 +207,24 @@ def corrections_cmd(user_id: str, limit: int = typer.Option(20)):
                           "redated": len(o.get("redated", []))}, ensure_ascii=False))
 
 
+jobs_app = typer.Typer(no_args_is_help=True, help="Background jobs (reminders, suggestions, close-out, backups)")
+app.add_typer(jobs_app, name="jobs")
+
+
+@jobs_app.command("run")
+def jobs_run_cmd(user_id: str, name: str):
+    """Run one job now."""
+    from kb.jobs import registry
+    print(registry.run(user_id, name))
+
+
+@jobs_app.command("status")
+def jobs_status_cmd(user_id: str):
+    """Every job: how often, last run, next due, last outcome."""
+    from kb.jobs import registry
+    print(json.dumps(registry.status(user_id), indent=2))
+
+
 connectors_app = typer.Typer(no_args_is_help=True, help="Connectors (pull new items from a source)")
 app.add_typer(connectors_app, name="connectors")
 

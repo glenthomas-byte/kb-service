@@ -228,7 +228,12 @@ agent (needs the owner's Claude account). Tests: 90.
 ## Phase 10 — Background jobs and schema governance ◐
 - ☑ 0. Specified in full (plan Phase 10, 10.1–10.6); choices for review in D-034. Schema priors (common world
   knowledge across users) recorded for later as Phase 14 (plan A.14)
-- ☐ 1–5. See plan 10.5
+- ☑ 1. Job registry (`kb/jobs/registry.py`): jobs run when due from the sweep, recorded (last run in the content
+  manifest, JobRecords), traced; failures recorded and retried when next due; `kb jobs run|status`.
+  `identity_reminders` (weekly: suspected duplicates unanswered 14 days → flagged reminder, first on the owner's
+  list, once a month) and `promote_details` (weekly: free-form details on ≥ 5 entries of a type → one suggestion,
+  never repeated). Live on `samples`: "notes" on 13 tables suggested (4 tests)
+- ☐ 2–5. See plan 10.5
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 9 Quality ·

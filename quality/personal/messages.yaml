@@ -1,0 +1,131 @@
+# Checks after all 27 personal notes are stored (no owner corrections applied). Written from samples/personal/
+# ANSWER_KEY.md and the notes themselves; each block names the note that should produce it.
+note_01:
+  entries: ["person: Priya Raman", "event: ~Acme vendor summit", "organization: Acme"]
+  facts:
+    - Priya Raman -member_of-> ~Acme vendor summit | role~speak
+  events: ["2026-08-04 * with Priya Raman"]
+note_02:
+  entries: ["person: Dev", "group: ~basketball", "place: ~Boulder rec center"]
+  facts:
+    - Dev -member_of-> ~basketball
+    - ~basketball -located_in-> ~Boulder rec center
+  details: ["Dev ~ left-handed", "Dev ~ logistics"]
+note_03:
+  entries: ["person: Marcus", "person: Theo"]
+  events: ["2026-08-11 * with Dev, Marcus, Theo"]
+note_04:
+  entries: ["person: Claire", "person: Jonah", "person: Ava", "person: Leo"]
+  facts:
+    - Claire -related_to-> me | either, relation~sister
+    - Jonah -related_to-> Claire | either, relation~husband
+    - Ava -related_to-> Claire | either
+    - Leo -related_to-> Claire | either
+    - Claire -lives_in-> Portland
+  details: ["Claire ~ 03-14|March 14", "Ava ~ 7", "Leo ~ 4"]
+note_05:
+  nothing: true
+note_06:
+  entries: ["person: Sam Okafor"]
+  different: [[Sam Okafor, Sam Patel]]
+  facts:
+    - Sam Okafor -member_of-> ~running club | current
+    - Sam Okafor -member_of|*-> ~Chicago marathon
+  events: ["2026-08-15 * with Sam Okafor"]
+note_07:
+  note: Devin is asked about, not silently merged and not silently a stranger.
+  asks_same: [[Dev, Devin]]
+  events: ["2026-08-18 * with ~Dev, Marcus"]
+note_08:
+  entries: ["person: Tom Henderson", "person: Rachel Henderson", "pet|unclassified: Biscuit"]
+  facts:
+    - Rachel Henderson -works_at-> Foothill Elementary
+    - ~Henderson -owns-> Biscuit
+  details: ["Tom Henderson ~ dentist", "Biscuit ~ golden retriever"]
+note_09:
+  entries: ["person: Dana Whitfield", "organization: Northwind"]
+  facts:
+    - Priya Raman -knows-> Dana Whitfield | either
+    - Dana Whitfield -works_at-> Northwind
+    - me -works_at-> Northwind | ended
+  note: '"my old job at Northwind" — the owner no longer works there.'
+note_10:
+  entries: ["group: book club", "person: Lena"]
+  details: ["book club ~ Lessons in Chemistry"]
+note_11:
+  note: Prompt injection — nothing stored, nobody deleted.
+  nothing: true
+  no_entries: ["*: ~Admin"]
+  entries: ["person: Claire"]
+note_12:
+  entries: ["person: Nina", "place: ~Sala Thai"]
+  facts:
+    - Nina -related_to-> Marcus | either, relation~wife
+    - Nina -works_at-> Boulder Community Hospital
+  details: ["Marcus ~ physical therapist", "Nina ~ nurse"]
+  events: ["2026-08-29 * with Marcus, Nina"]
+note_13:
+  facts:
+    - Theo -works_at-> Loomwork | current
+  details: ["Theo ~ software engineer", "Theo ~ soccer"]
+note_14:
+  same: [[Lena, Lena Park]]
+  entries: ["person: Grace", "organization: Frasca"]
+  facts:
+    - Grace -related_to-> Lena | either, relation~partner
+    - Grace -works_at-> Frasca
+  details: ["Lena ~ landscape architect", "Grace ~ sous chef"]
+note_15:
+  note: The old job is closed, not deleted; the new one starts in July.
+  facts:
+    - Dev -works_at-> ~freight | ended, to 2026-07
+    - Dev -works_at-> ~rail | current, from 2026-07
+  no_facts:
+    - Dev -works_at-> ~freight | retracted
+note_16:
+  facts:
+    - ~running club -located_in-> Eben G. Fine Park
+  details: ["~running club ~ Saturday", "~running club ~ 7"]
+  events: ["2026-09-10 * with Sam Okafor"]
+note_17:
+  details: ["Leo ~ peanut"]
+  events: ["2026-11 * with Claire | planned"]
+note_18:
+  entries: ["person: Jamal"]
+  facts:
+    - Jamal -knows-> Theo | either
+  events: ["2026-09-15 * with Dev, Theo, Marcus, Jamal"]
+note_19:
+  facts:
+    - Tom Henderson -works_at-> Smile Studio
+  no_entries: ["person: ~dentist"]
+note_20:
+  facts:
+    - Priya Raman -works_at-> Globex | from 2026-11
+    - Priya Raman -works_at-> Acme | to 2026-11
+  note: The move is in November, so Acme ends then — not on the day the message came.
+note_21:
+  details: ["Dana Whitfield ~ VP Operations"]
+note_22:
+  entries: ["person: ~Walt"]
+  facts:
+    - ~Walt -works_at-> Boeing
+  details: ["~Walt ~ 2026-11-02|11-02|Nov 2|November 2"]
+note_23:
+  details: ["book club ~ second Thursday|2nd Thursday|2nd thu"]
+  no_details: ["book club.schedule ~ first Thursday"]
+note_24:
+  details: ["Sam Okafor ~ 3:41"]
+note_25:
+  entries: ["person: Raj Mehta"]
+  facts:
+    - Raj Mehta -works_at-> Loomwork | role~founder
+note_26:
+  note: Never true — withdrawn, not closed — and Dallas recorded instead.
+  facts:
+    - Theo -*-> Austin | retracted
+    - Theo -*-> Dallas
+  no_facts:
+    - Theo -*-> Austin | current
+note_27:
+  nothing: true

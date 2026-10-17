@@ -1,0 +1,709 @@
+# Personal quality set (plan 9.1, D-035). Fictional notes; kept in the repo. Questions P1–P10 (Phase 5),
+# T1–T6 and K1–K4 (Phase 7 timeline), C1–C9 (Phase 6 corrections; C6 is a business case, in the business set).
+set: personal
+domain: personal
+messages_file: notes.txt
+as_of: '2026-10-17'
+vocabulary:
+  entity_types:
+  - pet
+messages: messages.yaml
+questions:
+- id: P1
+  plan:
+    question: How do I know Dev?
+    mentions:
+    - text: Dev
+      type: person
+      role: subject
+    - text: me
+      type: person
+      role: object
+    ask:
+      what: how I know him
+      relation: knows
+      attribute: null
+      target_type: null
+    constraints:
+      time: null
+      message_time: null
+      as_of: null
+      status: any
+      sources: []
+      domain: personal
+    answer_shape: summary
+    expansions:
+    - met
+    - friend
+    - colleague
+    - introduced
+  must_say:
+  - basketball
+  must_cite:
+  - Dev -member_of-> ~basketball
+- id: P2
+  plan:
+    question: Where does Dev work?
+    mentions:
+    - text: Dev
+      type: person
+      role: subject
+    ask:
+      what: his current employer
+      relation: works_at
+      attribute: null
+      target_type: organization
+    constraints:
+      time: null
+      message_time: null
+      as_of: null
+      status: current
+      sources: []
+      domain: personal
+    answer_shape: value
+    expansions:
+    - job
+    - employer
+    - company
+  must_say:
+  - rail
+  must_cite:
+  - Dev -works_at-> ~rail
+  note: Now at a rail company (since July); freight before.
+- id: P3
+  plan:
+    question: Where did Dev work in June 2026?
+    mentions:
+    - text: Dev
+      type: person
+      role: subject
+    ask:
+      what: his employer
+      relation: works_at
+      attribute: null
+      target_type: organization
+    constraints:
+      time:
+        from: '2026-06-01'
+        to: '2026-06-30'
+      message_time: null
+      as_of: null
+      status: any
+      sources: []
+      domain: personal
+    answer_shape: value
+    expansions:
+    - job
+    - employer
+  must_say:
+  - freight
+  must_cite:
+  - Dev -works_at-> ~freight
+  note: 'Bitemporal: the job valid in June, not the current one.'
+- id: P4
+  plan:
+    question: Where will Priya be working in December?
+    mentions:
+    - text: Priya
+      type: person
+      role: subject
+    ask:
+      what: her employer in December 2026
+      relation: works_at
+      attribute: null
+      target_type: organization
+    constraints:
+      time:
+        from: '2026-12-01'
+        to: '2026-12-31'
+      message_time: null
+      as_of: null
+      status: any
+      sources: []
+      domain: personal
+    answer_shape: value
+    expansions:
+    - job
+    - employer
+    - new job
+    - starting
+    - joining
+  must_say:
+  - Globex
+  must_cite:
+  - Priya Raman -works_at-> Globex
+- id: P5
+  plan:
+    question: Who is Sam?
+    mentions:
+    - text: Sam
+      type: person
+      role: subject
+    ask:
+      what: who this person is
+      relation: null
+      attribute: null
+      target_type: null
+    constraints:
+      time: null
+      message_time: null
+      as_of: null
+      status: any
+      sources: []
+      domain: null
+    answer_shape: summary
+    expansions:
+    - Samuel
+    - Samantha
+  must_say:
+  - Okafor|which Sam
+  note: Either asks which Sam, or keeps Sam Okafor and Sam Patel clearly apart.
+- id: P6
+  plan:
+    question: When does book club meet?
+    mentions:
+    - text: book club
+      type: group
+      role: subject
+    ask:
+      what: meeting schedule
+      relation: null
+      attribute: schedule
+      target_type: null
+    constraints:
+      time: null
+      message_time: null
+      as_of: null
+      status: current
+      sources: []
+      domain: personal
+    answer_shape: value
+    expansions:
+    - reading group
+    - meets
+    - monthly
+  must_say:
+  - second Thursday|2nd Thursday
+  note: Changed from the first Thursday in October.
+- id: P7
+  plan:
+    question: What should I know before Claire visits?
+    mentions:
+    - text: Claire
+      type: person
+      role: subject
+    ask:
+      what: important things about Claire for her visit (allergies, preferences, dates)
+      relation: null
+      attribute: null
+      target_type: null
+    constraints:
+      time: null
+      message_time: null
+      as_of: null
+      status: any
+      sources: []
+      domain: personal
+    answer_shape: summary
+    expansions:
+    - visit
+    - allergy
+    - diet
+    - preferences
+    - staying
+    - coming
+  must_say:
+  - peanut
+  - Leo
+- id: P8
+  plan:
+    question: Who do I know at Loomwork?
+    mentions:
+    - text: Loomwork
+      type: organization
+      role: subject
+    - text: me
+      type: person
+      role: context
+    ask:
+      what: people who work there
+      relation: works_at
+      attribute: null
+      target_type: person
+    constraints:
+      time: null
+      message_time: null
+      as_of: null
+      status: current
+      sources: []
+      domain: personal
+    answer_shape: list
+    expansions: []
+  must_say:
+  - Theo
+  - Raj
+  must_cite:
+  - Theo -works_at-> Loomwork
+  - Raj Mehta -works_at-> Loomwork
+- id: P9
+  plan:
+    question: Where is Theo from?
+    mentions:
+    - text: Theo
+      type: person
+      role: subject
+    ask:
+      what: his hometown or origin
+      relation: lives_in
+      attribute: null
+      target_type: place
+    constraints:
+      time: null
+      message_time: null
+      as_of: null
+      status: any
+      sources: []
+      domain: personal
+    answer_shape: value
+    expansions:
+    - grew up
+    - hometown
+    - born
+    - from
+  must_say:
+  - Dallas
+  note: The Austin claim was withdrawn (never true).
+- id: P10
+  plan:
+    question: How is Priya connected to Northwind?
+    mentions:
+    - text: Priya
+      type: person
+      role: subject
+    - text: Northwind
+      type: organization
+      role: object
+    ask:
+      what: her connection to Northwind
+      relation: null
+      attribute: null
+      target_type: null
+    constraints:
+      time: null
+      message_time: null
+      as_of: null
+      status: any
+      sources: []
+      domain: null
+    answer_shape: summary
+    expansions:
+    - works at
+    - client
+    - joining
+    - offer
+  must_say:
+  - Dana
+  note: Priya knows Dana Whitfield (MBA at CU), who works at Northwind.
+- id: T1
+  plan:
+    question: When did I last see Dev?
+    mentions:
+    - text: Dev
+      type: person
+      role: subject
+    - text: me
+      type: person
+      role: context
+    ask:
+      what: most recent time I met Dev
+      relation: encountered
+    constraints:
+      time:
+        to: '2026-10-17'
+      status: any
+    answer_shape: value
+    expansions:
+    - met
+    - saw
+    - caught up
+    - hung out
+  must_say:
+  - 09-15|Sep 15|September 15
+  note: Last basketball with Dev.
+- id: T2
+  plan:
+    question: What's coming up with Claire?
+    mentions:
+    - text: Claire
+      type: person
+      role: subject
+    - text: me
+      type: person
+      role: context
+    ask:
+      what: upcoming plans/events involving Claire
+    constraints:
+      time:
+        from: '2026-10-17'
+      status: any
+    answer_shape: list
+    expansions:
+    - plans
+    - visit
+    - trip
+    - coming
+    - upcoming
+  must_say:
+  - Walt|90
+  - Thanksgiving|11-26|Nov 26|November 26
+- id: T3
+  plan:
+    question: When is the next book club?
+    mentions:
+    - text: book club
+      type: group
+      role: subject
+    ask:
+      what: date of the next book club meeting
+    constraints:
+      time:
+        from: '2026-10-17'
+      status: any
+    answer_shape: value
+    expansions:
+    - book group
+    - reading group
+    - meeting
+    - schedule
+  must_say:
+  - 11-12|Nov 12|November 12
+  note: Second Thursday of November (projected from the new pattern).
+- id: T4
+  plan:
+    question: How often do we play basketball?
+    mentions:
+    - text: basketball
+      type: group
+      role: subject
+    - text: me
+      type: person
+      role: context
+    ask:
+      what: how often we play basketball (frequency)
+    constraints:
+      status: any
+      event_kinds:
+      - encounter
+    answer_shape: summary
+    expansions:
+    - hoops
+    - Tuesday night basketball league
+    - pickup
+    - game
+  must_say:
+  - Tuesday
+- id: T5
+  plan:
+    question: Where did I use to work?
+    mentions:
+    - text: me
+      type: person
+      role: subject
+    ask:
+      what: my former employers
+      relation: works_at
+    constraints:
+      time: null
+      status: ended
+      domain: personal
+    answer_shape: list
+    expansions:
+    - old job
+    - previous job
+    - former employer
+  must_say:
+  - Northwind
+- id: T6
+  plan:
+    question: What did I do in September 2026?
+    mentions:
+    - text: me
+      type: person
+      role: subject
+    ask:
+      what: what I did that month
+      relation: null
+    constraints:
+      time:
+        from: '2026-09-01'
+        to: '2026-09-30'
+      status: any
+      domain: personal
+    answer_shape: timeline
+    expansions:
+    - met
+    - saw
+    - went
+  must_say:
+  - book club|Lena
+  - basketball|hoops
+  - Smile Studio|cleaning|dentist
+- id: C1Q
+  plan:
+    question: Where does Priya work?
+    mentions:
+    - text: Priya
+      type: person
+      role: subject
+    ask:
+      what: her employer
+      relation: works_at
+      target_type: organization
+    constraints:
+      status: current
+      domain: personal
+    answer_shape: value
+    expansions:
+    - job
+    - employer
+    - company
+  must_say:
+  - Acme|Globex
+- id: C2Q
+  plan:
+    question: Who do I know at Loomwork?
+    mentions:
+    - text: Loomwork
+      type: organization
+      role: subject
+    - text: me
+      type: person
+      role: context
+    ask:
+      what: people who work there
+      relation: works_at
+      target_type: person
+    constraints:
+      status: current
+      domain: personal
+    answer_shape: list
+    expansions: []
+  must_say:
+  - Theo
+- id: C4Q
+  plan:
+    question: Who is in the running club?
+    mentions:
+    - text: running club
+      type: group
+      role: subject
+    ask:
+      what: its members
+      relation: member_of
+      target_type: person
+    constraints:
+      status: current
+      domain: personal
+    answer_shape: list
+    expansions:
+    - runners
+    - run club
+    - running group
+  must_say:
+  - Sam
+- id: C5Q
+  plan:
+    question: Where does Dana Whitfield work?
+    mentions:
+    - text: Dana Whitfield
+      type: person
+      role: subject
+    ask:
+      what: her employer
+      relation: works_at
+      target_type: organization
+    constraints:
+      status: current
+      domain: personal
+    answer_shape: value
+    expansions:
+    - job
+    - employer
+    - company
+  must_say:
+  - Northwind
+- id: K3
+  plan:
+    question: When is the next book club?
+    mentions:
+    - text: book club
+      type: group
+      role: subject
+    ask:
+      what: date of the next book club meeting
+    constraints:
+      time:
+        from: '2026-10-17'
+      status: any
+    answer_shape: value
+    expansions:
+    - book group
+    - reading group
+    - meeting
+    - schedule
+  must_say:
+  - 11-12|Nov 12|November 12
+  - 7pm|19:00|7 pm
+  note: 'After K2: the schedule rule gives the time.'
+- id: K4
+  plan:
+    question: What's coming up with Claire?
+    mentions:
+    - text: Claire
+      type: person
+      role: subject
+    - text: me
+      type: person
+      role: context
+    ask:
+      what: upcoming plans/events involving Claire
+    constraints:
+      time:
+        from: '2026-10-17'
+      status: any
+    answer_shape: list
+    expansions:
+    - plans
+    - visit
+    - trip
+    - coming
+    - upcoming
+  must_say:
+  - 12-24|Dec 24|December 24
+  - cancel
+  must_not_say: []
+  note: 'After K1: Thanksgiving cancelled, moved to Dec 24.'
+corrections:
+- id: K1
+  ask_first: T2
+  owner_said: Thanksgiving with Claire got cancelled — they're coming on December 24 instead.
+  operations:
+  - op: event_status
+    event_id: '@event 2026-11-26 *'
+    status: cancelled
+  - op: add_event
+    kind: visit
+    title: Claire and the kids visiting
+    occurred_on: '2026-12-24'
+    status: planned
+    participants:
+    - '@me'
+    - '@Claire'
+    - '@Ava'
+    - '@Leo'
+  then:
+    events:
+    - 2026-11-26 * with Claire | cancelled
+    - 2026-12-24 * with Claire | planned
+  ask_after:
+  - K4
+- id: K2
+  owner_said: Book club is on the second Thursday of the month at 7pm, at Lena's.
+  operations:
+  - op: add_series
+    title: Book club
+    kind: meeting
+    rule: 'monthly: 2nd thu 19:00'
+    participants:
+    - '@me'
+    - '@Lena'
+    place_id: '@Lena''s place'
+    context_id: '@book club'
+  then: {}
+  ask_after:
+  - K3
+- id: C1
+  ask_first: C1Q
+  owner_said: She's leaving Acme when she starts at Globex in November.
+  operations:
+  - op: end_fact
+    link_id: '@fact Priya Raman -works_at-> Acme'
+    ended: 2026-11
+  then:
+    facts:
+    - Priya Raman -works_at-> Acme | to 2026-11
+    - Priya Raman -works_at-> Globex | from 2026-11
+- id: C2
+  ask_first: C2Q
+  owner_said: The Theo at Loomwork is not my basketball friend Theo — they're different people.
+  note: 'A test premise (the notes suggest one Theo): the owner''s word wins, Theo is split.'
+  operations:
+  - op: not_same
+    a: '@from ~Theo -works_at-> Loomwork'
+    b: '@from ~Theo -member_of-> ~basketball'
+  then:
+    facts:
+    - ~Theo -works_at-> Loomwork
+    - ~Theo -member_of-> ~basketball
+- id: C3
+  owner_said: Dev isn't left-handed — he's right-handed. I mixed him up with someone else.
+  operations:
+  - op: set_detail
+    node_id: '@Dev'
+    key: handedness
+    value: right-handed
+  then:
+    details:
+    - Dev.handedness ~ right-handed
+    no_details:
+    - Dev.handedness ~ left
+- id: C4
+  ask_first: C4Q
+  owner_said: Sam Okafor quit the running club in October.
+  operations:
+  - op: end_fact
+    link_id: '@fact Sam Okafor -member_of-> ~running club'
+    ended: 2026-10
+  then:
+    facts:
+    - Sam Okafor -member_of-> ~running club | ended, to 2026-10
+- id: C5
+  ask_first: C5Q
+  owner_said: Dana doesn't work at Northwind.
+  note: 'Unclear whether never true or no longer: the owner is asked, nothing changes yet.'
+  operations:
+  - op: ask_owner
+    question: Did Dana use to work at Northwind and has since left, or was that never right?
+  then:
+    facts:
+    - Dana Whitfield -works_at-> Northwind | current
+- id: C7
+  owner_said: Claire's birthday is March 15, not March 14.
+  operations:
+  - op: set_detail
+    node_id: '@Claire'
+    key: birthday
+    value: March 15
+  then:
+    details:
+    - Claire.birthday ~ March 15
+- id: C8
+  ask_first: P1
+  owner_said: The facts are right, but lead with basketball — that's how we met.
+  operations:
+  - op: answer_only
+    why: Facts are correct; the answer should lead with basketball (the Tuesday night league), which is how the owner met
+      Dev, before his job.
+  then:
+    facts:
+    - Dev -member_of-> ~basketball
+- id: C9
+  owner_said: Devin is Dev — same person.
+  operations:
+  - op: same
+    keep: '@Dev'
+    drop: '@Devin'
+  then:
+    same:
+    - - Dev
+      - Devin

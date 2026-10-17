@@ -22,23 +22,9 @@ USER = "samples"
 
 
 def _items() -> list[dict]:
-    out = []
-    for f in sorted((SAMPLES / "business").glob("*.txt")):
-        raw = f.read_text()
-        header = raw.partition("\n\n")[0]
-        m = re.search(r"thread started (\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?", header)
-        src = re.search(r"source: slack (\S+) / (\S+)", header)
-        out.append({"title": f.stem, "channel": "slack", "text": raw.strip(),
-                    "received_at": f"{m.group(1)}T{m.group(2) or '12:00'}:00+00:00",
-                    "external_id": f"{src.group(1)}/{src.group(2)}" if src else f.stem,
-                    "context_ref": f"{src.group(1)}/{src.group(2)}" if src else None})
-    raw = (SAMPLES / "personal" / "notes.txt").read_text()
-    for block in re.split(r"\n(?=--- \d+ \|)", raw):
-        m = re.match(r"--- (\d+) \| received (\S+) \| channel (\S+)\n(.*)", block.strip(), re.S)
-        if m:
-            out.append({"title": f"note_{m.group(1)}", "channel": m.group(3), "text": m.group(4).strip(),
-                        "received_at": f"{m.group(2)}T18:00:00+00:00", "external_id": f"note_{m.group(1)}"})
-    return sorted(out, key=lambda i: (i["received_at"], i["title"]))
+    from kb.quality import samples
+    return sorted([*samples.load(SAMPLES / "business"), *samples.load(SAMPLES / "personal" / "notes.txt")],
+                  key=lambda i: (i["received_at"], i["title"]))
 
 
 def _state_path():

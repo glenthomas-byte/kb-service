@@ -258,7 +258,14 @@ agent (needs the owner's Claude account). Tests: 90.
 
 ## Phase 9 — Quality ◐
 - ☑ 0. Specified in full (plan Phase 9, 9.1–9.9); choices in D-035, all 5 accepted
-- ☐ 1–5. See plan 9.8
+- ☑ 1. Expectations (`kb/quality/expect.py`): YAML sets checked by a loader that refuses badly written ones
+  (syntax, unknown types / relations, unknown messages, breakdowns with warnings, duplicate ids, missing questions).
+  Checks: entries, facts (status, dates, details, either direction), details, says (wording-tolerant), same /
+  different / asks-same, events, nothing-stored; questions (key points, must-not, citations); corrections with
+  operations naming entries (@Name, @fact, @from, @event). Personal set in the repo (`quality/personal/`: the 27
+  fictional notes, 99 message checks, 22 questions incl. timeline, 10 corrections); business set outside the repo
+  (`samples/quality/`: 55 checks, 10 questions, 1 correction). Sample reading shared (`kb/quality/samples.py`) (14 tests)
+- ☐ 2–5. See plan 9.8
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors ·

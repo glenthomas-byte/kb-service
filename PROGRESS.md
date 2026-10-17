@@ -233,7 +233,11 @@ agent (needs the owner's Claude account). Tests: 90.
   `identity_reminders` (weekly: suspected duplicates unanswered 14 days → flagged reminder, first on the owner's
   list, once a month) and `promote_details` (weekly: free-form details on ≥ 5 entries of a type → one suggestion,
   never repeated). Live on `samples`: "notes" on 13 tables suggested (4 tests)
-- ☐ 2–5. See plan 10.5
+- ☑ 2. Monthly close-out (`kb/jobs/close_month.py`, job checked daily): months older than this month and the last
+  → yearly summaries (people's `encounter_summary`, following merges) and the month's events (all versions)
+  compressed into the archive; late events folded in on the next run; idempotent; events and answers identical
+  before and after. Live on `samples`: August closed, 13 timeline items before and after (3 tests)
+- ☐ 3–5. See plan 10.5
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 9 Quality ·

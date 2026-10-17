@@ -151,6 +151,13 @@ def feed_read(since_seq: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=
     return misc.feed_read(user, since_seq, limit, area)
 
 
+@router.get("/correction_schema", operation_id="correction_schema", openapi_extra=RO,
+            summary="How to turn the owner's correction into operations for correct: format, operations, examples")
+def correction_schema(user: str = Depends(current_user)) -> dict[str, Any]:
+    from kb.correct import changes
+    return changes.schema_for(user)
+
+
 @router.get("/query_schema", operation_id="query_schema", openapi_extra=RO,
             summary="How to break a question down for ask_structured / retrieve: format, vocabulary, examples")
 def query_schema(user: str = Depends(current_user)) -> dict[str, Any]:

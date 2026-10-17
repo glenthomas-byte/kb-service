@@ -171,7 +171,11 @@ agent (needs the owner's Claude account). Tests: 90.
 
 ## Phase 6 — Corrections ◐
 - ☑ 0. Specified in full (plan Phase 6, 6.1–6.8); choices for review in D-032
-- ☐ 1–5. See plan 6.7
+- ☑ 1. Correction operations (`kb/correct/changes.py`): retract_fact, end_fact, add_fact, set_detail,
+  remove_detail, confirm_claim, not_same, same, split, answer_only, ask_owner (alone); checks — ids exist, a fact
+  must belong to an entry involved (the answer's or one named), types / directions / dates, claims really
+  unconfirmed, same-type merges, split facts belong to the entry; `correction_schema` tool with examples (4 tests)
+- ☐ 2–5. See plan 6.7
 
 ## Later phases (summaries in the plan, Appendix A)
 7 Timeline · 8 Connectors · 9 Quality ·

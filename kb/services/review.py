@@ -216,6 +216,7 @@ class ConfirmOut(BaseModel):
     claim_link_ids: list[str] = Field(default_factory=list)
     confirmed_claims: list[dict] = Field(default_factory=list)
     reinforced_link_ids: list[str] = Field(default_factory=list)
+    replaced_attributes: list[dict] = Field(default_factory=list)
 
 
 def _archive_sources(c: UserCtx, source_ids: list[str], proposal_id: str | None, by: str,
@@ -327,7 +328,7 @@ def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, 
                "closed_link_ids": a.closed_link_ids, "retracted_link_ids": a.retracted_link_ids,
                "ref_ids": a.ref_ids, "added_attributes": a.added_attributes, "attribute_claims": a.attribute_claims,
                "claim_link_ids": a.claim_link_ids, "confirmed_claims": a.confirmed_claims,
-               "reinforced_link_ids": a.reinforced_link_ids}
+               "reinforced_link_ids": a.reinforced_link_ids, "replaced_attributes": a.replaced_attributes}
     done = p.model_copy(update={"status": final_status, "decided_at": now, "decided_by": by, "flags": a.flags,
                                 "edits": edits.model_dump(exclude_defaults=True) if edits else None, "outcome": outcome})
     a.cs.proposals_update = [done]
@@ -579,6 +580,7 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
     source = p.source_ids[0] if p.source_ids else None
     pv = Provenance(source_id=source or uuid7(), recorded_at=now, recorded_by="user", evidence=f"undone: {p.id}")
     ids = {*o.get("created_entity_ids", []), *o.get("ref_ids", {}).values(), *o.get("added_attributes", {}),
+           *(x["node_id"] for x in o.get("replaced_attributes", [])),
            *(x["node_id"] for x in o.get("attribute_claims", [])),
            *(x["node_id"] for x in o.get("confirmed_claims", []) if x.get("node_id"))}
     ents: dict[str, Entity] = {}
@@ -624,6 +626,16 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
             e.attributes.pop(k, None)
             e.free_attributes.pop(k, None)
             out.removed_attributes.append(f"{e.name}.{k}")
+    for ra in o.get("replaced_attributes", []):                          # the owner's corrections: old value back
+        e = ents.get(ra["node_id"])
+        if e is None:
+            continue
+        k = ra["attribute"]
+        hist = e.free_attributes.get("_history", {}).get(k, [])
+        if hist and hist[-1].get("by") == p.id:
+            hist.pop()
+        (e.free_attributes if k in e.free_attributes else e.attributes)[k] = ra["old"]
+        out.removed_attributes.append(f"{e.name}.{k} (back to {ra['old']!r})")
     for ac in o.get("attribute_claims", []):
         e = ents.get(ac["node_id"])
         if e and e.claims and ac["attribute"] in e.claims:
@@ -676,7 +688,8 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
     touched = [e.model_copy(update={"updated_at": now}) for e in ents.values()
                if e.id in {*o.get("added_attributes", {}), *out.hidden_entity_ids,
                            *(x["node_id"] for x in o.get("attribute_claims", [])),
-                           *(x["node_id"] for x in o.get("confirmed_claims", []) if x.get("attribute"))}]
+                           *(x["node_id"] for x in o.get("confirmed_claims", []) if x.get("attribute")),
+                           *(x["node_id"] for x in o.get("replaced_attributes", []))}]
     done = p.model_copy(update={"status": "undone", "decided_at": now, "decided_by": by})
     _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=touched,
                          links_upsert=list(links.values()), proposals_update=[done, *children],

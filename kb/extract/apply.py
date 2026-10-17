@@ -55,6 +55,8 @@ class Applied:
     claim_link_ids: list[str] = field(default_factory=list)            # facts stored as unconfirmed claims
     confirmed_claims: list[dict] = field(default_factory=list)         # claims another message confirmed
     reinforced_link_ids: list[str] = field(default_factory=list)       # known facts this message stated again
+    replaced_attributes: list[dict] = field(default_factory=list)      # the owner's own corrections {node_id, attribute,
+                                                                       # old, new}
 
 
 def apply_edits(p: Proposal, edits: ProposalEdits | None) -> Proposal:
@@ -183,8 +185,9 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                     changed = True
                 elif current == v:
                     continue
-                elif p.kind == "correction":                            # the owner's correction replaces the value
-                    _replace_attribute(e, k, v, now, p.id)
+                elif p.kind == "correction" or ("owner_note" in p.flags and k not in pe.claim_attributes):
+                    _replace_attribute(e, k, v, now, p.id)              # the owner's own correction: applied (D-030 9)
+                    out.replaced_attributes.append({"node_id": e.id, "attribute": k, "old": current, "new": v})
                     changed = True
                 elif any(cl.value == v for cl in (e.claims or {}).get(k, [])):
                     _replace_attribute(e, k, v, now, p.id)              # a second message confirms the claim

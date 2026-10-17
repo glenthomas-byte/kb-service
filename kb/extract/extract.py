@@ -278,10 +278,12 @@ def to_proposal(task: LLMTask, result: dict) -> Proposal:
     events = [ProposedEvent(occurred_on=ev["occurred_on"], when_text=ev["when_text"], participants=ev["participants"],
                             context_ref=ev["context_ref"]) for ev in result["events"] if ev["occurred_on"]]
     conf = min([l.confidence for l in links], default=1.0)
+    src = task.input["source"]
+    own = src["channel"] == "chat" and (not src.get("author") or (me and src["author"].get("name") == me["name"]))
+    flags = (["no_facts"] if not links and not events and not inv else []) + (["owner_note"] if own else [])
     return Proposal(id=uuid7(), kind="extraction", origin="message", source_ids=[sid], entities=ents, links=links,
                     invalidations=inv, proposed_events=events, confidence=conf, created_at=timeutil.now_utc(),
-                    prompt_version=task.prompt_version, model=task.model, executor=task.executor,
-                    flags=["no_facts"] if not links and not events and not inv else [])
+                    prompt_version=task.prompt_version, model=task.model, executor=task.executor, flags=flags)
 
 
 def on_done(user_id: str, task: LLMTask) -> list[LLMTask]:

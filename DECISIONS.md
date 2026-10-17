@@ -279,6 +279,10 @@ claims) · **Date:** 2026-10-16 · **Plan:** Phase 4
 6. `undo_proposal` undoes an automatically stored extraction as a whole (non-destructive). **Accepted 2026-10-16.**
 7. Entity summaries are rebuilt from a template, no AI, until a server executor exists. **Accepted 2026-10-16.**
 8. `propose_facts` lets a client submit facts it found itself, through the same checks. **Accepted 2026-10-16.**
+9. **The owner's own corrections apply at once** (added after the samples re-run): a changed detail quoted from the
+   owner's own note (a typed chat message with no other sender) replaces the value, the old one moving to history
+   (undo restores it). Corrections in other people's messages still become claims; hedged notes still make claims.
+   Retractions of facts ("never true") still wait (D-015). **Accepted 2026-10-16.**
 
 ---
 

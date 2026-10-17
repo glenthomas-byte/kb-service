@@ -227,3 +227,32 @@ def test_switching_auto_confirm_off_keeps_whole_proposals_waiting(user, world, m
     review.save_proposal(user, p)
     extract.after_resolution(user, p)
     assert [x.id for x in review.pending(user).proposals] == [p.id]
+
+
+def test_owners_own_corrections_apply_at_once(user, world):
+    """D-030 item 9: 'Actually Theo moved from Dallas, not Austin' in the owner's own note replaces the value."""
+    e, _ = world
+    theo = ProposedEntity(ref=e["theo"].id, type="person", name="Theo Brooks", attributes={"city": "Dallas"},
+                          resolution=Resolution(decision="match", matched_id=e["theo"].id))
+    out = run(user, entities=[theo], flags=["owner_note"])
+    t = node(user, e["theo"].id)
+    assert t.free_attributes["city"] == "Dallas" and t.claims is None and review.pending(user).proposals == []
+    assert t.free_attributes["_history"]["city"][0]["value"] == "Austin"
+    review.undo_proposal(user, out["proposal_id"])
+    assert node(user, e["theo"].id).free_attributes["city"] == "Austin"
+
+
+def test_owner_note_is_recognised(user, world):
+    from kb.extract import extract
+    from kb.tasks.models import LLMTask
+    from tests.conftest import NOW as now
+    base = {"source": {"id": "01a14648-da2e-7255-9722-de4f676ef53f", "channel": "chat", "author": None,
+                       "reference_date": {"date": "2026-10-16", "weekday": "Friday"}, "text": "x"},
+            "me": None, "candidates": []}
+    mk = lambda inp: LLMTask(id=uuid7(), user_id=user, kind="extract", instructions="", prompt_version="1",
+                             input=inp, output_schema={}, parent_ref={"source_ids": [inp["source"]["id"]]},
+                             created_at=now)
+    empty = {"entities": [], "links": [], "invalidations": [], "events": [], "no_facts_reason": "x"}
+    assert "owner_note" in extract.to_proposal(mk(base), empty).flags
+    slack = {**base, "source": {**base["source"], "channel": "slack", "author": {"name": "Ana"}}}
+    assert "owner_note" not in extract.to_proposal(mk(slack), empty).flags

@@ -136,7 +136,8 @@ def held_proposals(user_id: str, p: Proposal, held: list[dict], outcome: dict) -
         made.append(Proposal(id=uuid7(), kind="claim", target={"link_id": lid, "node_id": _from_of(c, lid, ids)},
                              flags=["claim"], **base))
     for ac in outcome.get("attribute_claims", []):
-        made.append(Proposal(id=uuid7(), kind="claim", target=dict(ac), flags=["claim", "attribute_change"], **base))
+        made.append(Proposal(id=uuid7(), kind="claim", target={k: v for k, v in ac.items() if k != "new"},
+                             flags=["claim", "detail" if ac.get("new") else "attribute_change"], **base))
     return made
 
 

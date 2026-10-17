@@ -35,6 +35,12 @@ _KV = {"type": "array", "maxItems": 30, "items": {
     "type": "object", "additionalProperties": False, "required": ["key", "value"],
     "properties": {"key": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
                    "value": {"type": "string", "maxLength": 500}}}}
+_KV_E = {"type": "array", "maxItems": 30, "items": {                # entity details: with the quote that states them
+    "type": "object", "additionalProperties": False, "required": ["key", "value"],
+    "properties": {"key": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
+                   "value": {"type": "string", "maxLength": 500},
+                   "evidence": {"type": ["string", "null"], "maxLength": 300,
+                                "description": "an exact quote from the message that states this detail"}}}}
 _DATE = {"type": ["string", "null"], "pattern": r"^\d{4}(-\d{2}(-\d{2})?)?$"}
 _WHEN = {"type": ["string", "null"], "maxLength": 80,
          "description": "the exact words in the message that gave the date, e.g. 'next Monday'"}
@@ -52,7 +58,7 @@ OUTPUT_SCHEMA = {
                 "type": {"type": "string", "maxLength": 40},
                 "name": {"type": "string", "minLength": 1, "maxLength": 300},
                 "aliases": {"type": "array", "items": {"type": "string", "maxLength": 300}, "maxItems": 20},
-                "attributes": _KV,
+                "attributes": _KV_E,
                 "possible_same_as": {"type": "array", "items": {"type": "string"}, "maxItems": 5},
                 "same_as_reason": {"type": ["string", "null"], "maxLength": 300}}}},
         "links": {"type": "array", "maxItems": 80, "items": {
@@ -245,7 +251,9 @@ def to_proposal(task: LLMTask, result: dict) -> Proposal:
         else:
             res = Resolution(decision="new")
         ents.append(ProposedEntity(ref=e["ref"], type=e["type"], name=e["name"], aliases=e["aliases"],
-                                   attributes={a["key"]: a["value"] for a in e["attributes"]}, resolution=res))
+                                   attributes={a["key"]: a["value"] for a in e["attributes"]}, resolution=res,
+                                   attribute_evidence={a["key"]: a["evidence"] for a in e["attributes"]
+                                                       if a.get("evidence")}))
     # candidate ids used directly as link ends (without an entities entry) become matches
     cand = {c["id"]: c for c in task.input["candidates"]}
     if me:

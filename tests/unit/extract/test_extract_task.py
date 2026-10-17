@@ -100,7 +100,8 @@ def test_result_becomes_a_proposal_that_can_be_confirmed(user, world):
                  "participants": [me, e["dev"].id], "context_ref": None}])
     r = task_svc.submit_task(user, t.id, result, model="claude-test")
     assert r.status == "done"
-    assert review.pending(user).proposals == []                                     # ordinary facts: stored at once
+    [claim] = review.pending(user).proposals                                         # ordinary facts: stored at once;
+    assert claim.kind == "claim" and claim.flags == ["claim", "detail"]              # the unquoted age waits
     [p] = [x for x in review._all_proposals(context.ctx(user)) if x.kind == "extraction"]
     assert p.status == "auto_applied" and p.decided_by == "auto"
     full = review.get_proposal(user, p.id).proposal
@@ -111,7 +112,7 @@ def test_result_becomes_a_proposal_that_can_be_confirmed(user, world):
     out = review.confirm(user, p.id)                                                 # repeat: same outcome
     kp = KnowledgePaths.for_user(user)
     arjun = nodes.load_node(kp, next(i for i in out.created_entity_ids if nodes.load_node(kp, i).name == "Arjun Patel"))
-    assert arjun.aliases == ["Arjun"] and arjun.free_attributes == {"age": "6"}   # not in the person schema
+    assert arjun.aliases == ["Arjun"] and arjun.claims["age"][0].value == "6"   # no quote ("I think"): a claim
     dev = nodes.load_node(kp, e["dev"].id)
     assert any(l.type == "related_to" and l.to_id == arjun.id for l in dev.links)
 

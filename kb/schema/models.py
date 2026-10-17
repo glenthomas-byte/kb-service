@@ -228,6 +228,8 @@ class ProposedEntity(Model):
     aliases: list[str] = []
     attributes: dict[str, Any] = {}
     resolution: Resolution
+    attribute_evidence: dict[str, str] = {}    # detail → the quote that states it
+    claim_attributes: list[str] = []           # details without a verifiable quote: stored as claims (Phase 4.4)
 
 
 class ProposedLink(Model):

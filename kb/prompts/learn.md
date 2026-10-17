@@ -1,6 +1,6 @@
 ---
 name: learn
-version: 1.0.0
+version: 1.1.0
 model_hint: large
 adapted_from: extract.md 1.0.0 + D-021 (learn from answers)
 ---
@@ -33,8 +33,9 @@ Return:
    - Full names for people when known, full dotted paths for tables; nicknames and short forms in `aliases`.
    - `type` from `schema.entity_types`; if none fits, give the best new type name (it will wait for the owner's
      approval).
-   - `attributes`: `{key, value}` pairs, lowercase_snake_case keys, string values (job, title, definition,
-     statement, schedule, city, …). A different value for an attribute a candidate already has is fine — the
+   - `attributes`: `{key, value, evidence}`, lowercase_snake_case keys, string values (job, title, definition,
+     statement, schedule, city, …); `evidence` = an exact quote from the message that states the detail (a detail
+     without a quote found in the message is kept only as an unconfirmed claim). A different value for an attribute a candidate already has is fine — the
      memory keeps both until one is confirmed.
    - Every new entity must be used by a link or an event; otherwise put the information in an attribute.
 2. `links`: facts between two entities, `from_ref` / `to_ref` = refs or candidate ids, `type` from

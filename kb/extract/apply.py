@@ -126,10 +126,17 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
             if t not in schema.entity_types:
                 raise KbError("validation", f"entity {pe.name!r}: unknown type {pe.type!r}",
                               "approve the type with schema_propose first, or edit the type")
+            sure = {k: v for k, v in pe.attributes.items() if k not in pe.claim_attributes}
             e = Entity(id=uuid7(), type=t, name=pe.name, aliases=[a for a in dict.fromkeys(pe.aliases) if a != pe.name],
-                       attributes=dict(pe.attributes),
+                       attributes=sure,
                        schema_version=schema.schema_version, created_at=now, updated_at=now, provenance=[prov()])
             out.created_entity_ids.append(e.id)
+            for k in pe.claim_attributes:                           # details without a quote: claims
+                if k in pe.attributes:
+                    e.claims = {**(e.claims or {}), k: [AttributeClaim(value=pe.attributes[k], source_id=source,
+                                                                       recorded_at=now, proposal_id=p.id)]}
+                    out.attribute_claims.append({"node_id": e.id, "attribute": k, "value": pe.attributes[k],
+                                                 "new": True})
             r = pe.resolution                                       # Phase 4.5: what the duplicate check said
             for other in r.suspected_same_as:
                 idents.append(IdentityLink(id=uuid7(), a_id=e.id, b_id=other, relation="same_as",
@@ -155,8 +162,22 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                 e.aliases = [*e.aliases, *new_aliases]
                 changed = True
             for k, v in pe.attributes.items():
+                if k == "suggested_type":
+                    continue
                 current = e.attributes.get(k, e.free_attributes.get(k))
-                if current is None:
+                if current is None and k in pe.claim_attributes:        # no quote: a claim, not the value
+                    if not any(cl.value == v for cl in (e.claims or {}).get(k, [])):
+                        e.claims = {**(e.claims or {}), k: [*(e.claims or {}).get(k, []), AttributeClaim(
+                            value=v, source_id=source, recorded_at=now, proposal_id=p.id)]}
+                        out.attribute_claims.append({"node_id": e.id, "attribute": k, "value": v, "new": True})
+                        changed = True
+                    continue
+                if current is None and any(cl.value == v for cl in (e.claims or {}).get(k, [])):
+                    _replace_attribute(e, k, v, now, p.id)              # a quoted detail confirms its claim
+                    out.confirmed_claims.append({"node_id": e.id, "attribute": k, "value": v})
+                    out.added_attributes.setdefault(e.id, []).append(k)
+                    changed = True
+                elif current is None:
                     e.attributes[k] = v
                     out.added_attributes.setdefault(e.id, []).append(k)
                     changed = True

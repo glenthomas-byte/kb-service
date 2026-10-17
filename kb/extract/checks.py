@@ -226,6 +226,20 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
         keep_ev.append(ev)
     p.proposed_events = keep_ev
 
+    # 2b. details need a quote too (owner, Phase 4 step 7): without one found in the message they become claims
+    for pe in p.entities:
+        for k in pe.attributes:
+            if k == "suggested_type":
+                continue
+            q = pe.attribute_evidence.get(k)
+            if not q or not is_quote(q, text):
+                pe.claim_attributes.append(k)
+                note(f"entity {pe.ref}", "detail_without_quote", "claim",
+                     f"{k}: {'no quote given' if not q else 'quote not found: ' + repr(q[:60])} — stored as a claim")
+            elif hedged(q, text):
+                pe.claim_attributes.append(k)
+                note(f"entity {pe.ref}", "hedged", "claim", f"{k}: the message hedges — stored as a claim")
+
     # 5. entities used by nothing
     used = {r for l in p.links for r in (l.from_ref, l.to_ref)} | \
         {r for ev in p.proposed_events for r in [*ev.participants, ev.context_ref] if r}

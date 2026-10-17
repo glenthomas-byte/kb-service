@@ -143,3 +143,13 @@ def test_reference_date_is_the_users_day_not_utc():
     evening_in_denver = datetime(2026, 10, 17, 1, 30, tzinfo=timezone.utc)          # Fri 16 Oct, 7:30 pm MDT
     assert timeutil.local_date(evening_in_denver, "America/Denver") == date(2026, 10, 16)
     assert timeutil.local_date(evening_in_denver, "Europe/London") == date(2026, 10, 17)
+
+
+def test_details_need_a_quote_or_become_claims(schema):
+    text = "Theo is a nurse. I think he is 34."
+    theo = ent("t", "person", "Theo Brooks", decision="match", matched=THEO,
+               attributes={"job": "nurse", "age": "34", "city": "Dallas"},
+               attribute_evidence={"job": "Theo is a nurse", "age": "he is 34"})
+    p = checks.run(prop(entities=[theo]), _input(text), schema)
+    assert sorted(p.entities[0].claim_attributes) == ["age", "city"]       # hedged; no quote
+    assert {(n.rule, n.action) for n in p.notes} == {("hedged", "claim"), ("detail_without_quote", "claim")}

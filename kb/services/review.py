@@ -579,7 +579,8 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
     source = p.source_ids[0] if p.source_ids else None
     pv = Provenance(source_id=source or uuid7(), recorded_at=now, recorded_by="user", evidence=f"undone: {p.id}")
     ids = {*o.get("created_entity_ids", []), *o.get("ref_ids", {}).values(), *o.get("added_attributes", {}),
-           *(x["node_id"] for x in o.get("attribute_claims", []))}
+           *(x["node_id"] for x in o.get("attribute_claims", [])),
+           *(x["node_id"] for x in o.get("confirmed_claims", []) if x.get("node_id"))}
     ents: dict[str, Entity] = {}
     for i in ids:
         try:
@@ -644,16 +645,38 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
                                      "outcome": {"undone_with": p.id}})
                 for q in _all_proposals(c) if q.parent_id == p.id and q.status == "open"]
     unconfirmed = {x["link_id"] for x in o.get("confirmed_claims", []) if x.get("link_id")}
+    details = {(x["node_id"], x["attribute"], str(x["value"])) for x in o.get("confirmed_claims", [])
+               if x.get("attribute")}
     reopened = [q.model_copy(update={"status": "open", "decided_at": None, "decided_by": None, "outcome": None})
                 for q in _all_proposals(c) if q.kind == "claim" and q.status == "superseded"
-                and (q.target or {}).get("link_id") in unconfirmed]          # back on the owner's list
+                and ((q.target or {}).get("link_id") in unconfirmed or
+                     ((q.target or {}).get("node_id"), (q.target or {}).get("attribute"),
+                      str((q.target or {}).get("value"))) in details)]       # back on the owner's list
+    from kb.schema.models import AttributeClaim
+    for q in reopened:                                                     # a detail claim: the claim comes back
+        tg = q.target or {}
+        e = ents.get(tg.get("node_id"))
+        if not tg.get("attribute") or e is None:
+            continue
+        k = tg["attribute"]
+        if k not in o.get("added_attributes", {}).get(e.id, []):          # it had replaced a value: restore it
+            hist = e.free_attributes.get("_history", {}).get(k, [])
+            if hist:
+                old = hist.pop()
+                (e.free_attributes if k in e.free_attributes else e.attributes)[k] = old["value"]
+        e.claims = {**(e.claims or {}), k: [*(e.claims or {}).get(k, []), AttributeClaim(
+            value=tg["value"], source_id=q.source_ids[0] if q.source_ids else uuid7(), recorded_at=now,
+            proposal_id=q.parent_id)]}
+        if e.id not in out.hidden_entity_ids:
+            out.removed_attributes.append(f"{e.name}.{k} (back to a claim)")
     out.withdrawn_proposal_ids = [q.id for q in children]
     if reopened:
         out.notes.append(f"{len(reopened)} claim(s) wait for you again")
     children += reopened
     touched = [e.model_copy(update={"updated_at": now}) for e in ents.values()
                if e.id in {*o.get("added_attributes", {}), *out.hidden_entity_ids,
-                           *(x["node_id"] for x in o.get("attribute_claims", []))}]
+                           *(x["node_id"] for x in o.get("attribute_claims", [])),
+                           *(x["node_id"] for x in o.get("confirmed_claims", []) if x.get("attribute"))}]
     done = p.model_copy(update={"status": "undone", "decided_at": now, "decided_by": by})
     _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, entities_upsert=touched,
                          links_upsert=list(links.values()), proposals_update=[done, *children],

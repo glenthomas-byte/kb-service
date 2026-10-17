@@ -328,7 +328,7 @@ standup / sync → meeting, zoom → call, party / birthday → celebration, …
 
 ## D-034 — Phase 10 specification: background jobs and schema governance
 
-**Status:** pending review (one at a time with the owner) · **Date:** 2026-10-17 · **Plan:** Phase 10, A.14
+**Status:** accepted (all 5 items, reviewed one at a time with the owner) · **Date:** 2026-10-17 · **Plan:** Phase 10, A.14
 
 1. Backups: daily, to a local `backups/` folder beside the service, keeping the last 14, with a weekly automatic
    restore check. **Accepted 2026-10-17** (the folder is a setting, so it can point at a synced location later).
@@ -336,7 +336,7 @@ standup / sync → meeting, zoom → call, party / birthday → celebration, …
 3. A detail the AI keeps using (on ≥ 5 entries of one type) is suggested as a vocabulary addition, for approval. **Accepted 2026-10-17.**
 4. Relations can be widened to new kinds of entry, by approval, like new types. **Accepted 2026-10-17** (suggested automatically when a fact waits only for that).
 5. Months older than the hot window are rolled up into yearly summaries and compressed into the archive (nothing
-   deleted).
+   deleted). **Accepted 2026-10-17.**
 
 Owner's request (same day): plan later a broader layer of **schema priors** — common world knowledge about
 relationships shared by all users (type hierarchy, inverse / symmetric / transitive relations, derived

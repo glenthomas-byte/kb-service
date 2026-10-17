@@ -34,8 +34,8 @@ def world(user, emb):
 
 def test_jobs_run_when_due_and_are_recorded(user, world):
     first = registry.run_due(user, NOW_)
-    assert set(first) == {"identity_reminders", "promote_details"}
-    assert registry.run_due(user, NOW_ + timedelta(days=1)) == {}                 # not due yet
+    assert set(first) == {"close_month", "identity_reminders", "promote_details"}
+    assert set(registry.run_due(user, NOW_ + timedelta(days=1))) == {"close_month"}   # daily; weekly ones not
     assert set(registry.run_due(user, NOW_ + timedelta(days=8))) == set(first)    # weekly
     st = registry.status(user)
     assert st["promote_details"]["outcome"] == "ok" and st["promote_details"]["last_run"]
@@ -66,4 +66,4 @@ def test_a_failing_job_is_recorded_and_the_sweep_runs_jobs(user, world, monkeypa
     assert registry.run(user, "promote_details", NOW_).startswith("failed: ZeroDivisionError")
     assert registry.status(user)["promote_details"]["outcome"] == "failed"
     r = sweep(user, now=NOW_ + timedelta(days=8))
-    assert set(r.jobs_run) == {"identity_reminders", "promote_details"}
+    assert {"identity_reminders", "promote_details"} <= set(r.jobs_run)

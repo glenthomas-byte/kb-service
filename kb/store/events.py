@@ -73,14 +73,27 @@ def count(kp: KnowledgePaths, kind: str = "encounter") -> int:
 def build_summary(kp: KnowledgePaths, year: str) -> dict[str, list[EncounterSummary]]:
     """Encounter roll-up per participant for one year (derived): participant → one line per (other, context)."""
     acc: dict[tuple[str, str, str | None], dict] = {}
+    canon_cache: dict[str, str] = {}
+
+    def canon(i: str) -> str:                          # an entry merged away counts for the one it was merged into
+        if i not in canon_cache:
+            from kb.store import nodes
+            try:
+                canon_cache[i] = nodes.load_node(kp, i).id
+            except Exception:
+                canon_cache[i] = i
+        return canon_cache[i]
+
     for ev in read_year(kp, year, "encounter"):
         if ev.status != "happened":                    # plans and cancellations are not encounters (D-033)
             continue
-        for a in ev.participants:
-            for b in ev.participants:
+        people = list(dict.fromkeys(canon(p) for p in ev.participants))
+        ctx_id = canon(ev.context_id) if ev.context_id else None
+        for a in people:
+            for b in people:
                 if a == b:
                     continue
-                k = (a, b, ev.context_id)
+                k = (a, b, ctx_id)
                 s = acc.setdefault(k, {"count": 0, "first": ev.occurred_on, "last": ev.occurred_on, "src": []})
                 s["count"] += 1
                 if timeutil.sort_key(ev.occurred_on) < timeutil.sort_key(s["first"]):

@@ -3,7 +3,8 @@ The sweep (every 15 minutes, Phase 3) asks run_due(); `kb jobs run <user> <job>`
 
   identity_reminders  weekly   possible duplicates unanswered for 14 days → back on the owner's list (once a month)
   promote_details     weekly   a free-form detail on ≥ 5 entries of one type → suggested vocabulary addition
-  (close_month, backup and restore_check are added in Phase 10 steps 2 and 4)
+  close_month         daily    months older than the last two → yearly summaries + archive (acts only when due)
+  (backup and restore_check are added in Phase 10 step 4)
 
 Last runs live in content/manifest.json → cursors["job:<name>"] (operational)."""
 from collections import Counter
@@ -145,6 +146,13 @@ def _promote_details(user_id: str, now: datetime) -> str:
     return f"{len(made)} detail(s) suggested" + (f": {', '.join(made)}" if made else "")
 
 
+def _close_month(user_id: str, now: datetime) -> str:
+    from kb.jobs.close_month import close_months
+    return close_months(user_id, now)
+
+
+register(Job("close_month", timedelta(days=1), _close_month,
+             "months older than the last two: yearly summaries on people, events compressed into the archive"))
 register(Job("identity_reminders", timedelta(days=7), _identity_reminders,
              "possible duplicates unanswered for 14 days come back to the owner's list"))
 register(Job("promote_details", timedelta(days=7), _promote_details,

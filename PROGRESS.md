@@ -334,7 +334,14 @@ agent (needs the owner's Claude account). Tests: 90.
   groups titled "#channel · what was asked"; entries come with the names their facts mention; invalidation
   quotes highlighted. Clicked through on a copy of the samples (6 items → 3, 29 claims → 25, header counts
   follow), phone width fits, no console errors
-- ☐ 3. Memory and Entry, with quick fixes
+- ☑ 3. Memory and Entry: find by name / nickname / meaning, browse by type (recent first or by name); an entry's
+  details (unconfirmed marked), facts current / planned / ended / withdrawn with their sources, events, messages;
+  quick fixes built in web/src/lib/fixes.js and sent through `correct` (never true, it ended…, dates…, confirm,
+  edit / add / remove a detail, add a fact, same as… / not the same as…, event happened / cancelled / date…), each
+  with Undo in its toast (merges excepted). Test: every fix's exact operations applied and undone over REST
+  (undo withdraws an added fact; a date fix rewrites the event on its new day). Clicked through on a copy of the
+  samples; found and fixed a search loop in the entry picker (a new array each render re-ran the search and hit
+  the rate limit); phone width fits; no console errors
 - ☐ 4. Timeline and Messages
 - ☐ 5. Answers and Activity (live traces)
 - ☐ 6. Status; browser tests; README

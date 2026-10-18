@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Toaster } from '@/components/ui/sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import SignInPage from '@/pages/SignInPage'
+import EntryPage from '@/pages/EntryPage'
+import MemoryPage from '@/pages/MemoryPage'
 import ReviewPage from '@/pages/ReviewPage'
 import StatusPage from '@/pages/StatusPage'
 import { Coming } from '@/pages/Coming'
@@ -16,8 +18,7 @@ import { Coming } from '@/pages/Coming'
 const PAGES = [
   { id: 'review',   label: 'To review', count: (o) => (o.waiting?.total || 0) + (o.unconfirmed_claims || 0),
     Comp: ReviewPage },
-  { id: 'memory',   label: 'Memory',
-    Comp: () => <Coming step={3} what="Search and browse your entries; each entry with its details, facts, events and fix buttons." /> },
+  { id: 'memory',   label: 'Memory', Comp: MemoryPage },
   { id: 'timeline', label: 'Timeline',
     Comp: () => <Coming step={4} what="What happened, is planned or recurs, for everyone or one entry." /> },
   { id: 'messages', label: 'Messages',
@@ -29,16 +30,17 @@ const PAGES = [
   { id: 'status',   label: 'Status', count: (o) => Object.values(o.ai_tasks || {}).reduce(
     (n, by) => n + (by.waiting || 0), 0), countTitle: 'AI tasks waiting for your AI', Comp: StatusPage },
 ]
-// later steps add the pages that open from these (entry, answer, message, trace)
-const ALIASES = { entry: 'memory', answer: 'answers', message: 'messages', trace: 'activity' }
+// pages that open from those: shown under their menu item
+const SUBPAGES = { entry: ['memory', EntryPage] }
 
 export default function App() {
   const { init, health, backendDown, needToken, overview, user, wsStatus, signOut } = useKb()
   const { page } = useRoute()
   useEffect(() => { init() }, [init])
 
-  const active = PAGES.find((p) => p.id === (ALIASES[page] || page)) || PAGES[0]
-  const Active = active.Comp
+  const [parent, Sub] = SUBPAGES[page] || []
+  const active = PAGES.find((p) => p.id === (parent || page)) || PAGES[0]
+  const Active = Sub || active.Comp
 
   return (
     <div className="min-h-screen">

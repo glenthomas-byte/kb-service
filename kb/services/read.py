@@ -79,6 +79,7 @@ class NodeOut(BaseModel):
     recent_events: list[Event] = Field(default_factory=list)
     provenance_summary: ProvenanceSummary
     links_hidden: int = 0                           # closed / retracted / not-believed links left out
+    names: dict[str, str] = Field(default_factory=dict)   # id → name of every entry its facts and events mention
 
 
 def _keep(l: Link, include_closed: bool, as_of: datetime | None) -> bool:
@@ -109,7 +110,10 @@ def get_node(user_id: str, id: str, include_closed_links: bool = False, include_
     if include_encounters:
         recent = [ev for ev in events_mod.read_hot(c.kp) if e.id in ev.participants or ev.context_id == e.id]
         recent = sorted(recent, key=lambda ev: timeutil.sort_key(ev.occurred_on), reverse=True)[:50]
-    return NodeOut(entity=ent, redirected_from=id if e.id != id else None,
+    others = {i for l in kept for i in (l.from_id, l.to_id)} | {
+        i for ev in recent for i in [*ev.participants, ev.context_id, ev.place_id] if i}
+    names = {i: x.name for i, x in nodes.load_nodes(c.kp, sorted(others - {e.id})).items()}
+    return NodeOut(entity=ent, redirected_from=id if e.id != id else None, names={e.id: e.name, **names},
                    encounter_summary=e.encounter_summary if include_encounters else [],
                    recent_events=recent,
                    provenance_summary=ProvenanceSummary(source_count=len({p.source_id for p in provs}),

@@ -327,7 +327,13 @@ agent (needs the owner's Claude account). Tests: 90.
   page addresses in the hash, header counts refreshed by the live feed after any change, sign-in in token mode,
   a first Status page. Checked in a browser on the samples user (counts, live refresh, phone width, wrong token
   refused, no console errors). Playwright installed for the browser tests (optional `web-test` dependency)
-- ☐ 2. To review (waiting items, claims by thread, proposal view)
+- ☑ 2. To review: waiting items (reminders first) and unconfirmed claims by thread; a possible duplicate shows both
+  entries side by side (swap which name is kept) with Same — merge / Different; vocabulary changes and other items
+  with Yes / No; claims one by one or Confirm all / Reject all; the message(s) with the evidence highlighted; the
+  next item opens after a decision. Server: "never true" / "ends your own fact" items name the fact; Slack thread
+  groups titled "#channel · what was asked"; entries come with the names their facts mention; invalidation
+  quotes highlighted. Clicked through on a copy of the samples (6 items → 3, 29 claims → 25, header counts
+  follow), phone width fits, no console errors
 - ☐ 3. Memory and Entry, with quick fixes
 - ☐ 4. Timeline and Messages
 - ☐ 5. Answers and Activity (live traces)

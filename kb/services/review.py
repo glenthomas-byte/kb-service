@@ -107,6 +107,15 @@ def _summary_line(p: Proposal, c: UserCtx | None = None) -> str:
         ch = p.schema_change or {}
         k = next(iter(ch), "change")
         return f"schema: {k} {(ch.get(k) or {}).get('name', '')}".strip()
+    if p.invalidations and {"retraction", "overrides_owner_fact"} & set(p.flags):
+        from kb.extract.apply import _find_link_owner
+        inv = p.invalidations[0]
+        owner = _find_link_owner(c.kp, inv.link_id, []) if c is not None else None
+        fact = _fact_line(c, owner.id, inv.link_id) if owner else f"fact {inv.link_id}"
+        what = "never true" if "retraction" in p.flags else f"ends your own fact ({inv.action})"
+        return f"{what}: {fact}" + (f" — “{inv.reason[:120]}”" if inv.reason else "")
+    if "waits_for_new_type" in p.flags and p.links:
+        return f"waits for a new type: {len(p.links)} fact(s) — “{(p.links[0].evidence or '')[:120]}”"
     names = ", ".join(e.name for e in p.entities[:3]) + ("…" if len(p.entities) > 3 else "")
     return f"{p.kind}: {names or 'no entities'} · {len(p.links)} facts" + (
         f" · {len(p.invalidations)} changes" if p.invalidations else "")
@@ -182,7 +191,8 @@ def unconfirmed(user_id: str, limit: int = 20, cursor: str | None = None) -> Pen
 
 class ClaimGroup(BaseModel):
     key: str                                   # the thread (channel:context_ref) or the message id
-    title: str                                 # the start of the first message
+    title: str                                 # the first line of the first message
+    preview: str = ""                          # what follows it, shortened
     channel: str | None = None
     received_at: Any = None
     source_ids: list[str]
@@ -210,14 +220,23 @@ def claim_groups(user_id: str) -> ClaimGroupsOut:
         key = f"{s.channel}:{s.context_ref}" if s and s.context_ref else (s.id if s else f"proposal:{p.id}")
         g = groups.get(key)
         if g is None:
-            text = " ".join((s.text if s else _summary_line(p, c)).split())
-            g = groups[key] = ClaimGroup(key=key, title=text[:100] + ("…" if len(text) > 100 else ""),
+            lines = [x.strip() for x in (s.text if s else _summary_line(p, c)).split("\n") if x.strip()]
+            head = re.match(r"^\[(#[^\]]+)\] thread started", lines[0]) if lines else None
+            if head:                    # a Slack thread: "#channel · what was asked", not the header line
+                lines = [x for x in lines[1:] if not x.startswith("source:")]
+            title, body = (lines[0] if lines else ""), " ".join(" ".join(lines[1:]).split())
+            g = groups[key] = ClaimGroup(key=key, title=(f"{head.group(1)} · " if head else "") + _short(title, 100),
+                                         preview=_short(body, 220),
                                          channel=s.channel if s else None, received_at=s.received_at if s else None,
                                          source_ids=[], claims=[])
         g.source_ids = list(dict.fromkeys([*g.source_ids, *p.source_ids]))
         g.claims.append(_item(p, c, s.channel if s else None))
     out = sorted(groups.values(), key=lambda g: str(g.received_at or ""), reverse=True)
     return ClaimGroupsOut(groups=out, total=len(claims))
+
+
+def _short(text: str, n: int) -> str:
+    return text[:n] + ("…" if len(text) > n else "")
 
 
 class DecideClaimsOut(BaseModel):
@@ -267,7 +286,7 @@ class ProposalOut(BaseModel):
 def get_proposal(user_id: str, id: str) -> ProposalOut:
     c = ctx(user_id)
     p = load_proposal(c, id)
-    evidence = [l.evidence for l in p.links if l.evidence]
+    evidence = [l.evidence for l in p.links if l.evidence] + [i.reason for i in p.invalidations if i.reason]
     out = []
     for sid in p.source_ids:
         try:

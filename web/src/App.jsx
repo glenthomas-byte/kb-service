@@ -8,13 +8,14 @@ import { Button } from '@/components/ui/button'
 import { Toaster } from '@/components/ui/sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import SignInPage from '@/pages/SignInPage'
+import ReviewPage from '@/pages/ReviewPage'
 import StatusPage from '@/pages/StatusPage'
 import { Coming } from '@/pages/Coming'
 
 // The pages (plan 11.1). `count` picks the header badge from the overview.
 const PAGES = [
   { id: 'review',   label: 'To review', count: (o) => (o.waiting?.total || 0) + (o.unconfirmed_claims || 0),
-    Comp: () => <Coming step={2} what="Everything waiting for you: possible duplicates, new types, “never true”, changes to your own facts, and unconfirmed claims grouped by thread." /> },
+    Comp: ReviewPage },
   { id: 'memory',   label: 'Memory',
     Comp: () => <Coming step={3} what="Search and browse your entries; each entry with its details, facts, events and fix buttons." /> },
   { id: 'timeline', label: 'Timeline',

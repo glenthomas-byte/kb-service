@@ -139,6 +139,9 @@ def test_retractions_and_endings_of_owner_facts_wait(user, world):
     w = waiting(user)
     assert set(w) == {"extraction:retraction", "extraction:overrides_owner_fact"}
     assert all(q.parent_id == out["proposal_id"] for q in w.values())
+    lines = {x.summary_line for x in review.pending(user).proposals}             # the owner reads what is at stake
+    assert lines == {"never true: Theo Brooks member_of Tuesday league — “never true”",
+                     "ends your own fact (close): Dev Patel works_at Acme — “left Acme”"}
     review.confirm(user, w["extraction:retraction"].id)
     assert next(l for l in node(user, e["theo"].id).links if l.id == ls["league"].id).status == Status.retracted
 
@@ -346,3 +349,15 @@ def test_claims_are_grouped_by_thread_and_a_group_is_decided_at_once(user, world
     assert review.claim_groups(user).total == 0
     assert all(l.status == Status.retracted for l in node(user, e["dev"].id).links
                if l.to_id == e["rail"].id and l.type == "member_of")
+
+
+def test_a_slack_thread_group_is_titled_by_its_channel_and_what_was_asked(user, world):
+    e, _ = world
+    text = ("[#cdm_support] thread started 2026-10-07 by @Sam\nsource: slack C1 / 17913\n\n"
+            "@Sam: Is Dev in the Tuesday league?\n@Ana: I think he joined last month.")
+    [item] = ingest(user, [RawItem(channel="slack", context_ref="C1/17913", text=text)]).items
+    run(user, source=item.source_id, entities=[m(e["dev"].id, "Dev Patel")],
+        links=[lk(e["dev"].id, "member_of", e["league"].id, "I think he joined", 0.6, claim=True)])
+    [g] = review.claim_groups(user).groups
+    assert g.title == "#cdm_support · @Sam: Is Dev in the Tuesday league?"
+    assert g.preview == "@Ana: I think he joined last month."

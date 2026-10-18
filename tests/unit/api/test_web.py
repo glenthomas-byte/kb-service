@@ -70,3 +70,9 @@ def test_the_web_app_is_served_at_the_root(user, emb, monkeypatch, tmp_path):
     assert c.get("/health").json()["status"] == "ready"                                # routes still win
     assert c.get("/api/overview").status_code == 200
     assert c.get("/api/nope").status_code == 404
+
+
+def test_an_entry_comes_with_the_names_its_facts_mention(api, user, emb):
+    e = _world(user, emb)
+    out = api.get(f"/api/nodes/{e['dev'].id}").json()
+    assert out["names"] == {e["dev"].id: "Dev Patel", e["acme"].id: "Acme"}

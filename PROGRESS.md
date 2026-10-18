@@ -363,6 +363,15 @@ agent (needs the owner's Claude account). Tests: 90.
   requests and within phone width — 4 pass. They caught a page reading the next page's address while being
   left (an answer asked for with an entry's id): the app now has one shared address. README: the web app
 
+## Phase 13 — Scale and operations
+- ☑ 0. Specified in full (plan Phase 13, 13.1–13.9); choices in D-038, all 7 accepted
+- ☐ 1. Scale benchmark (`kb bench`) at 1k / 10k / 100k; limits written down
+- ☐ 2. Removing entries and messages (`delete_node`, `delete_source`), in the web app and undo
+- ☐ 3. Erasing (`kb erase`: history rewrite, backup purge, erasure log)
+- ☐ 4. Tokens (expiry, rotation, last used), `/ready`, configuration by environment, graceful shutdown, encryption check
+- ☐ 5. `/metrics`, alert rules, operator token, `/api/admin/*`, Operators page
+- ☐ 6. Deployment files, README
+
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 12 Server AI executor (optional) · 13 Scale and operations.
 Deferred: chat channels, voice client.

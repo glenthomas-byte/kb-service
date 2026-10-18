@@ -413,3 +413,25 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 5. Browser tests with Playwright (a one-time download of a test browser, about 150 MB), run on demand, not in the
    default test suite. **Accepted 2026-10-18.**
 6. One user per browser session; an operators' view across users moves to Phase 13. **Accepted 2026-10-18.**
+
+## D-038 — Phase 13 specification: scale and operations
+
+**Status:** accepted · **Date:** 2026-10-18 · **Plan:** Phase 13
+
+1. Measure before splitting: a scale benchmark on a synthetic lifelog user (1k → 100k messages) finds where one
+   server stops being enough; separate services and shared indexes are designed now and built only when a measured
+   limit is reached. **Accepted 2026-10-18.**
+2. Two kinds of deletion: "remove" (gone from memory and every index at once; still in the history and the backups
+   until they age out, so undoable for 14 days) and "erase" for an erasure request (the history rewritten and the
+   backups holding it deleted; command line only, confirmed by typing). **Accepted 2026-10-18.**
+3. Encryption at rest is the disk's own (FileVault here, an encrypted volume in a deployment), with a warning when
+   the data is not on one; the service does not encrypt files itself. **Accepted 2026-10-18.**
+4. Deployment files (container image, compose with a TLS proxy, backup copy to object storage) are written now and
+   checked by their README steps; they are built and tried only where Docker exists (not on this machine).
+   **Accepted 2026-10-18.**
+5. Several servers, when needed, by pinning each user to one server behind a small directory — no shared queue or
+   Redis (revises D-010's RQ + Redis); rate limits and the file queue stay per server. **Accepted 2026-10-18.**
+6. An operator token (role) sees every user's health — counts, backlogs, errors, jobs, disk — but no memory content;
+   the web app shows an Operators page with it. **Accepted 2026-10-18.**
+7. Watching: `/metrics` in Prometheus text format and an alert rules file; no monitoring system is installed here.
+   **Accepted 2026-10-18.**

@@ -378,7 +378,7 @@ logging:
 | 10 | Background jobs and schema governance | month close-out, attribute promotion, migrations, identity reminders, backup | A.10 |
 | 11 | Web app | review, browse, entries with quick fixes, timeline, messages, answers with "path taken", live traces, status — on the REST + WebSocket API | specified below |
 | 12 | Server AI executor (optional) | Groq / Anthropic workers for unattended tasks; cost caps; sampling | A.12 |
-| 13 | Scale and operations | knowledge and content as separate services, shared indexes, deletion, encryption, deployment, monitoring | A.13 |
+| 13 | Scale and operations | scale benchmark, removing and erasing, tokens and operators, metrics and alerts, deployment files, encryption check; splitting into services designed, built when measured | specified below |
 | 14 | Schema priors (later) | common world knowledge about relationships shared by all users: type hierarchy, inverse / symmetric / transitive relations, derived relationships, expectations | A.14 |
 
 **Later (not scheduled):** chat channels (OpenClaw: Telegram / WhatsApp), the voice client — both use the same
@@ -2381,7 +2381,114 @@ Splitting an entry stays with the owner's AI (it needs judgment about which fact
 
 ---
 
-# Appendix A — Phases 8–14 (except 9, 10 and 11) (summaries; each is specified in full before it is built)
+# Phase 13 — Scale and operations
+
+**Goal:** the service can be run for real by more than one person: it is known how far one server goes, anything
+can be removed (and, on request, erased from history), it can be watched, it can be run somewhere other than this
+laptop, and an operator can see every user's health. Splitting into separate services and shared indexes is
+designed now but built only when a measurement says it is needed (D-038 item 1).
+
+**Where it stands (2026-10-18):** per-user files and embedded stores — word index (tantivy), vectors (LanceDB),
+name index (JSON buckets), git for knowledge, append-only content; file locks; a file task queue; rate limits in
+memory; tokens in a hashed file without expiry; `delete_node` a placeholder; FileVault on this machine; no
+container tools here. The largest user is 21 MB (the samples); the owner's own memory is still empty.
+
+**Done when:** a benchmark reports, for a synthetic lifelog user, ingest speed, index sizes, question latency and
+rebuild time at growing sizes, with the limits written down; entries and messages can be removed (and erased);
+`/metrics` and alert rules exist; tokens expire and rotate; an operator sees every user; the deployment files
+exist and the README says how to run them.
+
+## 13.1 Measure first: the scale benchmark
+
+`kb bench` builds a synthetic user (generated people, organisations, tables; messages in several channels with
+threads; no AI — extraction results generated with the messages) at sizes 1k → 10k → 100k messages (→ 1M on
+request), and measures at each: ingest per message (store + indexes), word / meaning / name search and `retrieve`
+latency (p50 / p95), `get_node` and timeline latency, disk per area and index, `kb rebuild` time, backup and restore
+time, memory used. Results go to `bench/<date>.json` and a short report. **Limits** (to be confirmed by the run):
+question p95 under 1 s and ingest under 50 ms per message at the size reached; where one breaks, that part is the
+first to move to a shared service (13.7).
+
+## 13.2 Removing and erasing (D-038 item 2)
+
+- **Remove an entry** (`delete_node`, now real): the entry becomes a tombstone (reason, by, when); its facts are
+  withdrawn on both ends; it leaves the name index, entity vectors and summaries; mentions of it are dropped from
+  the content side; answers that cited it keep their text and say "removed". Undoable for 14 days (until backups
+  age out) with `undo_proposal`.
+- **Remove a message** (`delete_source`): its text, passages, word-index entries, vectors and mentions go; facts it
+  was the only source of are withdrawn (others keep it out of their provenance); the source keeps a tombstone line
+  (id, hash, removed_at) so it is not imported again.
+- **Erase** (`kb erase <user> --entry|--message <id>`, command line only, owner's confirmation typed): remove as
+  above, then rewrite the knowledge history without the erased text (`git filter-repo`, installed from pip) and
+  delete the backups that hold it; recorded in an erasure log (what, when, by — not the content).
+
+## 13.3 Running several users on one server
+
+- Tokens get an expiry (default 90 days), a `last_used`, and `kb tokens rotate <prefix>` (new token, old one valid
+  for a grace day). Expired tokens are refused with a clear hint.
+- Rate limits stay per token / per local user in memory: correct because a user's requests always reach the same
+  server (13.7). Separate limits for writes and for bulk ingest.
+- **Operator token** (D-038 item 6): a token with role `operator` reads `/api/admin/*` — users with counts, AI
+  tasks waiting and oldest age, inbox age, errors in the last day, job failures, disk use, last activity — but no
+  user's memory content. The web app shows an **Operators** page when signed in with one.
+
+## 13.4 Watching it (D-038 item 7)
+
+- `GET /metrics` (Prometheus text): requests by tool, channel and status; latency histograms; AI tasks waiting by
+  kind and oldest age; inbox / staged backlog and age; job runs and failures; commit and index-write durations;
+  per-user disk. Built from traces and the stores, no extra agent.
+- `deployment/alerts.yml`: backlog older than an hour, AI tasks waiting over a day, job failed twice, error rate
+  over 5 % for 10 minutes, restore check failed, disk over 80 %.
+- Logs stay JSON lines with the trace id on every line.
+
+## 13.5 Running it elsewhere (D-038 item 4)
+
+- Configuration by environment for everything a deployment changes (data and backup roots, auth mode, CORS off,
+  bind address); `GET /ready` (stores open, schema loaded, disk writable) beside `/health`; graceful shutdown
+  (finish the commit in progress, stop the scheduler).
+- `deployment/`: a container image definition (Python + built web app + embedding model downloaded at build), a
+  compose file (the service, a reverse proxy doing TLS, a volume for users and one for backups), and a backup copy
+  to object storage (`git bundle` + content archive, D-010) as a job option.
+
+## 13.6 Encryption at rest (D-038 item 3)
+
+The disk's own encryption: FileVault here; an encrypted volume (cloud provider encryption) in a deployment. Checked
+at start: a warning in the logs and on Status when the data folder is not on an encrypted volume (macOS: FileVault;
+Linux: a dm-crypt mapping), not a refusal. Encryption by the service itself is not built now.
+
+## 13.7 Splitting later, by measurement (D-038 items 1 and 5)
+
+Design kept in the plan, built when 13.1 shows a limit:
+- **Users pinned to servers:** a small directory (user → server) in front; each server owns its users' folders,
+  queue, locks and rate limits — no shared queue or Redis (revises D-010's RQ + Redis: one process per server is
+  enough while users are pinned). Moving a user = backup, restore elsewhere, flip the directory entry.
+- **Knowledge and content as two services** (D-019): content (messages, passages, word and meaning search,
+  mentions) behind its own API, knowledge calling it by id. First candidate to split, because it carries the volume.
+- **Shared indexes** where per-user embedded stores stop fitting: a search engine for words and names, a vector
+  database, object storage for the archive tier — each behind the same interfaces the stores have today.
+
+## 13.8 Build steps
+
+1. The benchmark (`kb bench`), run at 1k / 10k / 100k; report and limits written into 13.1.
+2. Removing: `delete_node`, `delete_source`, and their place in the web app (Entry, Message) and in undo.
+3. Erasing: `kb erase`, history rewrite, backup purge, erasure log.
+4. Tokens (expiry, rotation, last used), `/ready`, configuration by environment, graceful shutdown, encryption check.
+5. `/metrics`, alert rules, operator token and `/api/admin/*`, the Operators page.
+6. Deployment files (image, compose, proxy, backup copy), README; whatever the benchmark showed must move first is
+   either fixed in place or scheduled with its design.
+
+## 13.9 Tests and acceptance
+
+- [ ] The benchmark runs at 10k in under 15 minutes and reports every measure; the 100k run is recorded.
+- [ ] Removing an entry or a message leaves no trace in memory, indexes, vectors, mentions or answers' citations
+      (each checked); undo brings it back; a removed message is not imported again.
+- [ ] Erasing leaves no trace in the knowledge history or the backups; the erasure log records it.
+- [ ] Expired and rotated tokens behave as specified; an operator token reads `/api/admin/*` and nothing else.
+- [ ] `/metrics` parses as Prometheus text and moves when requests, tasks and jobs happen.
+- [ ] The deployment files are complete (checked by the README steps; a container build only where Docker exists).
+
+---
+
+# Appendix A — Phases 8–14 (except 9, 10, 11 and 13) (summaries; each is specified in full before it is built)
 
 ## A.4 Extraction and review (Phase 4)
 
@@ -2429,11 +2536,7 @@ clients support it. Switching a kind from client to server is configuration (`ll
 
 ## A.13 Scale and operations (Phase 13)
 
-Knowledge and content as separate services meeting through ids (D-019); shared index services where per-user files
-stop scaling (search engine for words and names, vector database, object storage for the archive); deletion
-(tombstones, scrubbing links, chunks, vectors, mentions; `git filter-repo` for erasure requests); encryption at rest;
-deployment (containers, TLS, token rotation); observability (metrics from traces, alerts on backlog and errors);
-rate limits per user and per token.
+Specified in full in Phase 13 above (D-038).
 
 ## A.14 Schema priors — common world knowledge (Phase 14, owner's request 2026-10-17)
 

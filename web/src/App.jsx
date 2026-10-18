@@ -10,7 +10,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import SignInPage from '@/pages/SignInPage'
 import EntryPage from '@/pages/EntryPage'
 import MemoryPage from '@/pages/MemoryPage'
+import MessagePage from '@/pages/MessagePage'
+import MessagesPage from '@/pages/MessagesPage'
 import ReviewPage from '@/pages/ReviewPage'
+import TimelinePage from '@/pages/TimelinePage'
 import StatusPage from '@/pages/StatusPage'
 import { Coming } from '@/pages/Coming'
 
@@ -19,10 +22,8 @@ const PAGES = [
   { id: 'review',   label: 'To review', count: (o) => (o.waiting?.total || 0) + (o.unconfirmed_claims || 0),
     Comp: ReviewPage },
   { id: 'memory',   label: 'Memory', Comp: MemoryPage },
-  { id: 'timeline', label: 'Timeline',
-    Comp: () => <Coming step={4} what="What happened, is planned or recurs, for everyone or one entry." /> },
-  { id: 'messages', label: 'Messages',
-    Comp: () => <Coming step={4} what="Search your original messages, see what was taken from each, write a note." /> },
+  { id: 'timeline', label: 'Timeline', Comp: TimelinePage },
+  { id: 'messages', label: 'Messages', Comp: MessagesPage },
   { id: 'answers',  label: 'Answers',
     Comp: () => <Coming step={5} what="The answers your AI recorded, with their citations and the path each took." /> },
   { id: 'activity', label: 'Activity',
@@ -31,7 +32,7 @@ const PAGES = [
     (n, by) => n + (by.waiting || 0), 0), countTitle: 'AI tasks waiting for your AI', Comp: StatusPage },
 ]
 // pages that open from those: shown under their menu item
-const SUBPAGES = { entry: ['memory', EntryPage] }
+const SUBPAGES = { entry: ['memory', EntryPage], message: ['messages', MessagePage] }
 
 export default function App() {
   const { init, health, backendDown, needToken, overview, user, wsStatus, signOut } = useKb()

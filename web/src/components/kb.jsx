@@ -167,3 +167,16 @@ export function EntryCard({ id, label }) {
     </div>
   )
 }
+
+// A search snippet: the server escapes the text and marks matches with <b>…</b>; only those are turned into bold.
+const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#x27;': "'", '&#39;': "'" }
+const unescape = (s) => s.replace(/&(amp|lt|gt|quot|#x27|#39);/g, (m) => ENTITIES[m])
+export function Snippet({ html }) {
+  return (
+    <span>
+      {String(html || '').split(/(<b>.*?<\/b>)/g).map((part, i) => part.startsWith('<b>')
+        ? <b key={i} className="font-semibold text-foreground">{unescape(part.slice(3, -4))}</b>
+        : <span key={i}>{unescape(part)}</span>)}
+    </span>
+  )
+}

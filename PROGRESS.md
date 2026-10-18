@@ -342,7 +342,13 @@ agent (needs the owner's Claude account). Tests: 90.
   (undo withdraws an added fact; a date fix rewrites the event on its new day). Clicked through on a copy of the
   samples; found and fixed a search loop in the entry picker (a new array each render re-ran the search and hit
   the rate limit); phone width fits; no console errors
-- ☐ 4. Timeline and Messages
+- ☑ 4. Timeline and Messages: the timeline by month for a period (quick ranges or dates) and for one person,
+  counts per kind, last happened / next planned, "not confirmed" for passed plans, happened / cancelled buttons
+  (happened only once the day has come); message search by words and meaning (snippets rendered safely),
+  "involving" a name, write a note (its sorting task is given back to the queue for the owner's AI, not held by
+  the page), what is coming in; one message with who it involves, how it was sorted and every fact taken from it
+  with its quote. Clicked through on a copy of the samples, phone width fits, no console errors. Noticed: a dated
+  entry of type "event" (Grandpa Walt's 90th) shows only when the timeline is filtered by someone linked to it
 - ☐ 5. Answers and Activity (live traces)
 - ☐ 6. Status; browser tests; README
 

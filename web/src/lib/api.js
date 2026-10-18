@@ -69,5 +69,6 @@ export const api = {
   traces:          (params)           => get('/api/traces', params),
   trace:           (id)               => get(`/api/traces/${id}`),
   taskSummary:     ()                 => get('/api/tasks/summary'),
+  releaseTask:     (id)               => post(`/api/tasks/${id}/release`),
   runConnector:    (name, scope)      => post(`/api/connectors/${name}/run`, { scope }),
 }

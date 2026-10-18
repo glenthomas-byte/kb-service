@@ -395,3 +395,21 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    AI gives it a quoted detail, even with no fact linking it; people and other personal types with nothing linking
    them are still dropped. Prompted by the second live run (business thread 01: `vw_reward_categories` explained
    only in a notes detail, dropped as unused). **Accepted 2026-10-18.**
+
+## D-037 — Phase 11 specification: web app
+
+**Status:** accepted · **Date:** 2026-10-18 · **Plan:** Phase 11
+
+1. No asking in plain words from the web for now: the web shows the answers the owner's AI recorded (with
+   citations and path taken) and searches memory and messages without AI; asking from the web comes with a server
+   AI (Phase 12). **Accepted 2026-10-18.**
+2. Quick fixes on entry pages (never true, ended, fix dates, edit / remove a detail, confirm, same / not the same,
+   event status) build correction operations directly, without AI, and are stored, checked and undoable like any
+   correction. **Accepted 2026-10-18.**
+3. The server serves the built web app at `http://127.0.0.1:8765/`; Vite only while developing. **Accepted
+   2026-10-18.**
+4. Token mode: a sign-in screen; the token is kept in this browser until "sign out"; tokens are still made and
+   revoked on the command line. **Accepted 2026-10-18.**
+5. Browser tests with Playwright (a one-time download of a test browser, about 150 MB), run on demand, not in the
+   default test suite. **Accepted 2026-10-18.**
+6. One user per browser session; an operators' view across users moves to Phase 13. **Accepted 2026-10-18.**

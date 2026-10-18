@@ -319,7 +319,15 @@ agent (needs the owner's Claude account). Tests: 90.
   answers now finds 54/54. Follow-up: replaying a live recording loses some passage citations (long Slack threads:
   retrieval picks slightly different passages), seen before this change too.
 
+## Phase 11 — Web app
+- ☑ 0. Specified in full (plan Phase 11, 11.1–11.6); choices in D-037, all 6 accepted
+- ☐ 1. Serving and shell (server serves web/dist; addresses, header counts, sign-in; overview, list_nodes, list_answers)
+- ☐ 2. To review (waiting items, claims by thread, proposal view)
+- ☐ 3. Memory and Entry, with quick fixes
+- ☐ 4. Timeline and Messages
+- ☐ 5. Answers and Activity (live traces)
+- ☐ 6. Status; browser tests; README
+
 ## Later phases (summaries in the plan, Appendix A)
-8 Connectors ·
-11 Web app · 12 Server AI executor (optional) · 13 Scale and operations.
+8 Connectors · 12 Server AI executor (optional) · 13 Scale and operations.
 Deferred: chat channels, voice client.

@@ -376,7 +376,7 @@ logging:
 | 8 | Connectors | email, calendar, Zoom, contacts on the Phase 3 framework; per-user budgets for bulk | A.8 |
 | 9 | Quality | test-case store, evaluation runs per domain, metrics, regression gate | A.9 |
 | 10 | Background jobs and schema governance | month close-out, attribute promotion, migrations, identity reminders, backup | A.10 |
-| 11 | Web app | review, browse, ask with "path taken", traces, settings — on the REST + WebSocket API | A.11 |
+| 11 | Web app | review, browse, entries with quick fixes, timeline, messages, answers with "path taken", live traces, status — on the REST + WebSocket API | specified below |
 | 12 | Server AI executor (optional) | Groq / Anthropic workers for unattended tasks; cost caps; sampling | A.12 |
 | 13 | Scale and operations | knowledge and content as separate services, shared indexes, deletion, encryption, deployment, monitoring | A.13 |
 | 14 | Schema priors (later) | common world knowledge about relationships shared by all users: type hierarchy, inverse / symmetric / transitive relations, derived relationships, expectations | A.14 |
@@ -2291,7 +2291,96 @@ restore never overwrites an existing user; a failed restore removes what it made
 
 ---
 
-# Appendix A — Phases 8–14 (except 9 and 10) (summaries; each is specified in full before it is built)
+# Phase 11 — Web app
+
+**Goal:** the owner can see and look after their memory in a browser: decide what waits for them, look up any
+entry and fix it with a click, see the timeline, the messages and the answers their AI gave — and watch requests as
+they happen. Built on the REST + WebSocket API (no second backend), in the prototype's stack (React + Vite, shadcn/ui,
+zustand, Tailwind, JSX only). The prototype's look and UI components are kept; its pages, store and API client are
+rewritten for the real API (the prototype's routes no longer exist).
+
+**No AI in the browser or the server (D-022):** thinking steps stay AI tasks done by the owner's AI. The web app
+shows what is waiting for that AI (counts by kind) and everything it produced, but does not ask questions in plain
+words (D-037 item 1) — that comes with a server AI (Phase 12). Fixes made by clicking are built as correction
+operations directly, without AI (D-037 item 2).
+
+**Done when:** at `http://127.0.0.1:8765/` the owner can clear everything waiting (possible duplicates, new types,
+"never true", changes to their own facts, claims by thread), open any entry and fix a fact or detail, browse the
+timeline and messages, read past answers with their citations and path taken, and see live traces; the browser
+tests pass.
+
+## 11.1 Pages
+
+| Page | Shows | Actions (all through existing tools) |
+|---|---|---|
+| **To review** (start page) | everything waiting for the owner, reminders first: possible duplicates, new types / relations / event kinds, "never true", changes to the owner's own facts; below, unconfirmed claims grouped by thread (D-036 item 4); each item opens with its message(s) and the evidence highlighted (`get_proposal`) | confirm / reject (`confirm`, `reject`); merge / not the same (`merge`, `reject_merge`); a claims group: confirm all / reject all (`decide_claims`), or one by one |
+| **Memory** | search by name, nickname or meaning (`find`); browse by type, recently changed first (new `list_nodes`) | — |
+| **Entry** | one entry (`get_node`): details (unconfirmed ones marked), facts current / ended / withdrawn with dates and where each came from, events, schedules, messages that mention it | quick fixes (11.2) |
+| **Timeline** | what happened, is planned or recurs in a period, for everyone or one entry (`timeline`) | happened / cancelled / didn't happen (`event_status`) |
+| **Messages** | search the original messages (`search_messages`); one message with what was taken from it (`get_source`); what is waiting at each stage (`ingest_status`) | write a note (`capture`) — its sorting and extraction wait for the owner's AI, shown as such |
+| **Answers** | the answers the owner's AI recorded, newest first (new `list_answers`); one answer: question, breakdown, answer, each citation resolved to its fact / passage, checks, and the path taken (trace) | fix it — opens the entry quick fixes for the cited facts |
+| **Activity** | recent requests (`recent_traces`) and a live feed over the WebSocket; one trace step by step (`get_trace`, the prototype's trace view) | — |
+| **Status** | AI tasks waiting by kind (`task_summary`), background jobs and when they last ran, backups, connectors, the schema (types, relations, synonyms) (new `overview`) | run a connector now (`run_connector`) |
+
+Every page has its own address (`#/entry/<id>`, `#/answers/<id>`, …) so a link can be kept or shared with the owner's
+AI. Counts in the header (waiting items, claims, AI tasks waiting) refresh from the live feed.
+
+## 11.2 Quick fixes on an entry (no AI)
+
+Each button builds the correction operations itself and calls `correct` with the owner's words written from the
+button ("Theo Brooks lives_in Austin was never true"), so a click is stored and checked like any correction: a test
+case and an owner check (D-035 item 5), undo with `undo_proposal` (merges excepted, as today).
+
+| On | Buttons → operations |
+|---|---|
+| a fact | never true → `retract_fact` · it ended… (date) → `end_fact` · fix dates → `fix_dates` · confirm (a claim) → `confirm_claim` |
+| a detail | edit → `set_detail` · remove → `remove_detail` · confirm (a claim) → `confirm_claim` |
+| the entry | same as… (search, then pick) → `same` · not the same as… → `not_same` · add a fact → `add_fact` · add a detail → `set_detail` |
+| an event | happened / cancelled / didn't happen → `event_status` · fix date → `event_date` |
+
+Splitting an entry stays with the owner's AI (it needs judgment about which facts go where).
+
+## 11.3 New read tools (REST, and MCP like every route)
+
+- `list_nodes {type?, q?, sort: updated|name, limit, cursor}` → entries with type, name, aliases, one-line summary,
+  fact count, updated.
+- `list_answers {limit, cursor, q?}` → recorded answers newest first: id, question, first line, confidence, cited
+  count, checks ok, asked_at.
+- `overview` → counts (entries by type, facts, messages by stage, open items by flag, unconfirmed claims, AI tasks
+  waiting by kind), background jobs (every, last run, outcome), backups (latest, count), connectors (name, last run).
+
+## 11.4 Serving and signing in
+
+- The server serves the built app (`web/dist`) at `/` (D-037 item 3): one address, the same process, the same
+  checks as every request. `kb web build` builds it; while developing, Vite on `127.0.0.1:5190` proxies `/api`,
+  `/health`, `/ws` to 8765 as before.
+- Local mode: nothing to sign in to (loopback only, as today). Token mode: a sign-in screen asks for a token; it is
+  kept in this browser until "sign out" and sent as `Authorization: Bearer` (REST) and `?token=` (WebSocket)
+  (D-037 item 4). Tokens are still created and revoked on the command line.
+- One user per browser session; a view across users for operators comes with Phase 13 (D-037 item 6).
+
+## 11.5 Build steps
+
+1. Serving and shell: the server serves `web/dist`; app shell with page addresses, header counts, sign-in (token
+   mode), API client and WebSocket client for the real API; `overview`, `list_nodes`, `list_answers`.
+2. To review: waiting items and claims by thread, with the proposal view and its evidence.
+3. Memory and Entry, with the quick fixes.
+4. Timeline and Messages (search, message view, note, ingest status).
+5. Answers and Activity (live traces).
+6. Status; browser tests; README (how to open it).
+
+## 11.6 Tests and acceptance
+
+- [ ] API tests for `overview`, `list_nodes`, `list_answers`; each quick fix sends the expected operations (unit
+      tests on the operation builders) and the result is undoable.
+- [ ] Browser tests (D-037 item 5) on a sample user: clear a possible duplicate, confirm a claims group, withdraw a
+      fact from its entry page and undo it, open an answer and follow a citation, see a request appear live.
+- [ ] Served at `/` from the built files; in token mode nothing loads without a token.
+- [ ] No errors in the browser console on any page.
+
+---
+
+# Appendix A — Phases 8–14 (except 9, 10 and 11) (summaries; each is specified in full before it is built)
 
 ## A.4 Extraction and review (Phase 4)
 
@@ -2327,11 +2416,8 @@ Specified in full in Phase 10 above.
 
 ## A.11 Web app (Phase 11)
 
-React + Vite (shadcn/ui, zustand, Tailwind, JSX only — the prototype's stack), on the REST + WebSocket API:
-review queue (risky items first; unconfirmed claims grouped by thread with "confirm all" / "reject all", D-036
-item 4), entity pages, browse, ask with the question breakdown and "path taken" (live
-traces), traces list, ingest status, settings (tokens, connectors, executors). Admin view across users for
-operators.
+Specified in full in Phase 11 above (the earlier summary also listed asking in plain words from the web, now
+with Phase 12, and an operators' view across users, now with Phase 13 — D-037).
 
 ## A.12 Server AI executor (Phase 12, optional)
 

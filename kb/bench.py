@@ -118,6 +118,12 @@ def _env(root: Path):
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
+def _rss_mb() -> float:
+    """Peak memory so far (macOS reports bytes, Linux kilobytes)."""
+    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return round(r / (1024 * 1024) if os.uname().sysname == "Darwin" else r / 1024, 1)
+
+
 def _timed(fn, n: int) -> dict:
     out = []
     for _ in range(n):
@@ -235,6 +241,7 @@ def run(sizes: list[int], out_dir: Path, *, samples: int = 30, rebuild_up_to: in
                 if (b0 // 100) % 20 == 0:
                     log(f"  {b0 + len(batch)}/{size} messages")
             done = size
+            peak = {"after storing": _rss_mb()}
             log(f"size {size}: stored; compacting, then measuring")
             import warnings
             from kb.jobs.compact import compact
@@ -243,17 +250,21 @@ def run(sizes: list[int], out_dir: Path, *, samples: int = 30, rebuild_up_to: in
                 warnings.simplefilter("ignore")              # nothing else reads the benchmark user
                 comp = compact(user, keep=timedelta(0))
             t_compact = time.perf_counter() - t0
+            peak["after compaction"] = _rss_mb()
+            queries = _queries(user, w, samples)
+            peak["after lookups"] = _rss_mb()
             stage = {"messages": size, "entries": 1 + len(w.people) + len(w.orgs) + len(w.places) + len(w.tables),
                      "added": add, "entries_commit_s": round(t_entities, 1),
                      "ingest_ms_per_message": round(1000 * t_ingest / add, 1),
                      "facts_ms_per_message": round(1000 * t_facts / add, 1),
                      "compact_s": round(t_compact, 1),
                      "compact_mb": [round(comp["before_bytes"] / 1e6, 1), round(comp["after_bytes"] / 1e6, 1)],
-                     "queries": _queries(user, w, samples),
+                     "queries": queries,
                      "disk_bytes": _disk(config.users_root() / user),
-                     "max_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024), 1)}
+                     "max_rss_mb": _rss_mb(), "peak_memory_mb": peak}
             if size <= rebuild_up_to:
-                stage.update(_maintenance(user, emb))
+                stage.update(_maintenance(user, emb, peak))
+                stage["max_rss_mb"] = _rss_mb()
             report["stages"].append(stage)
             log(f"size {size}: {json.dumps({k: v for k, v in stage.items() if k not in ('queries', 'disk_bytes')})}")
     report["finished_at"] = timeutil.iso(timeutil.now_utc())
@@ -265,19 +276,22 @@ def run(sizes: list[int], out_dir: Path, *, samples: int = 30, rebuild_up_to: in
     return report
 
 
-def _maintenance(user: str, emb) -> dict:
+def _maintenance(user: str, emb, peak: dict) -> dict:
     from kb.jobs import backup as backup_mod
     from kb.store.rebuild import rebuild
     out = {}
     t0 = time.perf_counter()
     rebuild(user, embedder=emb)
     out["rebuild_s"] = round(time.perf_counter() - t0, 1)
+    peak["after rebuild"] = _rss_mb()
     t0 = time.perf_counter()
     b = backup_mod.backup(user)
     out["backup_s"] = round(time.perf_counter() - t0, 1)
+    peak["after backup"] = _rss_mb()
     t0 = time.perf_counter()
     backup_mod.restore(b["path"], "bench-restored", embedder=emb)
     out["restore_s"] = round(time.perf_counter() - t0, 1)
+    peak["after restore"] = _rss_mb()
     shutil.rmtree(config.users_root() / "bench-restored", ignore_errors=True)
     return out
 
@@ -303,5 +317,8 @@ def markdown(r: dict) -> str:
     lines += ["", "## Maintenance", "", head]
     for k, label in (("rebuild_s", "rebuild"), ("backup_s", "backup"), ("restore_s", "restore")):
         lines.append(row(label, lambda s, k=k: f"{s[k]} s" if k in s else "—"))
-    lines += [row("memory (max)", lambda s: f"{s['max_rss_mb']} MB"), ""]
+    lines += [row("memory (max)", lambda s: f"{s['max_rss_mb']} MB"), "", "## Peak memory, in order", "", head]
+    for k in r["stages"][-1].get("peak_memory_mb", {}):
+        lines.append(row(k, lambda s, k=k: f"{s.get('peak_memory_mb', {}).get(k, '—')} MB"))
+    lines.append("")
     return "\n".join(lines)

@@ -1,0 +1,296 @@
+"""The scale benchmark (plan 13.1, D-038 item 1): a synthetic lifelog user grown in stages (1k → 10k → 100k
+messages), measured at each stage through the real write and read paths with the real embedding model.
+
+No AI: the generator writes each message together with the facts it states, and the facts are stored the way an
+accepted extraction is (review by exception, `review_split.store`), so every index, vector, mention, git commit and
+archive move happens as it would for real. Each run uses its own users and backups folders (`bench/data/`), never
+the real ones, and the scheduler never sees them.
+
+Measured per stage: seconds per message to store (ingest) and to take its facts; latency (p50 / p95) of name search,
+word search, meaning search, an entry's messages, `retrieve`, `get_node`, `timeline`, `list_nodes`; disk per area and
+index; and, when asked, rebuild, backup and restore times. Results: `bench/reports/<stamp>.json` and `.md`."""
+import json
+import os
+import random
+import resource
+import shutil
+import statistics
+import subprocess
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import timedelta
+from pathlib import Path
+
+from kb import config, timeutil
+
+FIRST = ("Ana Ben Carla Dev Elif Femi Gita Hugo Ines Jamal Kai Lena Marcus Nina Omar Priya Quinn Raj Sara Theo Uma "
+         "Vik Wen Xavi Yara Zoe Aiden Bea Caleb Dana Eli Farah Gus Hana Ivan Jade Kofi Lior Mia Noor Owen Pia Ravi "
+         "Sana Tariq Una Vera Will Yuki Zane").split()
+LAST = ("Patel Okafor Brooks Mehta Raman Whitfield Henderson Nguyen Garcia Kim Silva Novak Ito Haddad Larsen Moreau "
+        "Costa Ibrahim Rossi Becker Tanaka Kowalski Fischer Hughes Evans Ortiz Shah Khan Lopez Park").split()
+ORG_A = "Acme Globex Initech Umbrella Northwind Contoso Fabrikam Loomwork Hooli Vandelay Stark Wayne Tyrell Soylent".split()
+ORG_B = "Labs Foods Logistics Health Bank Media Rail Freight Studio Partners Systems Capital".split()
+PLACES = "Boulder Denver Austin Dallas Portland Seattle Chicago Lisbon Berlin Tokyo Toronto Nairobi Lima Oslo".split()
+WORDS = ("reward offer cohort redemption revenue cube metadata category brand retailer impression spend purchase "
+         "model incremental measurement contract audit pipeline daily weekly scaled raw gallery").split()
+TOPICS = ("the quarterly numbers", "a late delivery", "the new dashboard", "an offsite", "the hiring plan",
+          "a customer escalation", "the migration", "a budget question", "the launch date", "a data discrepancy")
+
+
+@dataclass
+class World:
+    rng: random.Random
+    me: object
+    people: list = field(default_factory=list)
+    orgs: list = field(default_factory=list)
+    places: list = field(default_factory=list)
+    tables: list = field(default_factory=list)
+    thread: int = 0
+
+
+# ---------------------------------------------------------------- the synthetic user
+def _entities(w: World, n_people: int, n_orgs: int, n_tables: int) -> list:
+    from kb.schema.models import Entity
+    now = timeutil.now_utc()
+    mk = lambda t, name: Entity(id=_id(), type=t, name=name, schema_version="1.3.0", created_at=now, updated_at=now)
+    seen, new = {e.name for e in w.people}, []
+    while len(w.people) < n_people:
+        name = f"{w.rng.choice(FIRST)} {w.rng.choice(LAST)}"
+        if name in seen:
+            name = f"{name} {len(w.people)}"                    # many people share names in a large life
+        seen.add(name)
+        e = mk("person", name)
+        w.people.append(e); new.append(e)
+    while len(w.orgs) < n_orgs:
+        e = mk("organization", f"{w.rng.choice(ORG_A)} {w.rng.choice(ORG_B)} {len(w.orgs)}")
+        w.orgs.append(e); new.append(e)
+    if not w.places:
+        w.places = [mk("place", p) for p in PLACES]
+        new += w.places
+    while len(w.tables) < n_tables:
+        e = mk("table", f"main.{w.rng.choice(WORDS)}.{w.rng.choice(WORDS)}_{w.rng.choice(WORDS)}_{len(w.tables)}_v1")
+        w.tables.append(e); new.append(e)
+    return new
+
+
+def _id() -> str:
+    from kb.ids import uuid7
+    return uuid7()
+
+
+def _message(w: World, i: int, day) -> tuple:
+    """(RawItem, facts) — facts as (from, type, to, quote); every quote is in the text."""
+    from kb.ingest.raw import RawItem
+    from kb.schema.models import Participant
+    r, a, b = w.rng, w.rng.choice(w.people), w.rng.choice(w.people)
+    org, place = r.choice(w.orgs), r.choice(w.places)
+    kind = r.random()
+    if kind < 0.4:                                               # the owner's own note
+        q = f"{a.name} works at {org.name}"
+        text = f"Lunch with {a.name} near {place.name}. {q} now and is busy with {r.choice(TOPICS)}."
+        return RawItem(channel="chat", text=text, received_at=day), [(a, "works_at", org, q), (w.me, "knows", a, f"Lunch with {a.name}")]
+    if kind < 0.8:                                               # a work thread on Slack
+        t1, t2 = r.choice(w.tables), r.choice(w.tables)
+        if r.random() < 0.3:
+            w.thread += 1
+        q = f"{t1.name} is built from {t2.name}"
+        text = (f"@{a.name}: Does {t1.name} include {r.choice(WORDS)} rows?\n@{b.name}: Yes — {q}, filtered on "
+                f"{r.choice(WORDS)}. See {r.choice(TOPICS)}.")
+        return RawItem(channel="slack", context_ref=f"C1/{w.thread}", text=text, received_at=day,
+                       author=Participant(name=a.name)), ([(t1, "derived_from", t2, q)] if t1.id != t2.id else [])
+    q = f"{b.name} is moving to {place.name}"                     # an email
+    text = (f"Hi,\n\nQuick note about {r.choice(TOPICS)}. {q} next month and will keep working with {org.name}.\n\n"
+            f"Best,\n{a.name}")
+    return RawItem(channel="email", text=text, received_at=day, author=Participant(name=a.name, email=f"m{i}@x.test")), \
+        [(b, "lives_in", place, q)]
+
+
+# ---------------------------------------------------------------- measuring
+@contextmanager
+def _env(root: Path):
+    old = {k: os.environ.get(k) for k in ("KB_USERS_ROOT", "KB_BACKUPS_ROOT")}
+    os.environ["KB_USERS_ROOT"], os.environ["KB_BACKUPS_ROOT"] = str(root / "users"), str(root / "backups")
+    try:
+        yield
+    finally:
+        for k, v in old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def _timed(fn, n: int) -> dict:
+    out = []
+    for _ in range(n):
+        t0 = time.perf_counter()
+        fn()
+        out.append((time.perf_counter() - t0) * 1000)
+    out.sort()
+    return {"p50_ms": round(statistics.median(out), 1), "p95_ms": round(out[min(len(out) - 1, int(len(out) * 0.95))], 1),
+            "max_ms": round(out[-1], 1), "n": n}
+
+
+def _du(p: Path) -> int:
+    if not p.exists():
+        return 0
+    r = subprocess.run(["du", "-sk", str(p)], capture_output=True, text=True)
+    return int(r.stdout.split()[0]) * 1024 if r.returncode == 0 else 0
+
+
+def _disk(user_root: Path) -> dict:
+    k, c = user_root / "knowledge", user_root / "content"
+    parts = {"knowledge": k, "knowledge/.git": k / ".git", "knowledge/indexes": k / "indexes",
+             "content": c, "content/indexes": c / "indexes", "tasks": user_root / "tasks", "answers": user_root / "answers"}
+    out = {name: _du(p) for name, p in parts.items()}
+    for p in sorted((c / "indexes").iterdir()) if (c / "indexes").exists() else []:
+        out[f"content/indexes/{p.name}"] = _du(p)
+    for p in sorted((k / "indexes").iterdir()) if (k / "indexes").exists() else []:
+        out[f"knowledge/indexes/{p.name}"] = _du(p)
+    return out
+
+
+def _queries(user: str, w: World, samples: int) -> dict:
+    from kb.retrieve import retrieve as rmod
+    from kb.retrieve.query_plan import QueryPlan
+    from kb.services import messages, overview, read
+    from kb.timeline import timeline as tl
+    r = w.rng
+    person = lambda: r.choice(w.people)
+    plan = lambda: QueryPlan.model_validate({
+        "question": "Where does this person work?", "mentions": [{"text": person().name, "type": "person", "role": "subject"}],
+        "ask": {"relation": "works_at", "what": "their employer"}, "constraints": {"status": "current"},
+        "answer_shape": "value"})
+    return {
+        "find (name)": _timed(lambda: read.find(user, person().name, use_vectors=False), samples),
+        "find (meaning)": _timed(lambda: read.find(user, f"someone at {r.choice(w.orgs).name}"), samples),
+        "search_messages (words + meaning)": _timed(
+            lambda: messages.search_messages(user, f"{r.choice(WORDS)} {r.choice(WORDS)} {r.choice(TOPICS)}",
+                                             None, None, None, None, None, None, 10), samples),
+        "search_messages (an entry's)": _timed(
+            lambda: messages.search_messages(user, None, person().id, None, None, None, None, None, 10), samples),
+        "retrieve (a question)": _timed(lambda: rmod.retrieve(user, plan()), samples),
+        "get_node": _timed(lambda: read.get_node(user, person().id), samples),
+        "timeline (90 days)": _timed(lambda: tl.timeline(user), max(3, samples // 4)),
+        "list_nodes (first page)": _timed(lambda: overview.list_nodes(user, limit=50), max(3, samples // 4)),
+    }
+
+
+# ---------------------------------------------------------------- the run
+def run(sizes: list[int], out_dir: Path, *, samples: int = 30, rebuild_up_to: int = 10_000, seed: int = 7,
+        keep: bool = False, log=print) -> dict:
+    from kb.embed.base import get_embedder
+    from kb.extract import review_split
+    from kb.schema.models import Proposal, ProposedEntity, ProposedLink, Resolution
+    from kb.services import context
+    from kb.services.ingest import ingest
+    from kb.store.commit import CommitSet, commit
+    from kb.store.users import init_user
+
+    root = config.ROOT / "bench" / "data"
+    shutil.rmtree(root, ignore_errors=True)
+    stamp = timeutil.now_utc().strftime("%Y%m%dT%H%M%SZ")
+    report = {"started_at": timeutil.iso(timeutil.now_utc()), "sizes": sizes, "seed": seed, "stages": [],
+              "machine": subprocess.run(["uname", "-mrs"], capture_output=True, text=True).stdout.strip()}
+    with _env(root):
+        emb = get_embedder()
+        context.set_embedder(emb)
+        user = "bench"
+        init_user(user, embedder=emb)
+        from kb.schema.models import Entity
+        now = timeutil.now_utc()
+        me = Entity(id=_id(), type="person", name="Me Owner", aliases=["me"], schema_version="1.3.0",
+                    created_at=now, updated_at=now)
+        w = World(rng=random.Random(seed), me=me)
+        commit(CommitSet(user_id=user, reason="bench: me", by="user", entities_upsert=[me]), embedder=emb)
+        report["embedding_model"] = emb.model_name
+        done = 0
+        start_day = now - timedelta(days=3 * 365)
+        for size in sizes:
+            add = size - done
+            new = _entities(w, min(5000, max(50, size // 20)), max(20, size // 100), max(20, size // 200))
+            t0 = time.perf_counter()
+            for i in range(0, len(new), 500):
+                commit(CommitSet(user_id=user, reason="bench: entries", by="user", entities_upsert=new[i:i + 500]),
+                       embedder=emb)
+            t_entities = time.perf_counter() - t0
+            t_ingest = t_facts = 0.0
+            for b0 in range(done, size, 100):
+                batch = [_message(w, i, start_day + timedelta(minutes=int(3 * 365 * 24 * 60 * i / max(sizes))))
+                         for i in range(b0, min(size, b0 + 100))]
+                t0 = time.perf_counter()
+                out = ingest(user, [m for m, _ in batch])
+                t_ingest += time.perf_counter() - t0
+                t0 = time.perf_counter()
+                for item, (_, facts) in zip(out.items, batch):
+                    if not facts or item.duplicate:
+                        continue
+                    ents = {e.id: e for f in facts for e in (f[0], f[2])}
+                    p = Proposal(id=_id(), kind="extraction", source_ids=[item.source_id], created_at=timeutil.now_utc(),
+                                 entities=[ProposedEntity(ref=e.id, type=e.type, name=e.name,
+                                                          resolution=Resolution(decision="match", matched_id=e.id))
+                                           for e in ents.values()],
+                                 links=[ProposedLink(from_ref=a.id, type=t, to_ref=c.id, evidence=q, confidence=0.95)
+                                        for a, t, c, q in facts])
+                    review_split.store(user, p)
+                t_facts += time.perf_counter() - t0
+                if (b0 // 100) % 20 == 0:
+                    log(f"  {b0 + len(batch)}/{size} messages")
+            done = size
+            log(f"size {size}: stored; measuring")
+            stage = {"messages": size, "entries": 1 + len(w.people) + len(w.orgs) + len(w.places) + len(w.tables),
+                     "added": add, "entries_commit_s": round(t_entities, 1),
+                     "ingest_ms_per_message": round(1000 * t_ingest / add, 1),
+                     "facts_ms_per_message": round(1000 * t_facts / add, 1),
+                     "queries": _queries(user, w, samples),
+                     "disk_bytes": _disk(config.users_root() / user),
+                     "max_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024), 1)}
+            if size <= rebuild_up_to:
+                stage.update(_maintenance(user, emb))
+            report["stages"].append(stage)
+            log(f"size {size}: {json.dumps({k: v for k, v in stage.items() if k not in ('queries', 'disk_bytes')})}")
+    report["finished_at"] = timeutil.iso(timeutil.now_utc())
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"{stamp}.json").write_text(json.dumps(report, indent=1) + "\n")
+    (out_dir / f"{stamp}.md").write_text(markdown(report))
+    if not keep:
+        shutil.rmtree(root, ignore_errors=True)
+    return report
+
+
+def _maintenance(user: str, emb) -> dict:
+    from kb.jobs import backup as backup_mod
+    from kb.store.rebuild import rebuild
+    out = {}
+    t0 = time.perf_counter()
+    rebuild(user, embedder=emb)
+    out["rebuild_s"] = round(time.perf_counter() - t0, 1)
+    t0 = time.perf_counter()
+    b = backup_mod.backup(user)
+    out["backup_s"] = round(time.perf_counter() - t0, 1)
+    t0 = time.perf_counter()
+    backup_mod.restore(b["path"], "bench-restored", embedder=emb)
+    out["restore_s"] = round(time.perf_counter() - t0, 1)
+    shutil.rmtree(config.users_root() / "bench-restored", ignore_errors=True)
+    return out
+
+
+def markdown(r: dict) -> str:
+    mb = lambda b: f"{b / 1e6:.1f} MB"
+    sizes = [s["messages"] for s in r["stages"]]
+    head = "| | " + " | ".join(f"{n:,} messages" for n in sizes) + " |\n|---|" + "---|" * len(sizes)
+    row = lambda label, f: f"| {label} | " + " | ".join(f(s) for s in r["stages"]) + " |"
+    lines = [f"# Scale benchmark — {r['started_at'][:16]}Z", "",
+             f"{r['machine']} · embeddings {r.get('embedding_model')} · seed {r['seed']}", "", "## Writing", "", head,
+             row("entries", lambda s: f"{s['entries']:,}"),
+             row("store a message (ingest)", lambda s: f"{s['ingest_ms_per_message']} ms"),
+             row("take its facts", lambda s: f"{s['facts_ms_per_message']} ms"),
+             "", "## Reading (p50 / p95)", "", head]
+    for q in r["stages"][0]["queries"]:
+        lines.append(row(q, lambda s, q=q: f"{s['queries'][q]['p50_ms']} / {s['queries'][q]['p95_ms']} ms"))
+    lines += ["", "## Disk", "", head]
+    for k in r["stages"][-1]["disk_bytes"]:
+        lines.append(row(k, lambda s, k=k: mb(s["disk_bytes"].get(k, 0))))
+    lines += ["", "## Maintenance", "", head]
+    for k, label in (("rebuild_s", "rebuild"), ("backup_s", "backup"), ("restore_s", "restore")):
+        lines.append(row(label, lambda s, k=k: f"{s[k]} s" if k in s else "—"))
+    lines += [row("memory (max)", lambda s: f"{s['max_rss_mb']} MB"), ""]
+    return "\n".join(lines)

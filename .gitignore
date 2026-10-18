@@ -34,3 +34,4 @@ prototype/logs/
 /logs/
 imports/
 quality/*/runs/
+/bench/data/

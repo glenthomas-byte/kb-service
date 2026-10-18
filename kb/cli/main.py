@@ -321,6 +321,19 @@ def quality_run_cmd(set_file: str, recording: str = typer.Option(None, "--record
         raise typer.Exit(2)
 
 
+@app.command("bench")
+def bench_cmd(sizes: str = typer.Option("1000,10000", help="message counts to grow through, e.g. 1000,10000,100000"),
+              samples: int = typer.Option(30, help="timed calls per kind of question"),
+              rebuild_up_to: int = typer.Option(10000, help="time rebuild / backup / restore up to this size"),
+              keep: bool = typer.Option(False, help="keep bench/data afterwards")):
+    """The scale benchmark (plan 13.1): a synthetic lifelog user grown in stages; report in bench/reports/."""
+    from kb import bench
+    from kb.config import ROOT
+    r = bench.run([int(x) for x in sizes.split(",")], ROOT / "bench" / "reports", samples=samples,
+                  rebuild_up_to=rebuild_up_to, keep=keep, log=typer.echo)
+    typer.echo(bench.markdown(r))
+
+
 web_app = typer.Typer(no_args_is_help=True, help="The web app (Phase 11)")
 app.add_typer(web_app, name="web")
 

@@ -1,0 +1,4 @@
+  100/1000 messages
+size 1000: stored; measuring
+size 1000: {"messages": 1000, "entries": 105, "added": 1000, "entries_commit_s": 0.5, "ingest_ms_per_message": 29.7, "facts_ms_per_message": 381.2, "max_rss_mb": 616.7, "rebuild_s": 10.5, "backup_s": 1.9, "restore_s": 10.5}
+  2100/10000 messages

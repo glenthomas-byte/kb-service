@@ -13,6 +13,7 @@ from typing import Any
 from kb.schema.models import Entity, Link
 
 BASE_PATH = Path(__file__).with_name("base_schema.json")
+BUSINESS_TYPES = {"table", "column", "metric", "business_rule", "process", "step", "document"}   # work knowledge
 ATTRIBUTE_TYPES = {"string", "integer", "number", "boolean", "partial_date", "timestamp", "id", "json", "list[string]"}
 _PARTIAL = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 _ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")

@@ -10,8 +10,7 @@ from datetime import date
 from kb import timeutil
 from kb.quality import checks as checks_mod
 from kb.quality.expect import Checks
-
-BUSINESS_TYPES = {"table", "column", "metric", "business_rule", "process", "step", "document"}
+from kb.schema.registry import BUSINESS_TYPES
 
 
 def _name(kp, i: str) -> tuple[str, str] | None:

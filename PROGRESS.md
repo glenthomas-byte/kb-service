@@ -315,6 +315,9 @@ agent (needs the owner's Claude account). Tests: 90.
   only), answers 22/22, corrections 10/10 (C7's check widened to accept "03-15"); business 53/54 (a table with only a
   notes detail and no fact was dropped — open), answers 10/10, correction 1/1, still 20 unconfirmed claims (now
   decided by thread).
+- ☑ 7. D-036 item 5: a new business entry with a quoted detail is kept without facts — replaying the business live
+  answers now finds 54/54. Follow-up: replaying a live recording loses some passage citations (long Slack threads:
+  retrieval picks slightly different passages), seen before this change too.
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors ·

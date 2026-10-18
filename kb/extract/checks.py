@@ -333,6 +333,9 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
             keep_ent.append(pe)                                    # a detail about someone known
         elif any(k in (pe.attributes or {}) for k in SELF_CONTAINED):
             keep_ent.append(pe)            # a rule / metric carries its knowledge in its statement (Phase 9 finding)
+        elif registry.normalize_type(pe.type, schema) in registry.BUSINESS_TYPES and \
+                any(k != "suggested_type" and k not in pe.claim_attributes for k in pe.attributes):
+            keep_ent.append(pe)            # a table / column … explained in a thread, with a quoted detail (D-036 5)
         elif pe.resolution.decision != "match":
             note(f"entity {pe.ref}", "unused_entity", "dropped", f"{pe.name!r} is used by no fact or event")
     p.entities = keep_ent

@@ -391,3 +391,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    thread they came from, each group with "confirm all" and "reject all" (single claims can still be decided one by
    one). Prompted by the business set: 22 of 27 Slack threads hedge ("I think" ×13), leaving 20 claims (12 hedged,
    12 the AI's own low confidence; some both) — correct, but too many single decisions. **Accepted 2026-10-17.**
+5. A new entry of a business type (table, column, metric, business rule, process, step, document) is kept when the
+   AI gives it a quoted detail, even with no fact linking it; people and other personal types with nothing linking
+   them are still dropped. Prompted by the second live run (business thread 01: `vw_reward_categories` explained
+   only in a notes detail, dropped as unused). **Accepted 2026-10-18.**

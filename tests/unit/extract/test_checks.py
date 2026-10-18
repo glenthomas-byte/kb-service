@@ -229,3 +229,16 @@ def test_a_rule_with_its_own_statement_is_kept_without_facts(schema):
             attributes={"statement": "Overlapping offer features are ordered arrays"}),
         ent("n2", "organization", "Acme")]), _input(text), schema)
     assert [e.ref for e in p.entities] == ["n1"]                       # the rule stays; a bare name does not
+
+
+def test_a_table_explained_with_a_quoted_detail_is_kept_without_facts(schema):
+    """D-036 item 5: business thread 01 explained a view only in a notes detail; it was dropped as unused."""
+    text = "vw_reward_categories maps each reward to one category. Tom has notes on it too."
+    q = "vw_reward_categories maps each reward to one category"
+    p = checks.run(prop(entities=[
+        ent("n1", "table", "main.foundational.vw_reward_categories", attributes={"notes": "one category per reward"},
+            attribute_evidence={"notes": q}),
+        ent("n2", "table", "main.other.vw_unquoted", attributes={"notes": "made up"}),       # no quote: a claim only
+        ent("n3", "person", "Tom", attributes={"notes": "has notes"}, attribute_evidence={"notes": "Tom has notes"})]),
+        _input(text), schema)
+    assert [e.ref for e in p.entities] == ["n1"]                # a person with only a detail is still dropped

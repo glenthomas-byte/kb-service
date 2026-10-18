@@ -2212,6 +2212,8 @@ answerable by tool composition and guarded by the scripted test.
 4. **Claims by thread** — `claim_groups` (REST `GET /api/claims/groups`, MCP `claim_groups`) lists unconfirmed claims
    by thread (channel + context_ref) or message, newest first; `decide_claims` (`POST /api/claims/decide`) confirms or
    rejects a group's ids at once, skipping any that are no longer open claims. The web buttons come with Phase 11.
+5. **Business entries without facts** — a new entry of a business type (`registry.BUSINESS_TYPES`) with a quoted
+   detail is kept although nothing links to it (besides statement / definition / description, kept for any type).
 
 ---
 

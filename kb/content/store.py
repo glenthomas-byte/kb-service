@@ -104,6 +104,8 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
     hot_remove = set(cs.hot_delete)
     chunk_rows: list[ChunkRow] = list(cs.chunks_upsert)
     chunk_delete: set[str] = set(cs.chunks_delete_by_source)
+    node_updates: dict[int, dict[str, list[str]]] = {}      # year → chunk id → node ids (text unchanged)
+    node_rows: dict[str, ChunkRow] = {}
     text_put: list[Source] = []
     mention_put: list[tuple[Source, Source | None]] = []
     tiers = Counter(manifest.tiers)
@@ -142,9 +144,14 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
             hot_add.append(s)
         if s.tier == "archive":
             hot_remove.add(s.id)
-        # passages are embedded once per text; a tier move with the same passages only updates the word index
+        # passages are embedded once per text; a tier move with the same passages only updates the word index, and
+        # passages that only mention more entries now keep their vectors (Phase 13 finding)
         rows, before = passage_rows(s), passage_rows(old) if old is not None else []
-        if [r.model_dump() for r in rows] != [r.model_dump() for r in before]:
+        same_text = [(r.chunk_id, r.text, r.year) for r in rows] == [(r.chunk_id, r.text, r.year) for r in before]
+        if same_text and [r.node_ids for r in rows] != [r.node_ids for r in before]:
+            node_updates.setdefault(rows[0].year, {}).update({r.chunk_id: r.node_ids for r in rows})
+            node_rows.update({r.chunk_id: r for r in rows})
+        elif [r.model_dump() for r in rows] != [r.model_dump() for r in before]:
             if before:
                 chunk_delete.add(s.id)
             chunk_rows += rows
@@ -158,6 +165,9 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
         for sid in sorted(chunk_delete):
             vec.delete_chunks_by_source(sid)
         vec.hot_delete(sorted(hot_remove))
+        for y, nodes in node_updates.items():
+            missing = vec.set_chunk_nodes(y, nodes)       # a passage not stored yet is embedded below
+            chunk_rows.extend(node_rows[c] for c in missing)
         if hot_add:
             vs = embedder.embed([s.text[:HOT_TEXT_CHARS] for s in hot_add])
             vec.hot_upsert([{"source_id": s.id, "received_at": timeutil.iso(s.received_at), "vector": v}

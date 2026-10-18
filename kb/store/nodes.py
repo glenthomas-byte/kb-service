@@ -4,6 +4,7 @@ A link is stored on both endpoint files. Nodes with more than `storage.inline_li
 <id>.links.jsonl (one per line, sorted by id), with `links_external=true` and per-type `link_counts` (D-007).
 """
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -140,19 +141,29 @@ def _when(l: Link) -> str:
     return f"{l.valid_from or '?'} → {end}" + ("  (closed)" if l.valid_to else "")
 
 
-def render_sidecar(e: Entity, names_of: dict[str, str] | None = None) -> str:
-    """Readable Markdown; also the text embedded for entity vector search (plan 1.5)."""
+def vector_text(e: Entity, names_of: dict[str, str] | None = None) -> str:
+    """The text embedded for meaning search (plan 1.5): the entry's page, with its facts in a stable order (current
+    first, then by kind and other end's name) and no running counts — so a busy entry such as the owner's is not
+    embedded again with every message (Phase 13 finding); small entries embed the same content as their page."""
+    return render_sidecar(e, names_of, stable=True)
+
+
+def render_sidecar(e: Entity, names_of: dict[str, str] | None = None, stable: bool = False) -> str:
+    """Readable Markdown (plan 1.5); `stable` (for `vector_text`) orders facts by kind and name and drops counts."""
     names_of = names_of or {}
     lines = [f"# {e.name} ({e.type})"]
     if e.aliases:
         lines.append("aliases: " + ", ".join(e.aliases))
     if e.tombstone:
         lines.append(f"tombstone: merged into {e.merged_into}" if e.merged_into else "tombstone")
-    lines += ["", "## Summary", e.summary or "", "", "## Attributes"]
+    summary = re.sub(r"; and \d+ more\.$", "; and more.", e.summary or "") if stable else e.summary or ""
+    lines += ["", "## Summary", summary, "", "## Attributes"]
     for k, v in sorted({**e.attributes, **e.free_attributes}.items()):
         lines.append(f"- {k}: {v}")
     lines += ["", "## Links"]
-    shown = sidecar_links(e)
+    shown = sidecar_links(e) if not stable else sorted(
+        e.links, key=lambda l: (l.valid_to is not None or l.status != "confirmed", l.type,
+                                names_of.get(l.to_id if l.from_id == e.id else l.from_id, ""), l.id))[:SIDECAR_LINKS_MAX]
     for l in shown:
         out = l.from_id == e.id
         other_id, other_type = (l.to_id, l.to_type) if out else (l.from_id, l.from_type)
@@ -161,12 +172,15 @@ def render_sidecar(e: Entity, names_of: dict[str, str] | None = None) -> str:
         arrow = f"{l.type} →" if out else f"← {l.type}"
         state = "" if l.status == "confirmed" else f" [{l.status}]"
         lines.append(f"- {arrow} {other} ({other_type})" + (f" [{attrs}]" if attrs else "") + f" {_when(l)}{state}")
-    if len(e.links) > len(shown):
+    if len(e.links) > len(shown) and stable:
+        lines.append("- … and more")
+    elif len(e.links) > len(shown):
         counts = Counter(l.type for l in e.links)
         lines.append(f"- … {len(e.links) - len(shown)} more ("
                      + ", ".join(f"{t}: {n}" for t, n in sorted(counts.items())) + ")")
     if e.encounter_summary:
         lines += ["", "## Encounters"]
         for s in e.encounter_summary:
-            lines.append(f"- {s.year}: {s.count} with {names_of.get(s.with_id, s.with_id)} ({s.first} → {s.last})")
+            lines.append(f"- {s.year}: with {names_of.get(s.with_id, s.with_id)}" if stable else
+                         f"- {s.year}: {s.count} with {names_of.get(s.with_id, s.with_id)} ({s.first} → {s.last})")
     return "\n".join(lines).rstrip() + "\n"

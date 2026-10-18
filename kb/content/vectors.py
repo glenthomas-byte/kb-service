@@ -20,6 +20,23 @@ class ContentVectors:
     def upsert_chunks(self, year: int, rows: list[dict]) -> None:
         self.chunks.upsert(str(year), rows, "chunk_id", self.chunk_schema)
 
+    def set_chunk_nodes(self, year: int, nodes: dict[str, list[str]]) -> list[str]:
+        """New `node_ids` for passages whose text is unchanged, keeping their vectors (no embedding; Phase 13
+        finding: archiving a message re-embedded every passage only because it now mentions more entries).
+        Returns the chunk ids not found, for the caller to embed."""
+        name = str(year)
+        if not nodes or name not in self.chunks.table_names():
+            return sorted(nodes)
+        t = self.chunks.db.open_table(name)
+        where = "chunk_id IN (" + ", ".join(_q(c) for c in sorted(nodes)) + ")"
+        rows = t.search().where(where).limit(len(nodes)).to_list()
+        for r in rows:
+            r["node_ids"] = nodes[r["chunk_id"]]
+        if rows:
+            self.chunks.upsert(name, [{k: r[k] for k in self.chunk_schema.names} for r in rows], "chunk_id",
+                               self.chunk_schema)
+        return sorted(set(nodes) - {r["chunk_id"] for r in rows})
+
     def delete_chunks_by_source(self, source_id: str) -> None:
         for name in self.chunks.table_names():
             self.chunks.delete(name, f"source_id = {_q(source_id)}")

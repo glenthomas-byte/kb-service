@@ -1,8 +1,16 @@
 """Local embedder (D-024): fastembed, runs on CPU, no API key. Install with `pip install -e .[local-embed]`."""
 
 
+import threading
+from collections import OrderedDict
+
+CACHE_MAX = 4096                    # recent texts (≈ 6 MB): a message is embedded once on arrival, not three times
+
+
 class LocalEmbedder:
     _models: dict = {}
+    _cache: OrderedDict = OrderedDict()                # (model, text) → vector, most recently used last
+    _lock = threading.Lock()
 
     def __init__(self, model_name: str = "BAAI/bge-small-en-v1.5"):
         self.model_name = model_name
@@ -15,6 +23,20 @@ class LocalEmbedder:
         return self._models[self.model_name]
 
     def embed(self, texts: list[str]) -> list[list[float]]:
+        """Texts embedded recently come from a small cache (Phase 13 finding: arriving messages were embedded for
+        the recent table, their passages and the sorting task — the same text three times)."""
         if not texts:
             return []
-        return [v.tolist() for v in self._model().embed(texts, batch_size=64)]
+        with self._lock:
+            hit = {t: self._cache.get((self.model_name, t)) for t in texts}
+        todo = list(dict.fromkeys(t for t, v in hit.items() if v is None))
+        if todo:
+            for t, v in zip(todo, self._model().embed(todo, batch_size=64)):
+                hit[t] = v.tolist()
+        with self._lock:
+            for t in texts:
+                self._cache[(self.model_name, t)] = hit[t]
+                self._cache.move_to_end((self.model_name, t))
+            while len(self._cache) > CACHE_MAX:
+                self._cache.popitem(last=False)
+        return [list(hit[t]) for t in texts]

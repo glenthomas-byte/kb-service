@@ -40,3 +40,38 @@ def test_compaction_shrinks_vectors_and_packs_the_history(user, emb):
     assert not any((kp.root / ".git" / "objects").glob("[0-9a-f][0-9a-f]/*"))   # no loose objects left
     from kb.services import read
     assert read.find(user, "Person 7").matches[0].name == "Person 7"           # still searchable
+
+
+def test_archiving_a_message_keeps_its_passage_vectors(user, emb):
+    """Phase 13 finding: passages are embedded when the message arrives; archiving only adds the entries they
+    mention, and the vectors are kept (they were deleted and embedded again)."""
+    from kb.content.layout import ContentPaths
+    from kb.content.store import vectors
+    from kb.extract import review_split
+    from kb.ids import uuid7
+    from kb.ingest.raw import RawItem
+    from kb.schema.models import ProposedEntity, ProposedLink, Resolution
+    from kb.services.ingest import ingest
+    text = "Dev Patel works at Acme Labs now and plays in the Tuesday league."
+    seen = []
+
+    class Counting(type(emb)):
+        def embed(self, texts):
+            seen.extend(t for t in texts if t == text)
+            return super().embed(texts)
+    e2 = Counting(384)
+    context.set_embedder(e2)
+    dev, acme = ent("person", "Dev Patel"), ent("organization", "Acme Labs")
+    commit(cs(user, entities_upsert=[dev, acme]), embedder=e2)
+    sid = ingest(user, [RawItem(text=text)]).items[0].source_id
+    on_arrival = len(seen)                                          # recent table, passages, sorting (the real
+    assert on_arrival >= 1                                          # embedder caches the repeats)
+    m = lambda e: ProposedEntity(ref=e.id, type=e.type, name=e.name, resolution=Resolution(decision="match", matched_id=e.id))
+    review_split.store(user, Proposal(id=uuid7(), kind="extraction", source_ids=[sid], created_at=NOW,
+                                      entities=[m(dev), m(acme)],
+                                      links=[ProposedLink(from_ref=dev.id, type="works_at", to_ref=acme.id,
+                                                          evidence="Dev Patel works at Acme Labs", confidence=0.95)]))
+    assert len(seen) == on_arrival                                  # archived: not embedded again
+    rows = [r for t in vectors(ContentPaths.for_user(user), e2).chunks.table_names()
+            for r in vectors(ContentPaths.for_user(user), e2).chunks.rows(t) if r["source_id"] == sid]
+    assert len(rows) == 1 and set(rows[0]["node_ids"]) == {dev.id, acme.id}     # …but now says whom it mentions

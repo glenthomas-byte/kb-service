@@ -286,7 +286,7 @@ def test_vectors_roundtrip(user, kp, emb):
     a, b = ent("person", "Dev"), ent("organization", "Rail Company")
     commit(cs(entities_upsert=[a, b]), embedder=emb)
     vec = EntityVectors(kp.vectors, emb.model_name, emb.dimensions)
-    text = nodes.render_sidecar(nodes.load_node(kp, b.id), {})
+    text = nodes.vector_text(nodes.load_node(kp, b.id), {})
     assert vec.search(emb.embed([text])[0], 1)[0][1] == b.id
     with pytest.raises(EmbeddingModelMismatch):
         EntityVectors(kp.vectors, "other-model", 384)
@@ -297,7 +297,7 @@ def test_vectors_roundtrip(user, kp, emb):
         content_vectors(ContentPaths.for_user("u1"), FakeEmbedder(384, "other"))
 
 
-def test_reembed_only_when_sidecar_changes(user, kp, emb):
+def test_reembed_only_when_its_text_changes(user, kp, emb):
     calls = []
 
     class Counting(type(emb)):
@@ -308,8 +308,15 @@ def test_reembed_only_when_sidecar_changes(user, kp, emb):
     a, b = ent("person", "Dev"), ent("person", "Sam")
     commit(cs(entities_upsert=[a, b]), embedder=e2)
     calls.clear()
-    commit(cs(entities_upsert=[a.model_copy(update={"summary": "plays basketball"})]), embedder=e2)
-    assert calls == [1]
+    commit(cs(entities_upsert=[a.model_copy(update={"free_attributes": {"job": "dentist"}})]), embedder=e2)
+    assert calls == [1]                                              # a new detail: embedded again
+    calls.clear()
+    hub, others = ent("person", "Me"), [ent("person", f"Friend {i:02d}") for i in range(60)]
+    commit(cs(entities_upsert=[hub, *others], links_upsert=[link(hub, "knows", o) for o in others[:55]]),
+           embedder=e2)
+    calls.clear()
+    commit(cs(links_upsert=[link(hub, "knows", others[59])]), embedder=e2)    # a busy entry's 56th friend
+    assert calls == [1]                                              # only the new friend, not the busy entry
 
 
 # ---------------------------------------------------------------- feed and git

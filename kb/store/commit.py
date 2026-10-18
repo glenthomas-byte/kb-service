@@ -259,9 +259,9 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
             if e.tombstone:
                 vec.delete(e.type, [eid])
                 continue
-            text = nodes.render_sidecar(e, names_of)
+            text = nodes.vector_text(e, names_of)
             old = before.get(eid)
-            changed = old is None or eid in retyped or _sidecar_hash(nodes.render_sidecar(old, names_of)) != _sidecar_hash(text)
+            changed = old is None or eid in retyped or nodes.vector_text(old, names_of) != text
             if changed or eid in cs.reembed_entity_ids:
                 todo.append((e, text))
         if todo:

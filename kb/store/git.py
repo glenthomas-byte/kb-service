@@ -9,6 +9,9 @@ class GitError(RuntimeError):
     pass
 
 
+GC_EVERY = 500                                  # Phase 13 finding: history was never packed between daily jobs
+
+
 def _proc(repo: Path, *args: str) -> subprocess.CompletedProcess:
     author = config.get("git", "author", default="kb-service <kb@local>")
     name, _, email = author.partition(" <")
@@ -52,7 +55,10 @@ def commit(repo: Path, message: str, paths: list[Path] | None = None) -> str | N
         if "nothing to commit" in r.stdout or "nothing added to commit" in r.stdout:
             return None
         raise GitError(f"git commit: {r.stderr.strip() or r.stdout.strip()}")
-    return _head_file(repo) or _run(repo, "rev-parse", "HEAD").strip()
+    sha = _head_file(repo) or _run(repo, "rev-parse", "HEAD").strip()
+    if int(sha[:6], 16) % GC_EVERY == 0:           # about one commit in GC_EVERY: pack loose objects if many
+        _proc(repo, "gc", "--auto", "--quiet")
+    return sha
 
 
 def _head_file(repo: Path) -> str | None:

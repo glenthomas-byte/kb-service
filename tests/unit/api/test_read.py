@@ -33,7 +33,7 @@ def test_find_vector_fallback(api, emb, kp):
     from kb.services import context
     dev, *_ = _seed(emb)
     e = nodes.load_node(kp, dev.id)
-    sidecar = nodes.render_sidecar(e, {l.to_id: nodes.load_node(kp, l.to_id).name for l in e.links})
+    sidecar = nodes.vector_text(e, {l.to_id: nodes.load_node(kp, l.to_id).name for l in e.links})
 
     class Taught(FakeEmbedder):
         def embed(self, texts):

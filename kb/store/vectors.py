@@ -4,6 +4,7 @@ Determinism is defined on row content: `table_digest` sorts rows by key and hash
 import hashlib
 import json
 import shutil
+from datetime import timedelta
 from pathlib import Path
 
 import lancedb
@@ -15,6 +16,10 @@ from kb.embed.base import EmbeddingModelMismatch
 def _schema(dims: int) -> pa.Schema:
     return pa.schema([pa.field("id", pa.string()), pa.field("vector", pa.list_(pa.float32(), dims)),
                       pa.field("summary_hash", pa.string())])
+
+
+COMPACT_EVERY = 500                     # table versions between compactions during writes
+COMPACT_KEEP = timedelta(minutes=10)     # versions a running search may still read
 
 
 class VectorStore:
@@ -52,6 +57,11 @@ class VectorStore:
         t = self._table(name, schema)
         data = pa.Table.from_pylist(rows, schema=schema)
         t.merge_insert(key).when_matched_update_all().when_not_matched_insert_all().execute(data)
+        if t.version % COMPACT_EVERY == 0:          # a big import does not wait for the daily job (Phase 13 finding)
+            import warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                t.optimize(cleanup_older_than=COMPACT_KEEP)
 
     def delete(self, name: str, where: str) -> None:
         if name in self.table_names():

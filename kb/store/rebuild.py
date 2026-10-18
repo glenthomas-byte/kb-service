@@ -135,7 +135,7 @@ def _knowledge(kp: KnowledgePaths, embedder: Embedder, verify_only: bool, report
             shutil.rmtree(kp.vectors)
         vec = EntityVectors(kp.vectors, embedder.model_name, embedder.dimensions)
         live = sorted((e for e in ents.values() if not e.tombstone), key=lambda e: e.id)
-        texts = [nodes.render_sidecar(e, names_of) for e in live]
+        texts = [nodes.vector_text(e, names_of) for e in live]
         for i in range(0, len(live), 256):
             batch, tb = live[i:i + 256], texts[i:i + 256]
             by_type: dict[str, list] = {}

@@ -2408,6 +2408,30 @@ time, memory used. Results go to `bench/<date>.json` and a short report. **Limit
 question p95 under 1 s and ingest under 50 ms per message at the size reached; where one breaks, that part is the
 first to move to a shared service (13.7).
 
+**Measured (2026-10-18, this Mac, M-series, local bge-small; `bench/reports/20261018T202146Z.md`)** at 10,000
+messages after the fixes below — one server is enough at this size:
+
+| | 1,000 | 10,000 | limit |
+|---|---|---|---|
+| gather a question's material (`retrieve`) p50 / p95 | 54 / 65 ms | 57 / 84 ms | p95 < 1 s ✓ |
+| word + meaning search · name search · an entry's messages | 8 · 0.3 · 0.7 ms | 18 · 0.6 · 1.0 ms | ✓ |
+| open an entry (`get_node`) p50 / p95 | 3 / 4 ms | 13 / 48 ms | ✓ |
+| list entries (`list_nodes`, reads every entry) | 13 ms | 195 ms | watch: grows with entries |
+| store a message | 19 ms | 33 ms | < 50 ms ✓ |
+| store its facts (one commit) | 220 ms | 355 ms | grows slowly; far below the AI's own seconds per message |
+| disk after compaction (before) | 12 MB (85) | 145 MB (965) | compaction during imports keeps it bounded |
+| rebuild · backup · restore | 1 · 0.2 · 1 s | 56 · 4 · 82 s | ✓ |
+| peak memory: working · rebuild · restore | 0.6 · 0.7 · 0.7 GB | 0.8 · 2.1 · 2.7 GB | now batched / streamed: at 3,000 restore adds nothing, rebuild +0.2 GB (the embedding model's working set) — confirm at 100k |
+
+Fixed on the way (each found by the benchmark): every message re-read every proposal ever made (now an index of open
+proposals — this was what made storing slower as memory grew); two knowledge commits per extraction (now one) and an
+extra git process per commit; archiving re-embedded every passage (now only the mentions are updated); busy entries
+such as the owner's were re-embedded with every fact (now a stable vector text); the same text embedded three times on
+arrival (a small cache); vectors never compacted and history never packed (a daily job, and during large imports);
+rebuild and restore holding a whole user in memory (now batches and streams). **Next measurement:** 100,000 messages,
+an overnight run (~15–20 h on this Mac). **Watch:** `list_nodes` (needs its own index past ~50k entries) and the
+remaining growth of storing facts (git and the word-index flush per message; batching commits would be the next step).
+
 ## 13.2 Removing and erasing (D-038 item 2)
 
 - **Remove an entry** (`delete_node`, now real): the entry becomes a tombstone (reason, by, when); its facts are

@@ -1,0 +1,197 @@
+{
+ "started_at": "2026-10-18T20:21:46.293717Z",
+ "sizes": [
+  1000,
+  10000
+ ],
+ "seed": 7,
+ "stages": [
+  {
+   "messages": 1000,
+   "entries": 105,
+   "added": 1000,
+   "entries_commit_s": 0.5,
+   "ingest_ms_per_message": 18.8,
+   "facts_ms_per_message": 220.3,
+   "compact_s": 2.1,
+   "compact_mb": [
+    84.8,
+    12.4
+   ],
+   "queries": {
+    "find (name)": {
+     "p50_ms": 0.3,
+     "p95_ms": 0.6,
+     "max_ms": 0.6,
+     "n": 30
+    },
+    "find (meaning)": {
+     "p50_ms": 9.1,
+     "p95_ms": 15.8,
+     "max_ms": 16.4,
+     "n": 30
+    },
+    "search_messages (words + meaning)": {
+     "p50_ms": 8.3,
+     "p95_ms": 9.9,
+     "max_ms": 10.4,
+     "n": 30
+    },
+    "search_messages (an entry's)": {
+     "p50_ms": 0.7,
+     "p95_ms": 0.8,
+     "max_ms": 2.8,
+     "n": 30
+    },
+    "retrieve (a question)": {
+     "p50_ms": 54.3,
+     "p95_ms": 64.7,
+     "max_ms": 133.9,
+     "n": 30
+    },
+    "get_node": {
+     "p50_ms": 2.8,
+     "p95_ms": 3.8,
+     "max_ms": 4.3,
+     "n": 30
+    },
+    "timeline (90 days)": {
+     "p50_ms": 0.0,
+     "p95_ms": 0.1,
+     "max_ms": 0.1,
+     "n": 7
+    },
+    "list_nodes (first page)": {
+     "p50_ms": 12.6,
+     "p95_ms": 67.0,
+     "max_ms": 67.0,
+     "n": 7
+    }
+   },
+   "disk_bytes": {
+    "knowledge": 10530816,
+    "knowledge/.git": 3231744,
+    "knowledge/indexes": 475136,
+    "content": 7741440,
+    "content/indexes": 3305472,
+    "tasks": 4542464,
+    "answers": 454656,
+    "content/indexes/mentions": 675840,
+    "content/indexes/source_index.jsonl": 397312,
+    "content/indexes/text": 385024,
+    "content/indexes/vectors": 1847296,
+    "knowledge/indexes/ids.json": 8192,
+    "knowledge/indexes/names": 233472,
+    "knowledge/indexes/open_proposals.json": 4096,
+    "knowledge/indexes/vectors": 229376
+   },
+   "max_rss_mb": 686.3,
+   "peak_memory_mb": {
+    "after storing": 602.2,
+    "after compaction": 602.2,
+    "after lookups": 641.9,
+    "after rebuild": 669.1,
+    "after backup": 669.8,
+    "after restore": 686.3
+   },
+   "rebuild_s": 0.7,
+   "backup_s": 0.2,
+   "restore_s": 1.2
+  },
+  {
+   "messages": 10000,
+   "entries": 665,
+   "added": 9000,
+   "entries_commit_s": 1.8,
+   "ingest_ms_per_message": 32.9,
+   "facts_ms_per_message": 354.8,
+   "compact_s": 14.4,
+   "compact_mb": [
+    964.6,
+    144.5
+   ],
+   "queries": {
+    "find (name)": {
+     "p50_ms": 0.6,
+     "p95_ms": 1.6,
+     "max_ms": 2.5,
+     "n": 30
+    },
+    "find (meaning)": {
+     "p50_ms": 13.8,
+     "p95_ms": 15.7,
+     "max_ms": 39.0,
+     "n": 30
+    },
+    "search_messages (words + meaning)": {
+     "p50_ms": 18.4,
+     "p95_ms": 19.1,
+     "max_ms": 31.3,
+     "n": 30
+    },
+    "search_messages (an entry's)": {
+     "p50_ms": 1.0,
+     "p95_ms": 1.4,
+     "max_ms": 5.1,
+     "n": 30
+    },
+    "retrieve (a question)": {
+     "p50_ms": 56.6,
+     "p95_ms": 84.0,
+     "max_ms": 189.5,
+     "n": 30
+    },
+    "get_node": {
+     "p50_ms": 13.3,
+     "p95_ms": 47.5,
+     "max_ms": 65.3,
+     "n": 30
+    },
+    "timeline (90 days)": {
+     "p50_ms": 0.0,
+     "p95_ms": 0.1,
+     "max_ms": 0.1,
+     "n": 7
+    },
+    "list_nodes (first page)": {
+     "p50_ms": 194.9,
+     "p95_ms": 231.7,
+     "max_ms": 231.7,
+     "n": 7
+    }
+   },
+   "disk_bytes": {
+    "knowledge": 123580416,
+    "knowledge/.git": 55222272,
+    "knowledge/indexes": 1515520,
+    "content": 74457088,
+    "content/indexes": 30339072,
+    "tasks": 48046080,
+    "answers": 909312,
+    "content/indexes/mentions": 6057984,
+    "content/indexes/source_index.jsonl": 4210688,
+    "content/indexes/text": 3436544,
+    "content/indexes/vectors": 16633856,
+    "knowledge/indexes/ids.json": 36864,
+    "knowledge/indexes/names": 331776,
+    "knowledge/indexes/open_proposals.json": 4096,
+    "knowledge/indexes/vectors": 1142784
+   },
+   "max_rss_mb": 2723.0,
+   "peak_memory_mb": {
+    "after storing": 815.0,
+    "after compaction": 815.0,
+    "after lookups": 815.0,
+    "after rebuild": 2055.9,
+    "after backup": 2055.9,
+    "after restore": 2723.0
+   },
+   "rebuild_s": 56.0,
+   "backup_s": 4.2,
+   "restore_s": 81.7
+  }
+ ],
+ "machine": "Darwin 25.5.0 arm64",
+ "embedding_model": "BAAI/bge-small-en-v1.5",
+ "finished_at": "2026-10-18T21:26:46.977763Z"
+}

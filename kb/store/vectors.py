@@ -63,6 +63,11 @@ class VectorStore:
                 warnings.simplefilter("ignore")
                 t.optimize(cleanup_older_than=COMPACT_KEEP)
 
+    def add(self, name: str, rows: list[dict], schema: pa.Schema) -> None:
+        """Append rows that are known to be new (rebuild fills empty tables): no merge, little memory."""
+        if rows:
+            self._table(name, schema).add(pa.Table.from_pylist(rows, schema=schema))
+
     def delete(self, name: str, where: str) -> None:
         if name in self.table_names():
             self.db.open_table(name).delete(where)

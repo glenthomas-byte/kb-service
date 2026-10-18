@@ -161,33 +161,60 @@ def _knowledge(kp: KnowledgePaths, embedder: Embedder, verify_only: bool, report
 
 
 # ---------------------------------------------------------------- content
+REBUILD_BATCH = 256                     # sources per batch: memory stays flat however large the user
+
+
 def _content(cp: ContentPaths, embedder: Embedder, verify_only: bool, report: RebuildReport) -> None:
     started = timeutil.now_utc()
     report.removed_temps += [str(p) for p in files.remove_orphan_temps(cp.root)]
-    rows, tiers, hot, chunk_rows = [], Counter(), [], []
+    rows, tiers = [], Counter()
     mention_lines: dict[str, list[dict]] = {}
     domains: list[str] = []
+    vec = None
     if not verify_only:
         text_mod.reset(cp.text_index)
         mentions_mod.reset(cp)
+        if cp.vectors.exists():
+            shutil.rmtree(cp.vectors)
+        manifest = content_store.load_manifest(cp)
+        manifest.embedding_model, manifest.embedding_dimensions = embedder.model_name, embedder.dimensions
+        files.write_json(cp.manifest, manifest)
+        vec = content_store.vectors(cp, embedder)
     words, batch = None if verify_only else content_store.text_index(cp), []
+
+    def flush(batch: list) -> None:
+        """One batch of sources: word index, recent table and passage vectors written, then let go (Phase 13
+        finding: holding every passage and vector of a user at once took rebuild and restore to several GB)."""
+        nonlocal words
+        report.text_documents += words.put(batch)
+        hot = [s for s in batch if s.tier in ("inbox", "staged")]
+        if hot:
+            vs = embedder.embed([s.text[:content_store.HOT_TEXT_CHARS] for s in hot])
+            vec.hot_add([{"source_id": s.id, "received_at": timeutil.iso(s.received_at), "vector": v}
+                         for s, v in zip(hot, vs)])
+        chunk_rows = [r for s in batch for r in content_store.passage_rows(s)]
+        by_year: dict[int, list[dict]] = {}
+        for r, v in zip(chunk_rows, embedder.embed([r.text for r in chunk_rows]) if chunk_rows else []):
+            by_year.setdefault(r.year, []).append({"chunk_id": r.chunk_id, "source_id": r.source_id,
+                                                   "node_ids": r.node_ids, "year": r.year,
+                                                   "text_hash": src_mod.source_hash(r.text), "vector": v})
+        for y, rs in by_year.items():
+            vec.add_chunks(y, rs)
+
     for p, s in src_mod.iter_all(cp):
         rows.append(src_mod.index_row(cp, s, p))
         tiers[s.tier] += 1
-        if s.tier in ("inbox", "staged"):
-            hot.append(s)
-        chunk_rows += [(r, s.id, r.year) for r in content_store.passage_rows(s)]
         if s.classification and s.classification.relevant and s.classification.domain not in domains:
             domains.append(s.classification.domain)
         for eid, line in mentions_mod.lines_for(s).items():
             mention_lines.setdefault(eid, []).append(line)
         if words is not None:
             batch.append(s)
-            if len(batch) >= 500:
-                report.text_documents += words.put(batch)
+            if len(batch) >= REBUILD_BATCH:
+                flush(batch)
                 batch = []
     if words is not None and batch:
-        report.text_documents += words.put(batch)
+        flush(batch)
     report.sources = len(rows)
     manifest = content_store.load_manifest(cp)
     if not verify_only:
@@ -197,24 +224,6 @@ def _content(cp: ContentPaths, embedder: Embedder, verify_only: bool, report: Re
             json.dumps(r, sort_keys=True) + "\n" for r in sorted(rows, key=lambda r: r["id"])).encode())
         src_mod.forget_cache(cp)
         manifest.embedding_model, manifest.embedding_dimensions = embedder.model_name, embedder.dimensions
-        files.write_json(cp.manifest, manifest)
-        if cp.vectors.exists():
-            shutil.rmtree(cp.vectors)
-        vec = content_store.vectors(cp, embedder)
-        hot.sort(key=lambda s: s.id)
-        if hot:
-            vs = embedder.embed([s.text[:content_store.HOT_TEXT_CHARS] for s in hot])
-            vec.hot_upsert([{"source_id": s.id, "received_at": timeutil.iso(s.received_at), "vector": v}
-                            for s, v in zip(hot, vs)])
-        chunk_rows.sort(key=lambda x: x[0].chunk_id)
-        by_year: dict[int, list[dict]] = {}
-        for i in range(0, len(chunk_rows), 256):
-            batch = chunk_rows[i:i + 256]
-            for (c, sid, y), v in zip(batch, embedder.embed([c.text for c, _, _ in batch])):
-                by_year.setdefault(y, []).append({"chunk_id": c.chunk_id, "source_id": sid, "node_ids": c.node_ids,
-                                                  "year": y, "text_hash": src_mod.source_hash(c.text), "vector": v})
-        for y, rs in by_year.items():
-            vec.upsert_chunks(y, rs)
         manifest.derived_dirty = False
     manifest.tiers = {k: v for k, v in sorted(tiers.items()) if v}
     manifest.jobs = [*manifest.jobs, JobRecord(name="rebuild" + (" --verify" if verify_only else ""),

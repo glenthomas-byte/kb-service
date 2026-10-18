@@ -20,6 +20,12 @@ class ContentVectors:
     def upsert_chunks(self, year: int, rows: list[dict]) -> None:
         self.chunks.upsert(str(year), rows, "chunk_id", self.chunk_schema)
 
+    def add_chunks(self, year: int, rows: list[dict]) -> None:
+        self.chunks.add(str(year), rows, self.chunk_schema)
+
+    def hot_add(self, rows: list[dict]) -> None:
+        self.hot.add("hot", rows, self.hot_schema)
+
     def set_chunk_nodes(self, year: int, nodes: dict[str, list[str]]) -> list[str]:
         """New `node_ids` for passages whose text is unchanged, keeping their vectors (no embedding; Phase 13
         finding: archiving a message re-embedded every passage only because it now mentions more entries).

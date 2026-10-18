@@ -365,9 +365,12 @@ agent (needs the owner's Claude account). Tests: 90.
 
 ## Phase 13 — Scale and operations
 - ☑ 0. Specified in full (plan Phase 13, 13.1–13.9); choices in D-038, all 7 accepted
-- ◐ 1. Scale benchmark (`kb bench`) at 1k / 10k / 100k; limits written down — built; first run stopped at ~3,300
-  of 10,000 (laptop shutdown), partial report in bench/reports/20261018-partial.md. Next: fix the three findings
-  (one git commit per extraction; vectors never compacted; git never packed), then rerun 1k / 10k / 100k
+- ◐ 1. Scale benchmark (`kb bench`) at 1k / 10k; limits written into plan 13.1 — one server is enough at 10k
+  (question p95 84 ms, storing a message 33 ms, its facts 355 ms). Fixed on the way: proposal scan per message (open
+  proposals index), two commits per extraction, an extra git process, passages re-embedded on archive, busy entries
+  re-embedded per fact (stable vector text; quality gate held), triple embedding on arrival (cache), no compaction
+  (daily job + during imports), rebuild / restore holding a whole user in memory (batches, streams). Reports in
+  bench/reports/. Left: the 100k run, overnight (~15–20 h)
 - ☐ 2. Removing entries and messages (`delete_node`, `delete_source`), in the web app and undo
 - ☐ 3. Erasing (`kb erase`: history rewrite, backup purge, erasure log)
 - ☐ 4. Tokens (expiry, rotation, last used), `/ready`, configuration by environment, graceful shutdown, encryption check

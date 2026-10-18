@@ -9,7 +9,6 @@
 
 The backups folder is a setting (`backups.root`, default ./backups), so it can point at a synced location."""
 import hashlib
-import io
 import json
 import os
 import re
@@ -56,9 +55,12 @@ def _sources_digest(cp: ContentPaths) -> tuple[int, str]:
 
 
 def _tar(user_dir: Path, out: Path) -> int:
+    """content/ (without its indexes) and tasks/ as a zstd-compressed tar, streamed to disk (Phase 13 finding: built
+    in memory, the archive and its compressed copy were held at once)."""
     n = 0
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w") as t:
+    part = out.with_name(out.name + ".part")
+    with open(part, "wb") as f, zstandard.ZstdCompressor(level=9).stream_writer(f) as z, \
+            tarfile.open(fileobj=z, mode="w|") as t:
         for area in ("content", "tasks"):
             base = user_dir / area
             if not base.exists():
@@ -69,7 +71,7 @@ def _tar(user_dir: Path, out: Path) -> int:
                     continue
                 t.add(p, arcname=str(rel), recursive=False)
                 n += p.is_file()
-    files.write_atomic(out, zstandard.ZstdCompressor(level=9).compress(buf.getvalue()))
+    os.replace(part, out)
     return n
 
 
@@ -119,8 +121,8 @@ def restore(backup_dir: str | Path, as_user: str, *, embedder) -> dict:
         if r.returncode != 0:
             raise BackupError(f"git clone: {r.stderr.strip()}")
         git._run(root / "knowledge", "remote", "remove", "origin")
-        raw = zstandard.ZstdDecompressor().stream_reader(io.BytesIO((src / "content.tar.zst").read_bytes())).read()
-        with tarfile.open(fileobj=io.BytesIO(raw), mode="r") as t:
+        with open(src / "content.tar.zst", "rb") as f, zstandard.ZstdDecompressor().stream_reader(f) as z, \
+                tarfile.open(fileobj=z, mode="r|") as t:                 # streamed, not read into memory
             t.extractall(root, filter="data")
         kp, cp = KnowledgePaths(root / "knowledge"), ContentPaths(root / "content")
         for d in (kp.entities, kp.events_root("encounter"), kp.events_root("run"), kp.indexes, cp.inbox, cp.staged,

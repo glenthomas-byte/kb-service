@@ -373,6 +373,7 @@ class Answer(Model):
     executor: str | None = None
     model: str | None = None
     learn_task_ids: list[str] = []
+    trace_ids: list[str] = []                 # the requests that gathered the material and recorded it (Phase 11)
 
 
 class TestCase(Model):

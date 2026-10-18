@@ -120,6 +120,7 @@ def record_answer(user_id: str, material_id: str, answer: str, cited: list[str],
     errors = check(m, answer, cited, needs_clarification)
     if errors:
         raise KbError("validation", "answer refused: " + "; ".join(errors), "fix the answer and call record_answer again")
+    cur = trace.current()                       # the request recording it: part of the answer's path
     with trace.step("pipeline", "check and record the answer", material_id=material_id, cited=len(cited)) as st:
         cav = caveats(m, cited)
         learn = _learn(user_id, m, cited, confidence)
@@ -139,7 +140,8 @@ def record_answer(user_id: str, material_id: str, answer: str, cited: list[str],
                    created_at=timeutil.now_utc(), search_messages=m.searched_messages, cited=cited,
                    confidence=confidence, caveats=cav, needs_clarification=needs_clarification,
                    material_id=material_id, wide=m.wide, executor=executor, model=model,
-                   learn_task_ids=[t.id for t in learn])
+                   learn_task_ids=[t.id for t in learn],
+                   trace_ids=[x for x in dict.fromkeys([m.trace_id, cur.id if cur else None]) if x])
         commit(CommitSet(user_id=user_id, reason=f"answer {a.id}", by="user", answers_upsert=[a]), embedder=embedder())
         if not claim:
             return RecordOut(answer_id=a.id, caveats=cav, learn_tasks=learn)
@@ -152,10 +154,64 @@ def record_answer(user_id: str, material_id: str, answer: str, cited: list[str],
                      how_to=HOW_TO if claimed else None)
 
 
-def get_answer(user_id: str, answer_id: str) -> Answer:
+class Citation(BaseModel):
+    id: str
+    kind: str                                  # fact | event | schedule | passage | unknown
+    text: str
+    source_id: str | None = None               # the message it came from (one of them, for a fact)
+    entry_ids: list[str] = Field(default_factory=list)
+
+
+class AnswerOut(Answer):
+    citations: list[Citation] = Field(default_factory=list)   # each cited id in words, as the answer saw it
+
+
+def get_answer(user_id: str, answer_id: str) -> AnswerOut:
+    """The answer, with every citation in words: from its material while that is kept, else from memory now."""
     c = ctx(user_id)
     p = c.kp.record_dir("answers") / f"{answer_id}.json"
     if not p.exists():
         raise not_found(f"answer {answer_id}")
     from kb.store import files
-    return files.read_json(p, Answer)
+    a = files.read_json(p, Answer)
+    try:
+        m = retrieve_mod.load(user_id, a.material_id) if a.material_id else None
+    except KbError:
+        m = None
+    return AnswerOut(**a.model_dump(), citations=[_cite(c, m, i) for i in a.cited])
+
+
+def _cite(c, m, i: str) -> Citation:
+    if m is not None:
+        for f in m.facts:
+            if f.id == i:
+                return Citation(id=i, kind="fact", text=f.text, source_id=(f.source_ids or [None])[0],
+                                entry_ids=[f.from_id, f.to_id])
+        for e in m.encounters:
+            if e.id == i:
+                what = e.title or e.kind
+                return Citation(id=i, kind="event", source_id=e.source_id,
+                                text=f"{e.occurred_on} {what} ({e.status}) with {', '.join(e.people)}"
+                                     + (f" · {e.context}" if e.context else ""))
+        for s in m.schedules:
+            if s.id == i:
+                return Citation(id=i, kind="schedule", text=f"{s.title}: {s.rule}"
+                                + (f" · next {', '.join(s.next_dates[:3])}" if s.next_dates else ""))
+        for ps in m.passages:
+            if ps.id == i:
+                return Citation(id=i, kind="passage", text=ps.text[:600], source_id=ps.source_id)
+    if ":" in i:                                                 # a passage, its material gone: the message
+        from kb.content import sources as src_mod
+        sid = i.split(":")[0]
+        try:
+            return Citation(id=i, kind="passage", text=src_mod.load(c.cp, sid).text[:600], source_id=sid)
+        except KeyError:
+            pass
+    from kb.extract.apply import _find_link_owner
+    from kb.services.review import _fact_line
+    owner = _find_link_owner(c.kp, i, [])
+    if owner is not None:
+        l = next(x for x in owner.links if x.id == i)
+        return Citation(id=i, kind="fact", text=_fact_line(c, owner.id, i), entry_ids=[l.from_id, l.to_id],
+                        source_id=l.provenance[0].source_id if l.provenance else None)
+    return Citation(id=i, kind="unknown", text="no longer in memory")

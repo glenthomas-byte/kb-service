@@ -349,7 +349,13 @@ agent (needs the owner's Claude account). Tests: 90.
   the page), what is coming in; one message with who it involves, how it was sorted and every fact taken from it
   with its quote. Clicked through on a copy of the samples, phone width fits, no console errors. Noticed: a dated
   entry of type "event" (Grandpa Walt's 90th) shows only when the timeline is filtered by someone linked to it
-- ☐ 5. Answers and Activity (live traces)
+- ☑ 5. Answers and Activity: answers newest first with search; one answer with its breakdown in words, every
+  citation in words (from its material while kept, else from memory now — `get_answer` now returns `citations`,
+  also useful to the owner's AI), caveats, and the path taken (answers now keep `trace_ids`: the request that
+  gathered the material and the one that recorded it; earlier answers say it was not kept); Activity lists every
+  request (web, the owner's AI, API, scheduler) and adds new ones live, "only changes" filter; one request step
+  by step in the prototype's trace view. Clicked through on a copy of the samples (a new answer recorded over the
+  API showed its two traces), phone width fits, no console errors. 323 tests pass
 - ☐ 6. Status; browser tests; README
 
 ## Later phases (summaries in the plan, Appendix A)

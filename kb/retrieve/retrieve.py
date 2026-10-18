@@ -46,6 +46,7 @@ class Material(BaseModel):
     searched_messages: bool = True
     wide: bool = False
     created_at: str = ""
+    trace_id: str | None = None                 # the request that gathered it (the answer's path, Phase 11)
     how_to: str = HOW_TO
 
     def citable(self) -> set[str]:
@@ -103,7 +104,8 @@ def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool 
                      resolved=resolved, things=g.things, facts=g.facts, encounters=g.encounters, schedules=g.schedules,
                      passages=found.passages if found else [], excluded_facts=g.excluded_facts,
                      notes=[*(r.note for r in resolved if r.note), *g.notes, *(found.notes if found else [])],
-                     searched_messages=search_messages, wide=wide, created_at=timeutil.iso(timeutil.now_utc()))
+                     searched_messages=search_messages, wide=wide, created_at=timeutil.iso(timeutil.now_utc()),
+                     trace_id=t.id if (t := trace.current()) else None)
         save(user_id, m)
         st["output"] = {"material_id": m.material_id, "facts": len(m.facts), "encounters": len(m.encounters),
                         "passages": len(m.passages), "warnings": warnings}

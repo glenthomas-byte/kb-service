@@ -9,7 +9,6 @@ from kb.extract.apply import ProposalEdits
 from kb.retrieve import answers as answers_mod
 from kb.retrieve import ask as ask_mod
 from kb.retrieve import retrieve as retrieve_mod
-from kb.schema.models import Answer
 from kb.retrieve.query_plan import QueryPlan
 from kb.retrieve.retrieve import Material
 from kb.schema.models import ContentPointer
@@ -248,7 +247,7 @@ def record_answer(material_id: str = Body(..., embed=True), answer: str = Body(.
     return answers_mod.record_answer(user, material_id, answer, cited, confidence, needs_clarification, model)
 
 
-@router.get("/answers/{id}", operation_id="get_answer", response_model=Answer, openapi_extra=RO,
+@router.get("/answers/{id}", operation_id="get_answer", response_model=answers_mod.AnswerOut, openapi_extra=RO,
             summary="A recorded answer: the question, its breakdown, the answer, what it cited, its caveats")
 def get_answer(id: str, user: str = Depends(current_user)):
     return answers_mod.get_answer(user, id)

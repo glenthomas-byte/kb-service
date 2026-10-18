@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Toaster } from '@/components/ui/sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import SignInPage from '@/pages/SignInPage'
+import { ActivityPage, TracePage } from '@/pages/ActivityPage'
+import { AnswerPage, AnswersPage } from '@/pages/AnswersPage'
 import EntryPage from '@/pages/EntryPage'
 import MemoryPage from '@/pages/MemoryPage'
 import MessagePage from '@/pages/MessagePage'
@@ -15,7 +17,6 @@ import MessagesPage from '@/pages/MessagesPage'
 import ReviewPage from '@/pages/ReviewPage'
 import TimelinePage from '@/pages/TimelinePage'
 import StatusPage from '@/pages/StatusPage'
-import { Coming } from '@/pages/Coming'
 
 // The pages (plan 11.1). `count` picks the header badge from the overview.
 const PAGES = [
@@ -24,15 +25,14 @@ const PAGES = [
   { id: 'memory',   label: 'Memory', Comp: MemoryPage },
   { id: 'timeline', label: 'Timeline', Comp: TimelinePage },
   { id: 'messages', label: 'Messages', Comp: MessagesPage },
-  { id: 'answers',  label: 'Answers',
-    Comp: () => <Coming step={5} what="The answers your AI recorded, with their citations and the path each took." /> },
-  { id: 'activity', label: 'Activity',
-    Comp: () => <Coming step={5} what="Every request as it happens, step by step." /> },
+  { id: 'answers',  label: 'Answers', Comp: AnswersPage },
+  { id: 'activity', label: 'Activity', Comp: ActivityPage },
   { id: 'status',   label: 'Status', count: (o) => Object.values(o.ai_tasks || {}).reduce(
     (n, by) => n + (by.waiting || 0), 0), countTitle: 'AI tasks waiting for your AI', Comp: StatusPage },
 ]
 // pages that open from those: shown under their menu item
-const SUBPAGES = { entry: ['memory', EntryPage], message: ['messages', MessagePage] }
+const SUBPAGES = { entry: ['memory', EntryPage], message: ['messages', MessagePage], answer: ['answers', AnswerPage],
+  trace: ['activity', TracePage] }
 
 export default function App() {
   const { init, health, backendDown, needToken, overview, user, wsStatus, signOut } = useKb()

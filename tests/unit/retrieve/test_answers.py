@@ -92,10 +92,19 @@ def test_record_answer_over_rest(api, world):
     r = api.post("/api/answers", json={"material_id": m["material_id"], "answer": "Theo.",
                                        "cited": [m["facts"][0]["id"]], "confidence": 0.8})
     assert r.status_code == 200, r.text
-    assert api.get(f"/api/answers/{r.json()['answer_id']}").json()["text"] == "Theo."
+    got = api.get(f"/api/answers/{r.json()['answer_id']}").json()
+    assert got["text"] == "Theo."
+    # the path taken: the retrieve request and the record request, each a trace that can be opened (Phase 11)
+    assert len(got["trace_ids"]) == 2 and all(api.get(f"/api/traces/{t}").status_code == 200 for t in got["trace_ids"])
+    [cite] = got["citations"]                                       # each citation in words
+    assert cite["kind"] == "fact" and cite["text"] == m["facts"][0]["text"] and cite["entry_ids"]
     bad = api.post("/api/answers", json={"material_id": m["material_id"], "answer": "x", "cited": ["nope"],
                                          "confidence": 0.8})
     assert bad.status_code == 422 and "not in the material" in bad.json()["error"]["message"]
+    from kb.retrieve import retrieve as rmod                        # once the material is gone: from memory now
+    (rmod._dir(world_user(api)) / f"{m['material_id']}.json").unlink()
+    later = api.get(f"/api/answers/{r.json()['answer_id']}").json()["citations"][0]
+    assert later["kind"] == "fact" and later["entry_ids"] == cite["entry_ids"]
 
 
 def test_bad_input_gets_a_clear_error_and_same_names_are_told_apart(user, world, emb):
@@ -111,3 +120,7 @@ def test_bad_input_gets_a_clear_error_and_same_names_are_told_apart(user, world,
     out = answers.record_answer(user, two.material_id, "Which Theo?", [], 0.3, needs_clarification="Which Theo?")
     [cav] = [c for c in out.caveats if c.startswith("'Theo' may mean")]
     assert "software engineer at Loomwork" in cav and "Tuesday league" in cav
+
+
+def world_user(api):
+    return api.get("/api/overview").json()["user"]

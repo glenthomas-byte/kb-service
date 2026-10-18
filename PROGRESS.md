@@ -373,5 +373,5 @@ agent (needs the owner's Claude account). Tests: 90.
 - ☐ 6. Deployment files, README
 
 ## Later phases (summaries in the plan, Appendix A)
-8 Connectors · 12 Server AI executor (optional) · 13 Scale and operations.
+8 Connectors · 12 Server AI executor (optional) · 14 Schema priors.
 Deferred: chat channels, voice client.

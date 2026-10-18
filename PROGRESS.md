@@ -309,7 +309,12 @@ agent (needs the owner's Claude account). Tests: 90.
   thread with confirm / reject a group at once (`claim_groups`, `decide_claims`; web buttons in Phase 11).
   Replays: personal 172/175 (note_09 needs a new recording — the old model did not mark the job ended; P4 loses
   its Acme citation because Acme now correctly ends in November; T6 unrecorded), business 85/85. 320 tests pass.
-  Next: the live run of both sets with the new instructions (D-036 item 3).
+  Live run with instructions 1.6.0 (helper agents, ~232k + ~285k tokens): personal messages 85/89 (now passing:
+  Northwind ended, Acme ends in November, the Austin withdrawal waits for the owner, Dev's logistics detail, Devin
+  asked about; now failing, AI variation: Biscuit kept as a detail of the Hendersons, the long run dated "September"
+  only), answers 22/22, corrections 10/10 (C7's check widened to accept "03-15"); business 53/54 (a table with only a
+  notes detail and no fact was dropped — open), answers 10/10, correction 1/1, still 20 unconfirmed claims (now
+  decided by thread).
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors ·

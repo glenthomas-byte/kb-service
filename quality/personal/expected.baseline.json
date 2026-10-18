@@ -1,6 +1,6 @@
 {
  "set": "personal",
- "written_at": "2026-10-18T01:06:10.622281Z",
+ "written_at": "2026-10-18T02:18:24.361647Z",
  "as_of": "2026-10-17",
  "passing": [
   "C1 · applied · the correction is applied",
@@ -25,7 +25,7 @@
   "C5Q · citations · the cited items are in the material",
   "C5Q · say · Northwind",
   "C7 · applied · the correction is applied",
-  "C7 · detail · Claire.birthday ~ March 15",
+  "C7 · detail · Claire.birthday ~ March 15|03-15",
   "C8 · applied · the correction is applied",
   "C8 · fact · Dev -member_of-> ~basketball",
   "C9 · applied · the correction is applied",

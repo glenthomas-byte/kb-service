@@ -687,7 +687,7 @@ corrections:
     value: March 15
   then:
     details:
-    - Claire.birthday ~ March 15
+    - Claire.birthday ~ March 15|03-15
 - id: C8
   ask_first: P1
   owner_said: The facts are right, but lead with basketball — that's how we met.

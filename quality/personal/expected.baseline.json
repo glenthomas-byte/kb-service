@@ -1,6 +1,6 @@
 {
  "set": "personal",
- "written_at": "2026-10-17T22:02:23.076704Z",
+ "written_at": "2026-10-18T01:06:10.622281Z",
  "as_of": "2026-10-17",
  "passing": [
   "C1 · applied · the correction is applied",
@@ -51,7 +51,6 @@
   "P3 · citations · the cited items are in the material",
   "P3 · cite · Dev -works_at-> ~freight",
   "P3 · say · freight",
-  "P4 · citations · the cited items are in the material",
   "P4 · cite · Priya Raman -works_at-> Globex",
   "P4 · say · Globex",
   "P5 · citations · the cited items are in the material",
@@ -162,6 +161,7 @@
   "note_18 · fact · Jamal -knows-> Theo | either",
   "note_19 · fact · Tom Henderson -works_at-> Smile Studio",
   "note_19 · no_entry · person: ~dentist",
+  "note_20 · fact · Priya Raman -works_at-> Acme | to 2026-11",
   "note_20 · fact · Priya Raman -works_at-> Globex | from 2026-11",
   "note_21 · detail · Dana Whitfield ~ VP Operations",
   "note_22 · detail · ~Walt ~ 2026-11-02|11-02|Nov 2|November 2",
@@ -177,9 +177,9 @@
   "note_27 · nothing · stores nothing"
  ],
  "known_failing": [
+  "P4 · citations · the cited items are in the material",
   "T6 · answered · a recorded answer",
-  "note_09 · fact · me -works_at-> Northwind | ended",
-  "note_20 · fact · Priya Raman -works_at-> Acme | to 2026-11"
+  "note_09 · fact · me -works_at-> Northwind | ended"
  ],
  "limits": {
   "personal": {

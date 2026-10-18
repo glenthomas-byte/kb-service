@@ -43,6 +43,25 @@ def unconfirmed(limit: int = Query(20, ge=1, le=100), cursor: str | None = Query
     return review.unconfirmed(user, limit, cursor)
 
 
+@router.get("/claims/groups", operation_id="claim_groups", response_model=review.ClaimGroupsOut, openapi_extra=RO,
+            summary="Unconfirmed claims grouped by the thread or message they came from")
+def claim_groups(user: str = Depends(current_user)):
+    """Newest thread first, each with the start of its first message and its claims. Confirm or reject a whole
+    group with decide_claims (its claim ids)."""
+    return review.claim_groups(user)
+
+
+@router.post("/claims/decide", operation_id="decide_claims", response_model=review.DecideClaimsOut,
+             openapi_extra=mcp(read_only=False, idempotent=True),
+             summary="Confirm or reject several unconfirmed claims at once (a group from claim_groups)")
+def decide_claims(ids: list[str] = Body(..., embed=True, min_length=1, max_length=200),
+                  accept: bool = Body(..., embed=True, description="true: confirm all; false: reject all"),
+                  reason: str | None = Body(None, embed=True, description="why they are rejected"),
+                  user: str = Depends(current_user)):
+    """Ids that are not open claims (already decided, or another kind) are skipped with the reason."""
+    return review.decide_claims(user, ids, accept, reason)
+
+
 @router.get("/proposals/{id}", operation_id="get_proposal", response_model=review.ProposalOut, openapi_extra=RO,
             summary="One proposal in full, with the messages it came from and where its evidence is in them")
 def get_proposal(id: str, user: str = Depends(current_user)):

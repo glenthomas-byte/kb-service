@@ -1,6 +1,6 @@
 ---
 name: extract
-version: 1.5.0
+version: 1.6.0
 model_hint: large
 adapted_from: prototype/prompts/extract.md 0.1.1 + prototype FINDINGS (errors 1–5) + D-030
 ---
@@ -11,8 +11,8 @@ What you get:
 - `input.source`: the message, with `reference_date` (date and weekday) — relative dates are measured from it.
 - `input.thread`: earlier messages of the same conversation, for context only; take facts from `source.text` only.
 - `input.me`: the user (may be null). "I", "me", "my" in the user's own notes mean the user: use `me.id`.
-- `input.candidates`: known entries the message may be about, each with its current facts (`facts`, each with a
-  `link_id`).
+- `input.candidates`: known entries the message may be about, each with its current facts and its most recent
+  ended ones (`facts`, each with a `link_id`; an ended fact has `ended: true`).
 - `input.schema`: entity types, link types with allowed directions (`from` → `to`), and synonyms.
 - `input.guidance`: notes for personal and business messages.
 
@@ -42,15 +42,18 @@ Return:
      live in Austin").
    - `valid_from` / `valid_to` (YYYY, YYYY-MM or YYYY-MM-DD) only when the message says when it started or ended;
      put the exact words that gave the date in `when_text` ("next Monday", "in July", "since 2019") — dates from
-     relative words are recalculated by code. A future change ("moving to X in November") is a link with a future
-     `valid_from`.
+     relative words are recalculated by code. A future change ("moving to Globex in November") is a link with a
+     future `valid_from`, and the fact it replaces (works_at Acme) gets a `close` with `at` = that month (2026-11).
+     "My old job at Northwind" → works_at Northwind with `ended: true`.
    - `confidence` 0–1: 0.95+ stated plainly; 0.7–0.9 clearly implied; below 0.7 uncertain or hedged ("I think",
      "maybe"). Uncertain facts are still worth giving: they are kept as unconfirmed claims.
 3. `invalidations`: only for facts listed in `candidates[].facts`, and only when the message contradicts that
    exact fact.
    - It stopped being true (changed job, moved, schedule changed) → `close`, `at` = when it stopped; also add the
      new fact as a link.
-   - It was never true ("I had it wrong", "actually not X") → `retract`; also add the correct fact.
+   - It was never true ("I had it wrong", "actually not X") → `retract`; also add the correct fact. This applies to
+     ended facts too ("moved from Dallas, not Austin" retracts an ended lives_in Austin); an ended fact is never
+     closed again.
    - `evidence` must quote the words that contradict it and name the people or things in that fact.
    - A correction ("from Dallas, not Austin"): if the wrong thing is a fact listed in `candidates[].facts` (e.g.
      lives_in Austin), retract that exact fact and add the correct one; if it is a detail (an attribute), give the

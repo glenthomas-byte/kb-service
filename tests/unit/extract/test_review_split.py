@@ -274,3 +274,75 @@ def test_a_full_name_replaces_a_first_name(user, world, emb):
     run(user, entities=[pe_])
     n = node(user, lena.id)
     assert n.name == "Lena Park" and n.aliases == ["Lena"]
+
+
+# ---- D-036 item 1: a name the AI gives an entry that is another entry's name ----
+
+def test_another_entrys_name_is_not_added_and_the_pair_waits_as_a_possible_duplicate(user, world):
+    e, _ = world
+    theo = m(e["theo"].id, "Theo Brooks")
+    theo.aliases = ["Dev Patel", "T"]
+    run(user, entities=[theo])
+    assert node(user, e["theo"].id).aliases == ["T"]
+    w = waiting(user)
+    q = w["merge:merge_candidate,name_taken"]
+    assert {q.target["keep_id"], q.target["drop_id"]} == {e["theo"].id, e["dev"].id}
+    # the owner says they are different: the name is still not reused, and nothing is asked again
+    review.reject_merge(user, e["theo"].id, e["dev"].id, "different people")
+    run(user, entities=[theo])
+    assert node(user, e["theo"].id).aliases == ["T"]
+    assert not [x for x in review.pending(user).proposals if x.kind == "merge"]
+
+
+def test_a_name_taken_by_an_entry_of_another_type_is_dropped_without_asking(user, world):
+    e, _ = world
+    theo = m(e["theo"].id, "Theo Brooks")
+    theo.aliases = ["Acme"]
+    run(user, entities=[theo])
+    assert node(user, e["theo"].id).aliases == []
+    assert not [x for x in review.pending(user).proposals if x.kind == "merge"]
+
+
+def test_the_last_part_of_a_dotted_name_counts_as_the_name(user, world, emb):
+    cpid = ent("table", "main.revenue.agg_reward_metrics_cpid_v1")
+    commit(cs(entities_upsert=[cpid]), embedder=emb)
+    cube = new("c1", "main.revenue.agg_reward_metrics_cube_v1", "table")
+    cube.aliases = ["agg_reward_metrics_cpid_v1", "reward cube"]
+    out = run(user, entities=[cube])
+    nid = next(iter(review.load_proposal(context.ctx(user), out["proposal_id"]).outcome["ref_ids"].values()))
+    assert node(user, nid).aliases == ["reward cube"]
+    q = waiting(user)["merge:merge_candidate,name_taken"]
+    assert q.target == {"keep_id": cpid.id, "drop_id": nid,
+                        "reason": "also called 'agg_reward_metrics_cpid_v1', which is the other entry's name"}
+
+
+# ---- D-036 item 4: claims grouped by thread, decided a group at once ----
+
+def test_claims_are_grouped_by_thread_and_a_group_is_decided_at_once(user, world):
+    e, _ = world
+    t1, t2, solo = ingest(user, [
+        RawItem(channel="slack", context_ref="T-1", text="I think Dev joined the Tuesday league"),
+        RawItem(channel="slack", context_ref="T-1", text="Theo probably works at Acme now"),
+        RawItem(text="maybe Dev works at Acme")]).items
+    run(user, source=t1.source_id, entities=[m(e["dev"].id, "Dev Patel")],
+        links=[lk(e["dev"].id, "member_of", e["league"].id, "I think Dev joined", 0.6, claim=True)])
+    run(user, source=t2.source_id, entities=[m(e["theo"].id, "Theo Brooks")],
+        links=[lk(e["theo"].id, "works_at", e["acme"].id, "Theo probably works at Acme", 0.6, claim=True)])
+    run(user, source=solo.source_id, entities=[m(e["dev"].id, "Dev Patel")],
+        links=[lk(e["dev"].id, "member_of", e["rail"].id, "maybe Dev works", 0.5, claim=True)])
+    g = review.claim_groups(user)
+    assert g.total == 3 and sorted(len(x.claims) for x in g.groups) == [1, 2]
+    thread = next(x for x in g.groups if x.key == "slack:T-1")
+    assert thread.title == "I think Dev joined the Tuesday league" and set(thread.source_ids) == {t1.source_id,
+                                                                                                   t2.source_id}
+    ids = [c.id for c in thread.claims]
+    out = review.decide_claims(user, [*ids, "not-a-proposal"], accept=True)
+    assert out.confirmed == ids and out.skipped[0]["id"] == "not-a-proposal"
+    assert {l.status for l in node(user, e["theo"].id).links if l.type == "works_at"} == {Status.confirmed}
+    again = review.decide_claims(user, ids, accept=False)                  # already decided: skipped, not undone
+    assert again.rejected == [] and len(again.skipped) == 2
+    [rest] = review.claim_groups(user).groups
+    review.decide_claims(user, [c.id for c in rest.claims], accept=False, reason="not true")
+    assert review.claim_groups(user).total == 0
+    assert all(l.status == Status.retracted for l in node(user, e["dev"].id).links
+               if l.to_id == e["rail"].id and l.type == "member_of")

@@ -301,6 +301,15 @@ agent (needs the owner's Claude account). Tests: 90.
   they had and prefers the task's candidates. Open findings for the owner: AI-given aliases can silently blend two
   entries (cube table / cpid table, two model_type columns); ended facts are not offered for "never true";
   business keeps 20 unconfirmed claims (5 tests)
+- ☑ 6. Findings (D-036, all 4 accepted; plan 9.10): a name the AI gives an entry that is another entry's name is
+  not added — same type → possible duplicate on the owner's list; ended facts (5 most recent, incl. "ended by")
+  are shown to the AI so "never true" can retract them (replay: the Austin withdrawal now waits for the owner); the
+  two "consistent misses" were code — the quality check ignored `ended_by`, and the new-job rule read the fact
+  from the employer's card — both fixed, instructions 1.6.0 with the two examples; unconfirmed claims grouped by
+  thread with confirm / reject a group at once (`claim_groups`, `decide_claims`; web buttons in Phase 11).
+  Replays: personal 172/175 (note_09 needs a new recording — the old model did not mark the job ended; P4 loses
+  its Acme citation because Acme now correctly ends in November; T6 unrecorded), business 85/85. 320 tests pass.
+  Next: the live run of both sets with the new instructions (D-036 item 3).
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors ·

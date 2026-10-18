@@ -370,3 +370,24 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 5. ~~Deferred git flush cadence~~ — resolved by D-003.
 6. ~~Keyword search engine~~ — tantivy (D-027, built in Phase 3 step 2).
 7. UUIDv7 library choice.
+
+## D-036 — Findings from the Phase 9 quality runs
+
+**Status:** accepted · **Date:** 2026-10-17 · **Plan:** Phase 9 (findings), A.4, A.6
+
+1. An alternative name the AI gives an entry that is already another entry's name (or its dotted last part) is not
+   added; the pair goes on the owner's list as a possible duplicate instead (yes → merged; no → kept apart, the
+   name not reused). Prompted by the business live run (the revenue cube table given the cpid table's name; two
+   `model_type` columns blended). **Accepted 2026-10-17.**
+2. When a message is being read, the AI is also shown each mentioned entry's most recent ended facts (up to 5 per
+   entry, marked as ended), so "that was never true" can withdraw a fact that has already ended. The withdrawal still
+   waits for the owner (D-030 item 9). Prompted by note 26 ("Theo moved from Dallas, not Austin") not reaching "Theo
+   lived in Austin". **Accepted 2026-10-17.**
+3. The AI's reading instructions get two short examples: "my old job at X" means the job has ended; "moving to Y in
+   [month]" means Y starts that month and the current job ends then. Because the instructions change, both sets get a
+   full live run with helper agents afterwards (D-035 item 3). Prompted by note 09 (Northwind kept as current) and
+   note 20 (Acme not ended in November), missed in every run. **Accepted 2026-10-17.**
+4. Hedged and uncertain facts stay unconfirmed claims, but the owner's list of claims is grouped by the message or
+   thread they came from, each group with "confirm all" and "reject all" (single claims can still be decided one by
+   one). Prompted by the business set: 22 of 27 Slack threads hedge ("I think" ×13), leaving 20 claims (12 hedged,
+   12 the AI's own low confidence; some both) — correct, but too many single decisions. **Accepted 2026-10-17.**

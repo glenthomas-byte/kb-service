@@ -62,6 +62,47 @@ class Applied:
     events_updated: list[dict] = field(default_factory=list)           # plans settled: their previous version
     replaced_attributes: list[dict] = field(default_factory=list)      # the owner's own corrections {node_id, attribute,
                                                                        # old, new}
+    alias_collisions: list[dict] = field(default_factory=list)         # names not added: another entry's (D-036 1)
+
+
+def _name_taken(kp: KnowledgePaths, split, name: str, self_id: str | None) -> list[tuple[str, str]]:
+    """(id, type) of other entries whose name — or the last part of a dotted name — is this text (D-036 item 1)."""
+    from kb.store import names
+    return [(h.id, h.type) for h in names.lookup(kp, name, split=split) if h.via in ("name", "segment") and h.id != self_id]
+
+
+def _check_aliases(kp, split, e: Entity, wanted: list[str], idents: list, decided: dict, out: "Applied",
+                   now) -> list[str]:
+    """The alternative names that can be added; one already another entry's name is not added. For an entry of the
+    same type the pair becomes a possible duplicate (suspected), unless the owner already decided it."""
+    keep = []
+    for a in wanted:
+        taken = _name_taken(kp, split, a, e.id)
+        if not taken:
+            keep.append(a)
+            continue
+        for other, t in taken:
+            pair = frozenset((e.id, other))
+            ask = t == e.type and pair not in decided
+            if ask:
+                decided[pair] = "suspected"
+                idents.append(IdentityLink(id=uuid7(), a_id=e.id, b_id=other, relation="same_as", confidence=0.5,
+                                           status="suspected", reason=f"also called {a!r}, the other entry's name"[:300],
+                                           created_at=now))
+            out.alias_collisions.append({"node_id": e.id, "alias": a, "other_id": other, "ask": ask})
+    return keep
+
+
+def _decided_pairs(kp: KnowledgePaths) -> dict:
+    """Pairs with a not-same decision or a possible-duplicate link already."""
+    from kb.store import files
+    d = kp.record_dir("identity_links")
+    out = {}
+    for f in (d.glob("*.json") if d.exists() else []):
+        il = files.read_json(f, IdentityLink)
+        if il.relation == "not_same_as" or il.status == "suspected":
+            out[frozenset((il.a_id, il.b_id))] = il.relation
+    return out
 
 
 def apply_edits(p: Proposal, edits: ProposalEdits | None) -> Proposal:
@@ -123,6 +164,9 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
     idents: list[IdentityLink] = []
     conflicts = False
     out = Applied(cs=CommitSet(user_id=user_id, reason=p.id, by=by), source_ids=list(p.source_ids))
+    from kb.services.context import ctx
+    split = ctx(user_id).split
+    decided = _decided_pairs(kp)
     for pe in p.entities:
         d = pe.resolution.decision
         if d == "merge_candidate":
@@ -134,9 +178,10 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                 raise KbError("validation", f"entity {pe.name!r}: unknown type {pe.type!r}",
                               "approve the type with schema_propose first, or edit the type")
             sure = {k: v for k, v in pe.attributes.items() if k not in pe.claim_attributes}
-            e = Entity(id=uuid7(), type=t, name=pe.name, aliases=[a for a in dict.fromkeys(pe.aliases) if a != pe.name],
-                       attributes=sure,
+            e = Entity(id=uuid7(), type=t, name=pe.name, aliases=[], attributes=sure,
                        schema_version=schema.schema_version, created_at=now, updated_at=now, provenance=[prov()])
+            e.aliases = _check_aliases(kp, split, e, [a for a in dict.fromkeys(pe.aliases) if a != pe.name], idents,
+                                       decided, out, now)
             out.created_entity_ids.append(e.id)
             for k in pe.claim_attributes:                           # details without a quote: claims
                 if k in pe.attributes:
@@ -146,6 +191,8 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                                                  "new": True})
             r = pe.resolution                                       # Phase 4.5: what the duplicate check said
             for other in r.suspected_same_as:
+                if decided.get(frozenset((e.id, other))) == "suspected":
+                    continue                                        # already asked for: its name was given as an alias
                 idents.append(IdentityLink(id=uuid7(), a_id=e.id, b_id=other, relation="same_as",
                                            confidence=r.verdict_confidence or 0.5, status="suspected",
                                            reason=(r.verdict_reason or "possible duplicate")[:300], created_at=now))
@@ -168,7 +215,8 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                 e.name = pe.name
                 changed = True
             known = {e.name.casefold(), *(a.casefold() for a in e.aliases)}
-            new_aliases = [a for a in dict.fromkeys([pe.name, *pe.aliases]) if a.casefold() not in known]
+            new_aliases = _check_aliases(kp, split, e, [a for a in dict.fromkeys([pe.name, *pe.aliases])
+                                                        if a.casefold() not in known], idents, decided, out, now)
             if new_aliases:                                             # a new way of naming a known entity
                 e.aliases = [*e.aliases, *new_aliases]
                 changed = True

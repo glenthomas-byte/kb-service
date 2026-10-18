@@ -2195,6 +2195,24 @@ answerable by tool composition and guarded by the scripted test.
 - [x] Breaking a code check on purpose (e.g. disabling the quote check) makes the gate fail.
 - [x] A report shows numbers per domain and the change since the last run.
 
+## 9.10 Findings from the first runs (D-036)
+
+1. **A name that is another entry's** — when storing, an alternative name the AI gives an entry that is already
+   another entry's name (or the last part of a dotted name) is not added (`apply._check_aliases`). For an entry of
+   the same type the pair becomes a possible duplicate (suspected identity link + merge proposal, flag `name_taken`)
+   unless the owner already decided it; for another type the name is only dropped. Recorded in the outcome as
+   `alias_collisions`.
+2. **Ended facts reach the AI** — entry cards for reading a message show current facts and the 5 most recent ended
+   ones (an end date or `ended_by`), marked `ended: true`, so "never true" can retract them (the retraction still
+   waits, D-030 item 9). Instructions 1.6.0.
+3. **The two consistent misses** — both turned out to be code, not the AI: the quality check ignored `ended_by`
+   ("my old job" is stored as ended by the message date), and the replacement rule for "moving to Globex in
+   November" read the fact from the other end's card (Acme) when both were candidates. Both fixed; the
+   instructions also gain the two worked examples, so both sets get a live run.
+4. **Claims by thread** — `claim_groups` (REST `GET /api/claims/groups`, MCP `claim_groups`) lists unconfirmed claims
+   by thread (channel + context_ref) or message, newest first; `decide_claims` (`POST /api/claims/decide`) confirms or
+   rejects a group's ids at once, skipping any that are no longer open claims. The web buttons come with Phase 11.
+
 ---
 
 # Phase 10 — Background jobs and schema governance
@@ -2308,7 +2326,8 @@ Specified in full in Phase 10 above.
 ## A.11 Web app (Phase 11)
 
 React + Vite (shadcn/ui, zustand, Tailwind, JSX only — the prototype's stack), on the REST + WebSocket API:
-review queue (risky items first), entity pages, browse, ask with the question breakdown and "path taken" (live
+review queue (risky items first; unconfirmed claims grouped by thread with "confirm all" / "reject all", D-036
+item 4), entity pages, browse, ask with the question breakdown and "path taken" (live
 traces), traces list, ingest status, settings (tokens, connectors, executors). Admin view across users for
 operators.
 

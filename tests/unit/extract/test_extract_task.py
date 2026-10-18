@@ -23,10 +23,11 @@ def world(user, emb):
     context.set_embedder(emb)
     e = {"dev": ent("person", "Dev Patel", aliases=["Dev"]), "me": ent("person", "Glen Thomas", aliases=["me"]),
          "freight": ent("organization", "Freight Company"), "rail": ent("organization", "Rail Company"),
-         "acme": ent("organization", "Acme")}
+         "acme": ent("organization", "Acme"), "austin": ent("place", "Austin")}
     ls = {"freight": link(e["dev"], "works_at", e["freight"], valid_from="2026-07"),
           "rail": link(e["dev"], "works_at", e["rail"], valid_from="2024-01", valid_to="2026-06"),
           "acme": link(e["dev"], "works_at", e["acme"], valid_from="2019", valid_to="2020"),
+          "austin": link(e["dev"], "lives_in", e["austin"], ended_by="2026-08-11"),     # "just moved here from Austin"
           "wrong": link(e["dev"], "member_of", e["rail"], status=Status.retracted)}
     commit(cs(entities_upsert=list(e.values()), links_upsert=list(ls.values())), embedder=emb)
     return e, ls
@@ -58,8 +59,11 @@ def test_kept_message_gets_an_extract_task_with_context(user, world):
     assert inp["me"]["id"] == e["me"].id
     dev = next(c for c in inp["candidates"] if c["id"] == e["dev"].id)                 # from the name "Dev"
     facts = {f["link_id"]: f for f in dev["facts"]}
-    assert ls["freight"].id in facts and ls["rail"].id in facts                       # current + ended this year
-    assert ls["acme"].id not in facts and ls["wrong"].id not in facts                 # old / retracted left out
+    assert ls["freight"].id in facts and ls["rail"].id in facts                       # current + ended
+    assert ls["acme"].id in facts and ls["wrong"].id not in facts                     # retracted left out
+    assert ls["austin"].id in facts                     # ended by a message's date: "never true" can reach it (D-036 2)
+    assert [f.get("ended") for f in (facts[ls[k].id] for k in ("freight", "rail", "austin"))] == [None, True, True]
+    assert facts[ls["austin"].id]["ended_by"] == "2026-08-11"
     assert facts[ls["freight"].id]["to"] == "Freight Company"
     assert "works_at" in inp["schema"]["link_types"] and "unclassified" not in inp["schema"]["entity_types"]
     assert "DATA" in t.instructions and "exact quote" in t.instructions
@@ -173,3 +177,13 @@ def test_cards_show_every_detail_and_claims(user, world, emb):
     card = next(c for c in t.input["candidates"] if c["id"] == e["dev"].id)
     assert card["attributes"]["schema"] == "main.x" and "_history" not in card["attributes"]
     assert card["claims"] == {"city": ["Denver"]}
+
+
+def test_cards_show_the_five_most_recent_ended_facts(user, world, emb):
+    e, _ = world
+    old = [link(e["dev"], "member_of", e["acme"], valid_from=f"{y}", valid_to=f"{y}") for y in range(2010, 2016)]
+    commit(cs(links_upsert=old), embedder=emb)
+    _, t = _extract_task(user)
+    dev = next(c for c in t.input["candidates"] if c["id"] == e["dev"].id)
+    ended = [f.get("valid_to") or f.get("ended_by") for f in dev["facts"] if f.get("ended")]
+    assert ended == ["2026-08-11", "2026-06", "2020", "2015", "2014"]

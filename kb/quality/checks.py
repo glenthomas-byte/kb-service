@@ -109,7 +109,8 @@ class Snapshot:
         if l.status == "proposed":
             out.add("claim")
         started = l.valid_from is None or timeutil.period_start(l.valid_from) <= self.as_of
-        ended = l.valid_to is not None and timeutil.period_start(l.valid_to) <= self.as_of
+        ended = (l.valid_to is not None and timeutil.period_start(l.valid_to) <= self.as_of) or \
+            (l.ended_by is not None and timeutil.period_start(l.ended_by) <= self.as_of)    # "my old job": ended by then
         if ended or (l.valid_to is not None and not started):
             out.add("ended")
         if started and not ended:
@@ -227,7 +228,8 @@ def run(checks: Checks, s: Snapshot, scope: str, domain: str | None = None) -> l
         near = [] if m else s.find_links(f.model_copy(update={"status": "any", "valid_from": None, "valid_to": None,
                                                               "attrs": {}}))
         add("fact", f.text, bool(m), f"{len(m)} found" if m else
-            ("similar facts differ: " + "; ".join(f"{l.status} {l.valid_from or ''}..{l.valid_to or ''} "
+            ("similar facts differ: " + "; ".join(f"{l.status} {l.valid_from or ''}..{l.valid_to or ''}"
+                                                  f"{' ended by ' + l.ended_by if l.ended_by else ''} "
                                                   f"{l.attributes or ''}" for l in near[:3]) if near else "not found"))
     for f in checks.no_facts:
         m = s.find_links(f)

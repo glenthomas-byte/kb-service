@@ -136,6 +136,12 @@ def _name(c: UserCtx | None, eid: str | None) -> str:
     return eid[-6:]
 
 
+def _item(p: Proposal, c: UserCtx, channel: str | None) -> PendingItem:
+    return PendingItem(id=p.id, kind=p.kind, origin=p.origin, created_at=p.created_at, summary_line=_summary_line(p, c),
+                       confidence=p.confidence, flags=p.flags, source_channel=channel, entity_count=len(p.entities),
+                       link_count=len(p.links))
+
+
 def pending(user_id: str, kinds: list[str] | None = None, flags: list[str] | None = None,
             min_confidence: float | None = None, limit: int = 20, cursor: str | None = None) -> PendingOut:
     """Items that need the owner's decision. Unconfirmed claims are listed separately (`unconfirmed`) unless asked
@@ -161,9 +167,7 @@ def pending(user_id: str, kinds: list[str] | None = None, flags: list[str] | Non
                 channel = src_mod.load(c.cp, p.source_ids[0]).channel
             except KeyError:
                 pass
-        items.append(PendingItem(id=p.id, kind=p.kind, origin=p.origin, created_at=p.created_at,
-                                 summary_line=_summary_line(p, c), confidence=p.confidence, flags=p.flags,
-                                 source_channel=channel, entity_count=len(p.entities), link_count=len(p.links)))
+        items.append(_item(p, c, channel))
     nxt = start + limit
     return PendingOut(proposals=items,
                       next_cursor=base64.urlsafe_b64encode(str(nxt).encode()).decode() if nxt < len(rows) else None,
@@ -174,6 +178,76 @@ def pending(user_id: str, kinds: list[str] | None = None, flags: list[str] | Non
 def unconfirmed(user_id: str, limit: int = 20, cursor: str | None = None) -> PendingOut:
     """Unconfirmed claims: stored and used with a warning; confirmed by the owner (confirm) or by a later message."""
     return pending(user_id, kinds=["claim"], limit=limit, cursor=cursor)
+
+
+class ClaimGroup(BaseModel):
+    key: str                                   # the thread (channel:context_ref) or the message id
+    title: str                                 # the start of the first message
+    channel: str | None = None
+    received_at: Any = None
+    source_ids: list[str]
+    claims: list[PendingItem]
+
+
+class ClaimGroupsOut(BaseModel):
+    groups: list[ClaimGroup]
+    total: int
+
+
+def claim_groups(user_id: str) -> ClaimGroupsOut:
+    """Unconfirmed claims grouped by the thread or message they came from, newest first (D-036 item 4): the owner
+    can confirm or reject a whole group with `decide_claims`."""
+    c = ctx(user_id)
+    groups: dict[str, ClaimGroup] = {}
+    claims = [p for p in _all_proposals(c) if p.status == "open" and p.kind == "claim"]
+    for p in sorted(claims, key=lambda p: p.created_at):
+        s = None
+        if p.source_ids:
+            try:
+                s = src_mod.load(c.cp, p.source_ids[0])
+            except KeyError:
+                pass
+        key = f"{s.channel}:{s.context_ref}" if s and s.context_ref else (s.id if s else f"proposal:{p.id}")
+        g = groups.get(key)
+        if g is None:
+            text = " ".join((s.text if s else _summary_line(p, c)).split())
+            g = groups[key] = ClaimGroup(key=key, title=text[:100] + ("…" if len(text) > 100 else ""),
+                                         channel=s.channel if s else None, received_at=s.received_at if s else None,
+                                         source_ids=[], claims=[])
+        g.source_ids = list(dict.fromkeys([*g.source_ids, *p.source_ids]))
+        g.claims.append(_item(p, c, s.channel if s else None))
+    out = sorted(groups.values(), key=lambda g: str(g.received_at or ""), reverse=True)
+    return ClaimGroupsOut(groups=out, total=len(claims))
+
+
+class DecideClaimsOut(BaseModel):
+    confirmed: list[str] = Field(default_factory=list)
+    rejected: list[str] = Field(default_factory=list)
+    skipped: list[dict] = Field(default_factory=list)          # {id, why}
+
+
+def decide_claims(user_id: str, ids: list[str], accept: bool, reason: str | None = None,
+                  by: str = "user") -> DecideClaimsOut:
+    """Confirm or reject several claims at once — a group from `claim_groups`. Ids that are not open claims are
+    skipped with the reason; the others are decided one by one, as with confirm / reject."""
+    c = ctx(user_id)
+    out = DecideClaimsOut()
+    for i in dict.fromkeys(ids):
+        try:
+            p = load_proposal(c, i)
+        except KbError as e:
+            out.skipped.append({"id": i, "why": e.message})
+            continue
+        if p.kind != "claim" or p.status != "open":
+            out.skipped.append({"id": i, "why": f"not an open claim ({p.kind}, {p.status})"})
+            continue
+        if accept:
+            confirm(user_id, i, by=by)
+            out.confirmed.append(i)
+        else:
+            reject(user_id, i, reason, by=by)
+            out.rejected.append(i)
+    return out
 
 
 class SourceView(BaseModel):
@@ -233,6 +307,7 @@ class ConfirmOut(BaseModel):
     events_updated: list[dict] = Field(default_factory=list)
     created_series: list[dict] = Field(default_factory=list)
     ended_series: list[dict] = Field(default_factory=list)
+    alias_collisions: list[dict] = Field(default_factory=list)
 
 
 def _archive_sources(c: UserCtx, source_ids: list[str], proposal_id: str | None, by: str,
@@ -389,11 +464,12 @@ def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, 
                "claim_link_ids": a.claim_link_ids, "confirmed_claims": a.confirmed_claims,
                "reinforced_link_ids": a.reinforced_link_ids, "replaced_attributes": a.replaced_attributes,
                "redated": a.redated, "created_events": a.created_events, "events_updated": a.events_updated,
-               "created_series": a.created_series, "ended_series": a.ended_series}
+               "created_series": a.created_series, "ended_series": a.ended_series,
+               "alias_collisions": a.alias_collisions}
     done = p.model_copy(update={"status": final_status, "decided_at": now, "decided_by": by, "flags": a.flags,
                                 "edits": edits.model_dump(exclude_defaults=True) if edits else p.edits,
                                 "outcome": outcome})
-    a.cs.proposals_update = [done]
+    a.cs.proposals_update = [done, *_alias_merges(p, a.alias_collisions, now)]
     a.cs.refresh_summaries = True
     r = _commit(c, a.cs)
     eid = lambda ref: a.ref_ids.get(ref, ref)
@@ -402,6 +478,20 @@ def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, 
     warnings = list(r.warnings) + _archive_sources(c, p.source_ids, p.id, by, quotes, used)
     return ConfirmOut(proposal_id=p.id, status=final_status, git_sha=r.sha, feed_seq_range=r.feed_seq_range,
                       warnings=warnings, **outcome)
+
+
+def _alias_merges(p: Proposal, collisions: list[dict], now) -> list[Proposal]:
+    """A name the AI gave an entry that is another entry's name: the pair goes on the owner's list (D-036 item 1)."""
+    out, seen = [], set()
+    for x in collisions:
+        pair = frozenset((x["node_id"], x["other_id"]))
+        if x.get("ask") and pair not in seen:
+            seen.add(pair)
+            out.append(Proposal(id=uuid7(), kind="merge", origin=p.origin, source_ids=p.source_ids, parent_id=p.id,
+                                target={"keep_id": x["other_id"], "drop_id": x["node_id"],
+                                        "reason": f"also called {x['alias']!r}, which is the other entry's name"},
+                                flags=["merge_candidate", "name_taken"], created_at=now))
+    return out
 
 
 def _settle_claim(c: UserCtx, p: Proposal, accept: bool, by: str, reason: str | None) -> ConfirmOut:

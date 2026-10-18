@@ -6,7 +6,6 @@ the schema), turns a submitted result into a Proposal, and registers the task ki
 by kb.extract.checks / resolve / review_split as they are built; until then a proposal waits for the owner whole.
 
 Knowledge is read here, in the extraction layer — content never reads it (D-019)."""
-from datetime import timedelta
 
 from kb import timeutil, trace
 from kb.content import sources as src_mod
@@ -27,7 +26,7 @@ KIND = "extract"
 TEXT_MAX = 12_000
 CANDIDATES_MAX = 30
 FACTS_PER_ENTITY = 20
-ENDED_WITHIN = timedelta(days=365)
+ENDED_PER_ENTITY = 5                # the most recent ended facts, so "never true" can reach them (D-036 2)
 VECTOR_K, VECTOR_MIN = 10, 0.6
 PHRASE_HITS_MAX = 15
 
@@ -145,16 +144,26 @@ def _fact(kp, eid: str, l, names_cache: dict) -> dict:
             **({"attributes": l.attributes} if l.attributes else {}),
             **({"valid_from": l.valid_from} if l.valid_from else {}),
             **({"valid_to": l.valid_to} if l.valid_to else {}),
+            **({"ended_by": l.ended_by} if l.ended_by and not l.valid_to else {}),
+            **({"ended": True} if not links_mod.is_current(l) else {}),
             **({"status": str(l.status.value)} if l.status.value != "confirmed" else {})}
+
+
+def _end(l) -> str:
+    return l.valid_to or l.ended_by or ""
+
+
+def _ended(l) -> bool:
+    """Over (an end date, or ended by a message's date) — not withdrawn, not a plan."""
+    return bool(_end(l)) and l.status.value != "retracted" and l.expired_at is None and not links_mod.is_current(l) \
+        and not (l.valid_from and timeutil.period_start(l.valid_from) > timeutil.now_utc().date())
 
 
 def _card(kp, e, names_cache: dict) -> dict:
     names_cache[e.id] = e.name
-    now = timeutil.now_utc()
-    keep = [l for l in e.links if links_mod.is_current(l) or
-            (l.status.value != "retracted" and l.valid_to and
-             timeutil.period_end(l.valid_to) >= (now - ENDED_WITHIN).date())]
-    keep.sort(key=lambda l: (not links_mod.is_current(l), l.type, l.id))
+    current = sorted((l for l in e.links if links_mod.is_current(l)), key=lambda l: (l.type, l.id))
+    ended = sorted((l for l in e.links if _ended(l)), key=lambda l: (_end(l), l.id), reverse=True)
+    keep = [*current[:FACTS_PER_ENTITY - min(len(ended), ENDED_PER_ENTITY)], *ended[:ENDED_PER_ENTITY]]
     from kb.timeline.series import involving
     schedules = [{"series_id": s.id, "title": s.title, "kind": s.kind, "rule": s.rule, "valid_from": s.valid_from}
                  for s in involving(kp, {e.id})]

@@ -178,6 +178,14 @@ def test_a_new_job_ends_the_old_one(schema):
     alone = checks.run(prop(invalidations=[inv]), inp, schema)            # no new job in the message: refused
     assert alone.invalidations == []
 
+    # Acme is a candidate too, with the same fact on its card: the job is still Priya's to replace (live run)
+    inp["candidates"].append({"id": "01a14648-da2e-7255-9722-de4f676ef5d0", "type": "organization", "name": "Acme",
+                              "aliases": [], "facts": [{"link_id": ACME_JOB, "from": "Priya Raman", "type": "works_at",
+                                                        "to": "Acme"}]})
+    keep = checks.run(prop(entities=[ent("n1", "organization", "Globex")], invalidations=[inv],
+                           links=[lk(PRIYA, "works_at", "n1", "Priya is moving to Globex")]), inp, schema)
+    assert len(keep.invalidations) == 1
+
 
 def test_typed_details_must_fit_their_type(schema):
     """Samples run 2, message 50: event.date '2025 (summer)' broke storing."""

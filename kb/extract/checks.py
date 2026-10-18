@@ -199,7 +199,11 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
     p.links = kept
 
     # 6. invalidations must name their fact: both ends, or one end and words about that kind of fact
-    facts = {f["link_id"]: (c, f) for c in task_input["candidates"] for f in c["facts"]}
+    facts: dict[str, tuple] = {}
+    for c in task_input["candidates"]:              # the card of the fact's from-end, when it is there (note 20)
+        for f in c["facts"]:
+            if f["link_id"] not in facts or f["from"] == c["name"]:
+                facts[f["link_id"]] = (c, f)
     keep_inv = []
     for i, inv in enumerate(p.invalidations):
         item = f"invalidation {i} ({inv.action})"

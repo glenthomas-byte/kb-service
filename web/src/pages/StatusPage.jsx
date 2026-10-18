@@ -1,5 +1,12 @@
-// Status (plan 11.1): what this memory holds, what waits for the owner and their AI, background jobs, backups.
+// Status (plan 11.1): what this memory holds, what waits for the owner and their AI, background jobs, backups,
+// connectors (run one now) and the vocabulary (types of entries, relations, synonyms).
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import { useKb } from '@/store/kb'
+import { api } from '@/lib/api'
+import { nice } from '@/lib/format'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Empty, ErrorAlert, Loading, Section } from '@/components/kb'
@@ -19,8 +26,91 @@ function Counts({ items }) {
   )
 }
 
+function Connectors({ c, onRan }) {
+  const [busy, setBusy] = useState(null)
+  const [name, setName] = useState(c.available[0] || '')
+  const [scope, setScope] = useState('')
+  const run = async (n, sc) => {
+    setBusy(`${n}:${sc}`)
+    try {
+      const r = await api.runConnector(n, sc)
+      if (r.error) toast.error(`${n} ${sc}: ${r.error}`)
+      else toast.success(`${n} ${sc}: ${r.stored} stored, ${r.duplicates} already there`,
+        { description: r.stored ? 'Your AI sorts them the next time it takes its tasks.' : undefined })
+      onRan()
+    } catch (e) {
+      toast.error(e.message, { description: e.hint })
+    } finally {
+      setBusy(null)
+    }
+  }
+  const configured = Object.entries(c.configured)
+  return (
+    <div className="space-y-3 text-sm">
+      {configured.length ? (
+        <ul className="divide-y divide-border/60">
+          {configured.flatMap(([n, conf]) => (conf.scopes || []).map((sc) => (
+            <li key={`${n}:${sc}`} className="flex flex-wrap items-center gap-2 py-1.5">
+              <span className="font-medium">{n}</span><span className="text-muted-foreground">{sc}</span>
+              <span className="text-xs text-muted-foreground">every {conf.every_minutes || 60} min</span>
+              <Button size="sm" variant="secondary" className="ml-auto h-7" disabled={!!busy} onClick={() => run(n, sc)}>Run now</Button>
+            </li>
+          )))}
+        </ul>
+      ) : <Empty>No connectors set to run on their own.</Empty>}
+      {Object.entries(c.last_runs).map(([n, r]) => (
+        <p key={n} className="text-xs text-muted-foreground">Last {n} run {when(r.at)} — <span className={r.outcome === 'ok' ? '' : 'text-destructive'}>{r.detail}</span></p>
+      ))}
+      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); run(name, scope.trim()) }}>
+        <span className="text-muted-foreground">Pull once from</span>
+        <select className="h-8 rounded-md border bg-transparent px-2" value={name} onChange={(e) => setName(e.target.value)}>
+          {c.available.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        <Input className="h-8 w-56" value={scope} onChange={(e) => setScope(e.target.value)} placeholder="what (for file: a file name)" />
+        <Button size="sm" type="submit" className="h-8" disabled={!!busy || !scope.trim() || !name}>Pull</Button>
+      </form>
+      <p className="text-xs text-muted-foreground">Slack, email and others come through your AI&apos;s own tools (ingest_slack, ingest_batch).</p>
+    </div>
+  )
+}
+
+function Vocabulary() {
+  const [s, setS] = useState(null)
+  useEffect(() => { api.schema().then(setS, () => setS(false)) }, [])
+  if (s === null) return <Loading lines={4} />
+  if (!s) return <Empty>Could not load the vocabulary.</Empty>
+  const types = Object.entries(s.entity_types).filter(([, t]) => !t.reserved)
+  const rels = Object.entries(s.link_types)
+  const syn = Object.entries(s.synonyms).flatMap(([kind, m]) => Object.entries(m).map(([a, b]) => [kind, a, b]))
+  const origin = (o) => o && o !== 'base' && <Badge variant="info" className="ml-1">{o === 'user' ? 'yours' : o}</Badge>
+  return (
+    <div className="grid grid-cols-1 gap-4 text-sm lg:grid-cols-3 [&>*]:min-w-0">
+      <div>
+        <h4 className="mb-1 text-xs uppercase tracking-wide text-muted-foreground">Kinds of entries ({types.length})</h4>
+        <ul className="space-y-1">{types.map(([k, t]) => (
+          <li key={k}>{nice(k)}{origin(t.origin)}
+            {Object.keys(t.attributes || {}).length > 0 && <span className="block text-xs text-muted-foreground">{Object.keys(t.attributes).map(nice).join(', ')}</span>}</li>
+        ))}</ul>
+      </div>
+      <div>
+        <h4 className="mb-1 text-xs uppercase tracking-wide text-muted-foreground">Relations ({rels.length})</h4>
+        <ul className="space-y-1">{rels.map(([k, r]) => (
+          <li key={k}>{nice(k)}{origin(r.origin)}
+            <span className="block text-xs text-muted-foreground">{r.from.map(nice).join(' / ')} → {r.to.map(nice).join(' / ')}</span></li>
+        ))}</ul>
+      </div>
+      <div>
+        <h4 className="mb-1 text-xs uppercase tracking-wide text-muted-foreground">Other words for them ({syn.length})</h4>
+        <ul className="space-y-0.5 text-xs">{syn.map(([kind, a, b]) => (
+          <li key={`${kind}-${a}`}><span className="text-muted-foreground">{nice(a)}</span> → {nice(b)}</li>
+        ))}</ul>
+      </div>
+    </div>
+  )
+}
+
 export default function StatusPage() {
-  const { overview: o, overviewError } = useKb()
+  const { overview: o, overviewError, loadOverview } = useKb()
   if (overviewError) return <ErrorAlert error={overviewError} />
   if (!o) return <Loading lines={8} />
   const entries = Object.values(o.entries).reduce((a, b) => a + b, 0)
@@ -68,6 +158,8 @@ export default function StatusPage() {
           Backups kept: {o.backups.count}{o.backups.latest && ` · latest ${o.backups.latest}`}
         </p>
       </Section>
+      <Section title="Connectors" className="lg:col-span-2"><Connectors c={o.connectors} onRan={loadOverview} /></Section>
+      <Section title="Vocabulary" className="lg:col-span-2"><Vocabulary /></Section>
     </div>
   )
 }

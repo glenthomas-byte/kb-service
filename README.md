@@ -2,8 +2,8 @@
 
 Per-user personal knowledge base: a temporal knowledge graph (`knowledge/`, git-versioned) and a store of every raw
 message (`content/`, append-only), served over REST, MCP and WebSocket. Design: `KB_IMPLEMENTATION_PLAN.md`;
-decisions and deviations: `DECISIONS.md`; build status: `PROGRESS.md`. `prototype/` and `web/` are the throwaway
-prototype (D-013).
+decisions and deviations: `DECISIONS.md`; build status: `PROGRESS.md`. `prototype/` is the throwaway prototype
+(D-013); `web/` is the web app (Phase 11).
 
 ## Setup
 ```
@@ -77,5 +77,17 @@ the answers are reachable. To test a real agent (uses your Claude account):
 ```
 
 ## Running
-`kb serve` on port 8765 (logs in `logs/server.log` when started in the background). The prototype (`prototype/`,
-`web/`) is retired; its data stays in `prototype/data/` for reference.
+`kb serve` on port 8765 (logs in `logs/server.log` when started in the background). The prototype (`prototype/`)
+is retired; its data stays in `prototype/data/` for reference.
+
+## Web app (Phase 11)
+Open **http://127.0.0.1:8765/** while `kb serve` runs: To review (possible duplicates, new vocabulary, "never
+true", unconfirmed claims by thread), Memory and each entry (with quick fixes, each undoable), Timeline, Messages
+(search, write a note), Answers (citations, path taken), Activity (live requests), Status. It has no AI of its own:
+asking questions stays with your AI (D-037 item 1). In token mode it asks for a token once (`kb tokens create`).
+```
+kb web build                  # needs Node: builds web/ into web/dist (restart kb serve after the first build)
+cd web && npm run dev         # while changing the pages: http://127.0.0.1:5190, proxied to :8765
+.venv/bin/pip install -e ".[web-test]" && .venv/bin/playwright install chromium   # once
+.venv/bin/python -m pytest -m web     # browser tests (D-037 item 5), not part of the default run
+```

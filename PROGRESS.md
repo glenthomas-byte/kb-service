@@ -319,7 +319,7 @@ agent (needs the owner's Claude account). Tests: 90.
   answers now finds 54/54. Follow-up: replaying a live recording loses some passage citations (long Slack threads:
   retrieval picks slightly different passages), seen before this change too.
 
-## Phase 11 — Web app
+## Phase 11 — Web app ☑
 - ☑ 0. Specified in full (plan Phase 11, 11.1–11.6); choices in D-037, all 6 accepted
 - ☑ 1. Serving and shell: the server serves the built app at / (files as routes ahead of MCP, which takes the rest);
   `kb web build`; new read tools `overview`, `list_nodes`, `list_answers` (REST + MCP); the prototype's pages
@@ -356,7 +356,12 @@ agent (needs the owner's Claude account). Tests: 90.
   request (web, the owner's AI, API, scheduler) and adds new ones live, "only changes" filter; one request step
   by step in the prototype's trace view. Clicked through on a copy of the samples (a new answer recorded over the
   API showed its two traces), phone width fits, no console errors. 323 tests pass
-- ☐ 6. Status; browser tests; README
+- ☑ 6. Status completed (connectors: configured ones with Run now, pull once from any; the vocabulary: kinds of
+  entries, relations with their ends, other words, the owner's own marked); browser tests in tests/web (marker
+  web, skipped unless `pytest -m web`): clear a possible duplicate and a claims group, withdraw a fact and undo
+  it, follow a citation from an answer, see a request appear live, every page without console errors or failed
+  requests and within phone width — 4 pass. They caught a page reading the next page's address while being
+  left (an answer asked for with an entry's id): the app now has one shared address. README: the web app
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 12 Server AI executor (optional) · 13 Scale and operations.

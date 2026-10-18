@@ -117,11 +117,12 @@ class OverviewOut(BaseModel):
     ai_tasks: dict[str, dict[str, int]]      # by kind and status
     jobs: dict[str, dict]
     backups: dict[str, Any]
-    connectors: dict[str, Any]
+    connectors: dict[str, Any]               # available, configured {name: {scopes, every_minutes}}, last_runs
     schema_version: str
 
 
 def overview(user_id: str) -> OverviewOut:
+    from kb.connectors import base as connectors_mod
     from kb.content import store as content_store
     from kb.jobs import backup, registry
     from kb.services.review import pending
@@ -146,5 +147,6 @@ def overview(user_id: str) -> OverviewOut:
         unconfirmed_claims=p.totals["unconfirmed_claims"], ai_tasks=queue.summary(user_id),
         jobs=registry.status(user_id),
         backups={"count": len(bks), "latest": bks[-1].name if bks else None},
-        connectors={"cursors": dict(cm.cursors), "last_runs": last_runs},
+        connectors={"available": connectors_mod.names(), "configured": connectors_mod.settings(c.cp),
+                    "last_runs": last_runs},
         schema_version=c.schema.schema_version)

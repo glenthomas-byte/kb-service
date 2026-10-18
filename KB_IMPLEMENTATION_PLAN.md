@@ -2371,12 +2371,13 @@ Splitting an entry stays with the owner's AI (it needs judgment about which fact
 
 ## 11.6 Tests and acceptance
 
-- [ ] API tests for `overview`, `list_nodes`, `list_answers`; each quick fix sends the expected operations (unit
-      tests on the operation builders) and the result is undoable.
-- [ ] Browser tests (D-037 item 5) on a sample user: clear a possible duplicate, confirm a claims group, withdraw a
+- [x] API tests for `overview`, `list_nodes`, `list_answers`; each quick fix sends the expected operations and the
+      result is undoable (tested over REST with the exact operations web/src/lib/fixes.js builds — there is no JS
+      test runner; the browser tests click the real buttons).
+- [x] Browser tests (D-037 item 5) on a sample user: clear a possible duplicate, confirm a claims group, withdraw a
       fact from its entry page and undo it, open an answer and follow a citation, see a request appear live.
-- [ ] Served at `/` from the built files; in token mode nothing loads without a token.
-- [ ] No errors in the browser console on any page.
+- [x] Served at `/` from the built files; in token mode nothing loads without a token.
+- [x] No errors in the browser console on any page (and no failed requests).
 
 ---
 

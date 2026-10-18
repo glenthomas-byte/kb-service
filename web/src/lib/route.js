@@ -1,6 +1,6 @@
 // Page addresses in the hash (#/entry/<id>, #/answers/<id>, …): every page has a link that can be kept or given
 // to the owner's AI, and the server only needs to serve index.html at /.
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 
 export function parse(hash = location.hash) {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
@@ -15,12 +15,17 @@ export function navigate(page, ...args) {
   location.hash = href(page, ...args)
 }
 
+// One address for the whole app: every page reads the same snapshot in the same render, so a page that is being
+// left never sees the next page's address (it would load, e.g., an answer with an entry's id).
+let current = parse()
+const listeners = new Set()
+window.addEventListener('hashchange', () => {
+  current = parse()
+  window.scrollTo(0, 0)
+  for (const l of listeners) l()
+})
+const subscribe = (l) => { listeners.add(l); return () => listeners.delete(l) }
+
 export function useRoute() {
-  const [route, setRoute] = useState(() => parse())
-  useEffect(() => {
-    const on = () => { setRoute(parse()); window.scrollTo(0, 0) }
-    window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
-  }, [])
-  return route
+  return useSyncExternalStore(subscribe, () => current)
 }

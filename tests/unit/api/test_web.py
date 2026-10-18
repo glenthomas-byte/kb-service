@@ -55,6 +55,7 @@ def test_overview(api, user, emb):
     assert o["user"] == user and o["entries"] == {"organization": 1, "person": 2} and o["facts"] == 2
     assert o["waiting"]["total"] == 0 and o["unconfirmed_claims"] == 0                 # nothing proposed by a message
     assert "backup" in o["jobs"] and o["backups"]["count"] == 0 and o["schema_version"]
+    assert "file" in o["connectors"]["available"] and o["connectors"]["configured"] == {}
 
 
 def test_the_web_app_is_served_at_the_root(user, emb, monkeypatch, tmp_path):

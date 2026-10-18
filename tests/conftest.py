@@ -80,3 +80,13 @@ def api(user, emb, monkeypatch):
     context.set_embedder(emb)
     from kb.api.app import create_app
     return TestClient(create_app())
+
+
+def pytest_collection_modifyitems(config, items):
+    """Browser tests (marker web, D-037 item 5) run only when asked for: pytest -m web."""
+    if "web" in (config.getoption("markexpr") or ""):
+        return
+    skip = pytest.mark.skip(reason="browser test: run with pytest -m web")
+    for item in items:
+        if "web" in item.keywords:
+            item.add_marker(skip)

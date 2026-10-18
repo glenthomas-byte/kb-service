@@ -1,7 +1,10 @@
 """The application (plan 2.1, D-023): REST under /api, MCP at /mcp (generated from REST), WebSocket at /ws."""
+from pathlib import Path
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from kb import __version__, config
 from kb.api import mcp_bridge
@@ -49,9 +52,35 @@ def create_app() -> FastAPI:
     app.include_router(timeline.router)
     app.include_router(traces.router)
     ws.mount(app)
+    mount_web(app)                              # the web app at / (D-037 item 3)
     mcp_bridge.mount(app)                       # last: MCP is generated from the routes above
     scheduler.mount(app)                        # sweep every user on a timer when KB_SCHEDULER=1 (kb serve)
     return app
+
+
+def web_dist() -> Path:
+    return Path(config.get("web", "dist", default=str(config.ROOT / "web" / "dist")))
+
+
+def mount_web(app: FastAPI) -> None:
+    """The built web app (`kb web build`) at /: index.html at /, each top-level folder (assets, fonts) and file of
+    the build at its own path. Registered before MCP, which takes everything else. Its pages call /api and /ws like
+    any client, with the same checks; nothing is served when it has not been built."""
+    d = web_dist()
+    if not (d / "index.html").exists():
+        return
+    for p in sorted(d.iterdir()):
+        if p.is_dir():
+            app.mount(f"/{p.name}", StaticFiles(directory=p), name=f"web-{p.name}")
+        elif p.name != "index.html":
+            app.add_api_route(f"/{p.name}", _file(p), methods=["GET"], include_in_schema=False)
+    app.add_api_route("/", _file(d / "index.html", no_cache=True), methods=["GET"], include_in_schema=False)
+
+
+def _file(p: Path, no_cache: bool = False):
+    def serve():
+        return FileResponse(p, headers={"Cache-Control": "no-cache"} if no_cache else None)
+    return serve
 
 
 app = create_app()

@@ -1,9 +1,11 @@
 """Read endpoints (plan 2.5). Thin: each calls one service function."""
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 
 from kb.api.deps import current_user, mcp
+from kb.services import overview as overview_svc
 from kb.services import read
 
 router = APIRouter(prefix="/api", tags=["read"])
@@ -36,3 +38,31 @@ def get_node(id: str, include_closed_links: bool = Query(False, description="inc
             summary="The types of things and relations this memory uses")
 def schema_get(user: str = Depends(current_user)):
     return read.schema_get(user)
+
+
+# ---------------------------------------------------------------- for the web app (plan 11.3)
+@router.get("/overview", operation_id="overview", response_model=overview_svc.OverviewOut,
+            openapi_extra=mcp(read_only=True), summary="An overview of this memory: counts, what waits, jobs, backups")
+def overview(user: str = Depends(current_user)):
+    """Entries by type, facts, events, messages by stage, items waiting for the owner by flag, unconfirmed claims,
+    AI tasks by kind, background jobs (last run), backups and connectors."""
+    return overview_svc.overview(user)
+
+
+@router.get("/nodes", operation_id="list_nodes", response_model=overview_svc.NodesOut,
+            openapi_extra=mcp(read_only=True), summary="List entries, by type, recently changed first or by name")
+def list_nodes(type: str | None = Query(None, description="e.g. person; see schema_get"),
+               q: str | None = Query(None, max_length=200, description="part of a name or nickname"),
+               sort: Literal["updated", "name"] = Query("updated"), limit: int = Query(50, ge=1, le=200),
+               cursor: str | None = Query(None), user: str = Depends(current_user)):
+    """To look something up by name, nickname or meaning, find is better; this lists. Page with next_cursor."""
+    return overview_svc.list_nodes(user, type, q, sort, limit, cursor)
+
+
+@router.get("/answers", operation_id="list_answers", response_model=overview_svc.AnswersOut,
+            openapi_extra=mcp(read_only=True), summary="Answers recorded earlier, newest first")
+def list_answers(limit: int = Query(20, ge=1, le=100), cursor: str | None = Query(None),
+                 q: str | None = Query(None, max_length=200, description="words in the question or answer"),
+                 user: str = Depends(current_user)):
+    """Each with its question, first line, confidence and how many items it cited; get_answer has the whole."""
+    return overview_svc.list_answers(user, limit, cursor, q)

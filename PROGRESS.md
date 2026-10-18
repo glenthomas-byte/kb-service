@@ -321,7 +321,12 @@ agent (needs the owner's Claude account). Tests: 90.
 
 ## Phase 11 — Web app
 - ☑ 0. Specified in full (plan Phase 11, 11.1–11.6); choices in D-037, all 6 accepted
-- ☐ 1. Serving and shell (server serves web/dist; addresses, header counts, sign-in; overview, list_nodes, list_answers)
+- ☑ 1. Serving and shell: the server serves the built app at / (files as routes ahead of MCP, which takes the rest);
+  `kb web build`; new read tools `overview`, `list_nodes`, `list_answers` (REST + MCP); the prototype's pages
+  removed; new API client (real routes, errors with hints, token), WebSocket client (token, stops when refused),
+  page addresses in the hash, header counts refreshed by the live feed after any change, sign-in in token mode,
+  a first Status page. Checked in a browser on the samples user (counts, live refresh, phone width, wrong token
+  refused, no console errors). Playwright installed for the browser tests (optional `web-test` dependency)
 - ☐ 2. To review (waiting items, claims by thread, proposal view)
 - ☐ 3. Memory and Entry, with quick fixes
 - ☐ 4. Timeline and Messages

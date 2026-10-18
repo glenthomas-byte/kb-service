@@ -321,6 +321,22 @@ def quality_run_cmd(set_file: str, recording: str = typer.Option(None, "--record
         raise typer.Exit(2)
 
 
+web_app = typer.Typer(no_args_is_help=True, help="The web app (Phase 11)")
+app.add_typer(web_app, name="web")
+
+
+@web_app.command("build")
+def web_build():
+    """Build the web app into web/dist; `kb serve` then serves it at / (restart a running server)."""
+    import subprocess
+    from kb.config import ROOT
+    web = ROOT / "web"
+    if not (web / "node_modules").exists():
+        subprocess.run(["npm", "ci"], cwd=web, check=True)
+    subprocess.run(["npm", "run", "build"], cwd=web, check=True)
+    typer.echo(f"built {web / 'dist'}")
+
+
 connectors_app = typer.Typer(no_args_is_help=True, help="Connectors (pull new items from a source)")
 app.add_typer(connectors_app, name="connectors")
 

@@ -1,48 +1,73 @@
-// Thin fetch wrapper over the kb-proto FastAPI backend. Paths are relative;
-// vite.config.js proxies /api, /health and /ws to :8765 in dev. Live traces use lib/ws.js.
+// Thin fetch wrapper over the kb-service REST API (/api). Paths are relative: the server serves this app at /,
+// and in development vite.config.js proxies /api, /health and /ws to :8765. Live traces use lib/ws.js.
+// Errors come back as { error: { code, message, hint } }; they are thrown as ApiError.
+import { getToken } from '@/lib/auth'
+
+export class ApiError extends Error {
+  constructor(status, error) {
+    super(error?.message || `HTTP ${status}`)
+    this.status = status
+    this.code = error?.code
+    this.hint = error?.hint
+  }
+}
+
 async function request(path, options = {}) {
-  const headers = {}
+  const headers = { 'X-KB-Channel': 'web' }
   if (options.body) headers['Content-Type'] = 'application/json'
+  const token = getToken()
+  if (token) headers.Authorization = `Bearer ${token}`
   const res = await fetch(path, { ...options, headers: { ...headers, ...options.headers } })
   const text = await res.text()
   let data
   try { data = text ? JSON.parse(text) : null } catch { data = text }
-  if (!res.ok) {
-    const detail = data?.detail ?? data ?? res.statusText
-    throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail))
-  }
+  if (!res.ok) throw new ApiError(res.status, data?.error || { message: typeof data === 'string' ? data : res.statusText })
   return data
 }
 
-const qs = (params) =>
-  '?' + new URLSearchParams(
-    Object.entries(params).filter(([, v]) => v !== '' && v != null)
-  ).toString()
-
+const qs = (params = {}) => {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) {
+    if (v === '' || v == null) continue
+    for (const x of Array.isArray(v) ? v : [v]) p.append(k, x)
+  }
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+const get = (path, params) => request(path + qs(params))
 const post = (path, body) => request(path, { method: 'POST', body: JSON.stringify(body ?? {}) })
-// REST calls from the page are tagged so traces show where a request came from
-const WEB = { 'X-KB-Channel': 'web-rest' }
 
+// One function per tool the pages use (the operation ids of the REST API).
 export const api = {
-  health:       ()                    => request('/health'),
-  stats:        ()                    => request('/api/stats'),
-  capture:      (text, domain)        => request('/api/capture', { method: 'POST', headers: WEB, body: JSON.stringify({ text, domain }) }),
-  review:       (params)              => request('/api/review' + qs(params)),
-  proposal:     (id)                  => request(`/api/proposals/${id}`),
-  accept:       (id, note)            => post(`/api/proposals/${id}/accept`, { note }),
-  edit:         (id, body)            => post(`/api/proposals/${id}/edit`, body),
-  reject:       (id, note)            => post(`/api/proposals/${id}/reject`, { note }),
-  duplicates:   ()                    => request('/api/duplicates'),
-  merge:        (keep_id, drop_id, reason) => post('/api/merge', { keep_id, drop_id, reason }),
-  notDuplicate: (id, note)            => post(`/api/duplicates/${id}/dismiss`, { note }),
-  entities:     (params)              => request('/api/entities' + qs(params)),
-  entity:       (key)                 => request(`/api/entities/${encodeURIComponent(key)}`),
-  ask:          (question, as_of, search_messages = true) => request('/api/ask', { method: 'POST', headers: WEB, body: JSON.stringify({ question, as_of: as_of || null, search_messages }) }),
-  answers:      (limit = 20)          => request('/api/answers' + qs({ limit })),
-  source:       (id)                  => request(`/api/sources/${id}`),
-  traces:       (limit = 40)          => request('/api/traces' + qs({ limit })),
-  querySchema:  ()                    => request('/api/query_schema'),
-  askStructured: (plan, search_messages = true) => request('/api/ask_structured', { method: 'POST', headers: WEB, body: JSON.stringify({ plan, search_messages }) }),
-  retrieve:     (plan, search_messages = true) => request('/api/retrieve', { method: 'POST', headers: WEB, body: JSON.stringify({ plan, search_messages }) }),
-  trace:        (id)                  => request(`/api/traces/${id}`),
+  health:          ()                 => request('/health'),
+  overview:        ()                 => get('/api/overview'),
+  // review
+  pending:         (params)           => get('/api/proposals', params),
+  proposal:        (id)               => get(`/api/proposals/${id}`),
+  confirm:         (id, edits)        => post(`/api/proposals/${id}/confirm`, { edits: edits ?? null }),
+  reject:          (id, reason)       => post(`/api/proposals/${id}/reject`, { reason: reason ?? null }),
+  undo:            (id)               => post(`/api/proposals/${id}/undo`),
+  merge:           (keep_id, drop_id, reason) => post('/api/merge', { keep_id, drop_id, reason }),
+  rejectMerge:     (a_id, b_id, reason) => post('/api/reject_merge', { a_id, b_id, reason }),
+  claimGroups:     ()                 => get('/api/claims/groups'),
+  decideClaims:    (ids, accept, reason) => post('/api/claims/decide', { ids, accept, reason: reason ?? null }),
+  // memory
+  find:            (name, params)     => get('/api/find', { name, ...params }),
+  listNodes:       (params)           => get('/api/nodes', params),
+  node:            (id, params)       => get(`/api/nodes/${id}`, params),
+  schema:          ()                 => get('/api/schema'),
+  correct:         (body)             => post('/api/correct', body),
+  timeline:        (params)           => get('/api/timeline', params),
+  // messages
+  searchMessages:  (params)           => get('/api/messages/search', params),
+  source:          (id)               => get(`/api/messages/${id}`),
+  ingestStatus:    ()                 => get('/api/ingest/status'),
+  capture:         (body)             => post('/api/capture', body),
+  // answers and activity
+  listAnswers:     (params)           => get('/api/answers', params),
+  answer:          (id)               => get(`/api/answers/${id}`),
+  traces:          (params)           => get('/api/traces', params),
+  trace:           (id)               => get(`/api/traces/${id}`),
+  taskSummary:     ()                 => get('/api/tasks/summary'),
+  runConnector:    (name, scope)      => post(`/api/connectors/${name}/run`, { scope }),
 }

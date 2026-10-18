@@ -40,6 +40,14 @@ def _all_proposals(c: UserCtx) -> list[Proposal]:
         if d.exists() else []
 
 
+def _open_proposals(c: UserCtx) -> list[Proposal]:
+    """Only the open ones, through the open-proposals index (Phase 13): proposals grow by one per message."""
+    from kb.store import open_proposals
+    d = c.kp.record_dir("proposals")
+    out = [files.read_json(p, Proposal) for i in open_proposals.read(c.kp) if (p := d / f"{i}.json").exists()]
+    return sorted((p for p in out if p.status == "open"), key=lambda p: (p.created_at, p.id))
+
+
 def save_proposal(user_id: str, p: Proposal, by: str = "auto") -> None:
     """Record a new or updated proposal (one knowledge commit)."""
     save_proposals(user_id, [p], by)
@@ -51,7 +59,7 @@ def save_proposals(user_id: str, ps: list[Proposal], by: str = "auto") -> None:
 
 
 def _open_targets(c: UserCtx, kind: str, match) -> list[Proposal]:
-    return [q for q in _all_proposals(c) if q.kind == kind and q.status == "open" and match(q.target or {})]
+    return [q for q in _open_proposals(c) if q.kind == kind and match(q.target or {})]
 
 
 def _identity_links(c: UserCtx) -> list[IdentityLink]:
@@ -156,7 +164,7 @@ def pending(user_id: str, kinds: list[str] | None = None, flags: list[str] | Non
     """Items that need the owner's decision. Unconfirmed claims are listed separately (`unconfirmed`) unless asked
     for with kinds=["claim"] (D-030 item 10)."""
     c = ctx(user_id)
-    every = [p for p in _all_proposals(c) if p.status == "open"]
+    every = _open_proposals(c)
     claims = sum(1 for p in every if p.kind == "claim")
     open_ = every if kinds and "claim" in kinds else [p for p in every if p.kind != "claim"]
     open_.sort(key=lambda p: "reminder" not in p.flags)               # reminders first (D-034 item 2)
@@ -209,7 +217,7 @@ def claim_groups(user_id: str) -> ClaimGroupsOut:
     can confirm or reject a whole group with `decide_claims`."""
     c = ctx(user_id)
     groups: dict[str, ClaimGroup] = {}
-    claims = [p for p in _all_proposals(c) if p.status == "open" and p.kind == "claim"]
+    claims = [p for p in _open_proposals(c) if p.kind == "claim"]
     for p in sorted(claims, key=lambda p: p.created_at):
         s = None
         if p.source_ids:
@@ -433,9 +441,10 @@ def _apply_schema_change(ext: dict, change: dict) -> dict:
 
 
 def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, by: str = "user",
-            final_status: str = "confirmed") -> ConfirmOut:
+            final_status: str = "confirmed", proposal: Proposal | None = None) -> ConfirmOut:
+    """`proposal`: a proposal not saved yet (review by exception stores it in the same commit that applies it)."""
     c = ctx(user_id)
-    p = load_proposal(c, proposal_id)
+    p = proposal if proposal is not None and proposal.id == proposal_id else load_proposal(c, proposal_id)
     if "awaiting_dedupe" in p.flags:
         raise KbError("conflict", "this proposal waits for its duplicate check",
                       "do the dedupe task (next_tasks kinds=['dedupe']) first")
@@ -702,7 +711,7 @@ def reject(user_id: str, proposal_id: str, reason: str | None = None, save_test_
         if p.kind == "schema" else []
     _commit(c, CommitSet(user_id=user_id, reason=p.id, by=by, proposals_update=[done, *waiting],
                          tests_upsert=[tc] if tc else []))
-    still_open = {sid for q in _all_proposals(c) if q.status == "open" for sid in q.source_ids}
+    still_open = {sid for q in _open_proposals(c) for sid in q.source_ids}
     to_archive = [sid for sid in p.source_ids if sid not in still_open]
     _archive_sources(c, to_archive, None, by)
     return RejectOut(proposal_id=p.id, status="rejected", test_case_id=tc.id if tc else None,
@@ -911,7 +920,7 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
         out.notes.append("claims this message had confirmed are unconfirmed again")
     children = [q.model_copy(update={"status": "superseded", "decided_at": now, "decided_by": by,
                                      "outcome": {"undone_with": p.id}})
-                for q in _all_proposals(c) if q.parent_id == p.id and q.status == "open"]
+                for q in _open_proposals(c) if q.parent_id == p.id]
     unconfirmed = {x["link_id"] for x in o.get("confirmed_claims", []) if x.get("link_id")}
     details = {(x["node_id"], x["attribute"], str(x["value"])) for x in o.get("confirmed_claims", [])
                if x.get("attribute")}
@@ -982,9 +991,7 @@ def reject_merge(user_id: str, a_id: str, b_id: str, reason: str, by: str = "use
     nl = IdentityLink(id=uuid7(), a_id=a.id, b_id=b.id, relation="not_same_as", confidence=1.0, status="confirmed",
                       reason=reason, created_at=now, decided_at=now)
     superseded = []
-    for p in _all_proposals(c):
-        if p.status != "open":
-            continue
+    for p in _open_proposals(c):
         if p.kind == "merge" and p.target and {p.target.get("keep_id"), p.target.get("drop_id")} == {a.id, b.id}:
             superseded.append(p.model_copy(update={"status": "superseded", "decided_at": now, "decided_by": by,
                                                    "outcome": {"different": True}}))
@@ -1086,7 +1093,7 @@ def schema_propose(user_id: str, change: dict, reason: str | None = None, by: st
     if kinds[0] == "add_event_kind" and name in c.schema.event_kinds:
         raise KbError("conflict", f"event kind {name!r} already exists")
     preview = f"+ {kinds[0]}: {change[kinds[0]]}"
-    for p in _all_proposals(c):                  # D-015: suggestions of the same new type collect into one approval
+    for p in _open_proposals(c):                 # D-015: suggestions of the same new type collect into one approval
         if p.status == "open" and p.kind == "schema" and p.schema_change == change:
             return SchemaProposeOut(proposal_id=p.id, preview=preview, joined_existing=True)
     now = timeutil.now_utc()

@@ -235,11 +235,20 @@ def run(sizes: list[int], out_dir: Path, *, samples: int = 30, rebuild_up_to: in
                 if (b0 // 100) % 20 == 0:
                     log(f"  {b0 + len(batch)}/{size} messages")
             done = size
-            log(f"size {size}: stored; measuring")
+            log(f"size {size}: stored; compacting, then measuring")
+            import warnings
+            from kb.jobs.compact import compact
+            t0 = time.perf_counter()
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")              # nothing else reads the benchmark user
+                comp = compact(user, keep=timedelta(0))
+            t_compact = time.perf_counter() - t0
             stage = {"messages": size, "entries": 1 + len(w.people) + len(w.orgs) + len(w.places) + len(w.tables),
                      "added": add, "entries_commit_s": round(t_entities, 1),
                      "ingest_ms_per_message": round(1000 * t_ingest / add, 1),
                      "facts_ms_per_message": round(1000 * t_facts / add, 1),
+                     "compact_s": round(t_compact, 1),
+                     "compact_mb": [round(comp["before_bytes"] / 1e6, 1), round(comp["after_bytes"] / 1e6, 1)],
                      "queries": _queries(user, w, samples),
                      "disk_bytes": _disk(config.users_root() / user),
                      "max_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024), 1)}
@@ -283,6 +292,8 @@ def markdown(r: dict) -> str:
              row("entries", lambda s: f"{s['entries']:,}"),
              row("store a message (ingest)", lambda s: f"{s['ingest_ms_per_message']} ms"),
              row("take its facts", lambda s: f"{s['facts_ms_per_message']} ms"),
+             row("compact (daily job): time · MB before → after",
+                 lambda s: f"{s.get('compact_s', '—')} s · {s['compact_mb'][0]} → {s['compact_mb'][1]}" if 'compact_mb' in s else "—"),
              "", "## Reading (p50 / p95)", "", head]
     for q in r["stages"][0]["queries"]:
         lines.append(row(q, lambda s, q=q: f"{s['queries'][q]['p50_ms']} / {s['queries'][q]['p95_ms']} ms"))

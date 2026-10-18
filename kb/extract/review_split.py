@@ -92,11 +92,11 @@ def _schema_proposal(c, open_: list[Proposal], change: dict, source_ids: list[st
 
 def held_proposals(user_id: str, p: Proposal, held: list[dict], outcome: dict) -> list[Proposal]:
     """Turn the held specs into proposals, now that the stored entities have ids (outcome['ref_ids'])."""
-    from kb.services.review import _all_proposals
+    from kb.services.review import _open_proposals
     c = ctx(user_id)
     ids = outcome.get("ref_ids", {})
     now = timeutil.now_utc()
-    open_ = [q for q in _all_proposals(c) if q.status == "open" and q.kind == "schema"]
+    open_ = [q for q in _open_proposals(c) if q.kind == "schema"]
     made: list[Proposal] = []
     base = dict(origin=p.origin, source_ids=p.source_ids, parent_id=p.id, created_at=now,
                 prompt_version=p.prompt_version, model=p.model, executor=p.executor)
@@ -173,11 +173,11 @@ def settled_claims(user_id: str, confirmed: list[dict]) -> list[Proposal]:
     """Open claim proposals that another message has now confirmed."""
     if not confirmed:
         return []
-    from kb.services.review import _all_proposals
+    from kb.services.review import _open_proposals
     c = ctx(user_id)
     keys = {(x.get("link_id"), x.get("node_id"), x.get("attribute"), str(x.get("value"))) for x in confirmed}
     out = []
-    for q in _all_proposals(c):
+    for q in _open_proposals(c):
         t = q.target or {}
         if q.kind == "claim" and q.status == "open":
             k_link = (t.get("link_id"), None, None, "None")
@@ -195,8 +195,11 @@ def store(user_id: str, p: Proposal) -> dict:
     from kb.services.review import confirm, save_proposals
     with trace.step("pipeline", "review by exception: store ordinary items, hold risky ones", proposal_id=p.id) as st:
         main, held = split(user_id, p)
-        save_proposals(user_id, [main])
-        out = confirm(user_id, main.id, by="auto", final_status="auto_applied")
+        try:                                # one commit: the proposal is written as applied (Phase 13 finding)
+            out = confirm(user_id, main.id, by="auto", final_status="auto_applied", proposal=main)
+        except Exception:
+            save_proposals(user_id, [main])   # kept open, so the sweep finds it and stores it again
+            raise
         outcome = out.model_dump()
         waiting = held_proposals(user_id, main, held, outcome)
         settled = settled_claims(user_id, outcome.get("confirmed_claims", []))

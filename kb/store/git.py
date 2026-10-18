@@ -52,7 +52,20 @@ def commit(repo: Path, message: str, paths: list[Path] | None = None) -> str | N
         if "nothing to commit" in r.stdout or "nothing added to commit" in r.stdout:
             return None
         raise GitError(f"git commit: {r.stderr.strip() or r.stdout.strip()}")
-    return _run(repo, "rev-parse", "HEAD").strip()
+    return _head_file(repo) or _run(repo, "rev-parse", "HEAD").strip()
+
+
+def _head_file(repo: Path) -> str | None:
+    """HEAD's sha read from .git directly (a branch just committed to has a loose ref): one process fewer per
+    commit (Phase 13 finding). None when it cannot be read that way (packed refs, detached HEAD)."""
+    try:
+        head = (repo / ".git" / "HEAD").read_text().strip()
+        if not head.startswith("ref: "):
+            return None
+        sha = (repo / ".git" / head[5:]).read_text().strip()
+        return sha if len(sha) == 40 else None
+    except OSError:
+        return None
 
 
 def head(repo: Path) -> str | None:

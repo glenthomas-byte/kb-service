@@ -86,15 +86,15 @@ def sweep(user_id: str, now=None, channel: str = "scheduler") -> SweepReport:
 
         def missing_extract():
             from kb.extract import extract
-            from kb.services.review import _all_proposals
+            from kb.services.review import _open_proposals
             grace = timedelta(minutes=int(config.get("sweep", "triage_grace_minutes", default=2)))
             from kb.extract import review_split
             from kb.services.review import save_proposals
             covered = queue.open_parent_ids(user_id, extract.KIND, "source_ids") | \
                 queue.open_parent_ids(user_id, "dedupe", "source_ids")
             stuck = []
-            for p in _all_proposals(c):
-                if p.status != "open" or p.kind != "extraction" or p.parent_id is not None:
+            for p in _open_proposals(c):
+                if p.kind != "extraction" or p.parent_id is not None:
                     continue
                 if review_split.enabled() and "awaiting_dedupe" not in p.flags:
                     stuck.append(p)                       # should have been stored: storing failed (left behind)

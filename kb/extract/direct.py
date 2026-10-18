@@ -104,11 +104,11 @@ def propose_facts(user_id: str, source_id: str, result: dict[str, Any], model: s
                       "use the extract format (query_schema has none for this; see the extract task's output_schema)")
     with trace.step("pipeline", "facts proposed by the client", source_id=s.id):
         follow = extract.process(user_id, task, origin="user")
-    from kb.services.review import _all_proposals, load_proposal
+    from kb.services.review import _open_proposals, load_proposal
     p = load_proposal(c, task.parent_ref["proposal_id"])
     o = p.outcome or {}
-    waiting = [WaitingItem(id=q.id, kind=q.kind, flags=q.flags) for q in _all_proposals(c)
-               if q.parent_id == p.id and q.status == "open"]
+    waiting = [WaitingItem(id=q.id, kind=q.kind, flags=q.flags) for q in _open_proposals(c)
+               if q.parent_id == p.id]
     claimed = queue.claim(user_id, task_ids=[t.id for t in follow], limit=len(follow)) if follow else []
     from kb.services.tasks import HOW_TO
     return ProposeFactsOut(proposal_id=p.id, status=p.status, created_link_ids=o.get("created_link_ids", []),

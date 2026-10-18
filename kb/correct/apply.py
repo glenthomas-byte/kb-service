@@ -155,7 +155,7 @@ def apply(user_id: str, text: str, checked: ch.Checked, answer=None, node_id: st
             touched = {*r.retracted_link_ids, *r.closed_link_ids}
             settled = [q.model_copy(update={"status": "superseded", "decided_at": timeutil.now_utc(),
                                             "decided_by": "user", "outcome": {"settled_by_correction": p.id}})
-                       for q in review._all_proposals(c) if q.status == "open" and q.id != p.id
+                       for q in review._open_proposals(c) if q.id != p.id
                        and ({i.link_id for i in q.invalidations} & touched
                             or (q.kind == "claim" and (q.target or {}).get("link_id") in touched))]
             from kb.extract import review_split

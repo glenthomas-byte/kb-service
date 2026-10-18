@@ -100,7 +100,7 @@ def status(user_id: str) -> dict[str, dict]:
 
 # ---------------------------------------------------------------- identity_reminders (D-034 item 2)
 def _identity_reminders(user_id: str, now: datetime) -> str:
-    from kb.services.review import _all_proposals, save_proposals
+    from kb.services.review import _open_proposals, save_proposals
     c = ctx(user_id)
     d = c.kp.record_dir("identity_links")
     old = set()
@@ -110,9 +110,9 @@ def _identity_reminders(user_id: str, now: datetime) -> str:
                 timeutil.to_utc(il.created_at) <= now - timedelta(days=REMIND_AFTER_DAYS):
             old.add(frozenset((il.a_id, il.b_id)))
     due = []
-    for q in _all_proposals(c):
+    for q in _open_proposals(c):
         t = q.target or {}
-        if q.kind != "merge" or q.status != "open" or frozenset((t.get("keep_id"), t.get("drop_id"))) not in old:
+        if q.kind != "merge" or frozenset((t.get("keep_id"), t.get("drop_id"))) not in old:
             continue
         last = t.get("reminded_at")
         if last and datetime.fromisoformat(last.replace("Z", "+00:00")) > now - timedelta(days=REMIND_EVERY_DAYS):
@@ -174,6 +174,15 @@ def _owner_checks(user_id: str, now: datetime) -> str:
         (f" — no longer: {bad}" if bad else "")
 
 
+def _compact(user_id: str, now: datetime) -> str:
+    from kb.jobs.compact import compact
+    r = compact(user_id)
+    return (f"{r['content_tables'] + r['knowledge_tables']} vector table(s) compacted, history packed: "
+            f"{r['before_bytes'] / 1e6:.1f} MB → {r['after_bytes'] / 1e6:.1f} MB")
+
+
+register(Job("compact", timedelta(days=1), _compact,
+             "vector files compacted and the history packed, so the memory does not grow with every write"))
 register(Job("owner_checks", timedelta(days=7), _owner_checks,
              "the owner's corrections, re-checked: what they changed must still hold (Phase 9)"))
 register(Job("backup", timedelta(days=1), _backup,

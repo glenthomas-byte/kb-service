@@ -1,0 +1,181 @@
+{
+ "started_at": "2026-10-18T17:52:39.356448Z",
+ "sizes": [
+  1000,
+  10000
+ ],
+ "seed": 7,
+ "stages": [
+  {
+   "messages": 1000,
+   "entries": 105,
+   "added": 1000,
+   "entries_commit_s": 0.4,
+   "ingest_ms_per_message": 28.8,
+   "facts_ms_per_message": 243.9,
+   "compact_s": 3.3,
+   "compact_mb": [
+    152.8,
+    12.6
+   ],
+   "queries": {
+    "find (name)": {
+     "p50_ms": 0.3,
+     "p95_ms": 0.6,
+     "max_ms": 0.9,
+     "n": 30
+    },
+    "find (meaning)": {
+     "p50_ms": 11.7,
+     "p95_ms": 14.3,
+     "max_ms": 15.3,
+     "n": 30
+    },
+    "search_messages (words + meaning)": {
+     "p50_ms": 9.7,
+     "p95_ms": 10.1,
+     "max_ms": 12.4,
+     "n": 30
+    },
+    "search_messages (an entry's)": {
+     "p50_ms": 0.7,
+     "p95_ms": 0.9,
+     "max_ms": 2.9,
+     "n": 30
+    },
+    "retrieve (a question)": {
+     "p50_ms": 60.0,
+     "p95_ms": 72.0,
+     "max_ms": 122.8,
+     "n": 30
+    },
+    "get_node": {
+     "p50_ms": 2.8,
+     "p95_ms": 3.7,
+     "max_ms": 24.7,
+     "n": 30
+    },
+    "timeline (90 days)": {
+     "p50_ms": 0.0,
+     "p95_ms": 0.1,
+     "max_ms": 0.1,
+     "n": 7
+    },
+    "list_nodes (first page)": {
+     "p50_ms": 12.1,
+     "p95_ms": 31.7,
+     "max_ms": 31.7,
+     "n": 7
+    }
+   },
+   "disk_bytes": {
+    "knowledge": 10645504,
+    "knowledge/.git": 3338240,
+    "knowledge/indexes": 483328,
+    "content": 7835648,
+    "content/indexes": 3399680,
+    "tasks": 4546560,
+    "answers": 454656,
+    "content/indexes/mentions": 675840,
+    "content/indexes/source_index.jsonl": 397312,
+    "content/indexes/text": 385024,
+    "content/indexes/vectors": 1941504,
+    "knowledge/indexes/ids.json": 8192,
+    "knowledge/indexes/names": 233472,
+    "knowledge/indexes/open_proposals.json": 4096,
+    "knowledge/indexes/vectors": 237568
+   },
+   "max_rss_mb": 629.3,
+   "rebuild_s": 10.0,
+   "backup_s": 0.2,
+   "restore_s": 10.2
+  },
+  {
+   "messages": 10000,
+   "entries": 665,
+   "added": 9000,
+   "entries_commit_s": 2.0,
+   "ingest_ms_per_message": 51.5,
+   "facts_ms_per_message": 533.3,
+   "compact_s": 55.1,
+   "compact_mb": [
+    6483.9,
+    146.0
+   ],
+   "queries": {
+    "find (name)": {
+     "p50_ms": 0.6,
+     "p95_ms": 0.7,
+     "max_ms": 2.1,
+     "n": 30
+    },
+    "find (meaning)": {
+     "p50_ms": 13.8,
+     "p95_ms": 47.7,
+     "max_ms": 51.3,
+     "n": 30
+    },
+    "search_messages (words + meaning)": {
+     "p50_ms": 17.4,
+     "p95_ms": 19.9,
+     "max_ms": 31.9,
+     "n": 30
+    },
+    "search_messages (an entry's)": {
+     "p50_ms": 1.0,
+     "p95_ms": 1.4,
+     "max_ms": 3.8,
+     "n": 30
+    },
+    "retrieve (a question)": {
+     "p50_ms": 67.2,
+     "p95_ms": 96.7,
+     "max_ms": 180.8,
+     "n": 30
+    },
+    "get_node": {
+     "p50_ms": 13.0,
+     "p95_ms": 35.7,
+     "max_ms": 43.0,
+     "n": 30
+    },
+    "timeline (90 days)": {
+     "p50_ms": 0.0,
+     "p95_ms": 0.1,
+     "max_ms": 0.1,
+     "n": 7
+    },
+    "list_nodes (first page)": {
+     "p50_ms": 169.5,
+     "p95_ms": 221.5,
+     "max_ms": 221.5,
+     "n": 7
+    }
+   },
+   "disk_bytes": {
+    "knowledge": 124039168,
+    "knowledge/.git": 55599104,
+    "knowledge/indexes": 1597440,
+    "content": 75993088,
+    "content/indexes": 31875072,
+    "tasks": 48226304,
+    "answers": 909312,
+    "content/indexes/mentions": 6057984,
+    "content/indexes/source_index.jsonl": 4210688,
+    "content/indexes/text": 3440640,
+    "content/indexes/vectors": 18165760,
+    "knowledge/indexes/ids.json": 36864,
+    "knowledge/indexes/names": 331776,
+    "knowledge/indexes/open_proposals.json": 4096,
+    "knowledge/indexes/vectors": 1224704
+   },
+   "max_rss_mb": 2445.0,
+   "rebuild_s": 72.3,
+   "backup_s": 4.1,
+   "restore_s": 81.4
+  }
+ ],
+ "machine": "Darwin 25.5.0 arm64",
+ "embedding_model": "BAAI/bge-small-en-v1.5",
+ "finished_at": "2026-10-18T19:29:04.171038Z"
+}

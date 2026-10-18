@@ -365,7 +365,9 @@ agent (needs the owner's Claude account). Tests: 90.
 
 ## Phase 13 — Scale and operations
 - ☑ 0. Specified in full (plan Phase 13, 13.1–13.9); choices in D-038, all 7 accepted
-- ☐ 1. Scale benchmark (`kb bench`) at 1k / 10k / 100k; limits written down
+- ◐ 1. Scale benchmark (`kb bench`) at 1k / 10k / 100k; limits written down — built; first run stopped at ~3,300
+  of 10,000 (laptop shutdown), partial report in bench/reports/20261018-partial.md. Next: fix the three findings
+  (one git commit per extraction; vectors never compacted; git never packed), then rerun 1k / 10k / 100k
 - ☐ 2. Removing entries and messages (`delete_node`, `delete_source`), in the web app and undo
 - ☐ 3. Erasing (`kb erase`: history rewrite, backup purge, erasure log)
 - ☐ 4. Tokens (expiry, rotation, last used), `/ready`, configuration by environment, graceful shutdown, encryption check

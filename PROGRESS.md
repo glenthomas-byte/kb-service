@@ -370,7 +370,8 @@ agent (needs the owner's Claude account). Tests: 90.
   proposals index), two commits per extraction, an extra git process, passages re-embedded on archive, busy entries
   re-embedded per fact (stable vector text; quality gate held), triple embedding on arrival (cache), no compaction
   (daily job + during imports), rebuild / restore holding a whole user in memory (batches, streams). Reports in
-  bench/reports/. Left: the 100k run, overnight (~15–20 h)
+  bench/reports/. The benchmark is resumable (state every 100 messages); left: the 100k run in sessions
+  (0→10k ~1 h, →30k ~3–4 h, →50k, →75k, →100k), started by the owner when the laptop is free
 - ☐ 2. Removing entries and messages (`delete_node`, `delete_source`), in the web app and undo
 - ☐ 3. Erasing (`kb erase`: history rewrite, backup purge, erasure log)
 - ☐ 4. Tokens (expiry, rotation, last used), `/ready`, configuration by environment, graceful shutdown, encryption check

@@ -91,3 +91,12 @@ cd web && npm run dev         # while changing the pages: http://127.0.0.1:5190,
 .venv/bin/pip install -e ".[web-test]" && .venv/bin/playwright install chromium   # once
 .venv/bin/python -m pytest -m web     # browser tests (D-037 item 5), not part of the default run
 ```
+
+## Scale benchmark (Phase 13)
+A synthetic lifelog user grown through the real write and read paths (no AI), measured at chosen sizes. Resumable:
+progress is saved every 100 messages, so it can run in sessions and be stopped at any time (Ctrl-C).
+```
+caffeinate -i .venv/bin/kb bench --to 10000 --fresh     # session 1: start from nothing, measure at 10k
+caffeinate -i .venv/bin/kb bench --to 30000             # later sessions carry on: 30k, 50k, 75k, 100k
+```
+Data in `bench/data/` (not in git; delete it to free the space); reports in `bench/reports/`.

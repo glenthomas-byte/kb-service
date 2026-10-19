@@ -322,16 +322,20 @@ def quality_run_cmd(set_file: str, recording: str = typer.Option(None, "--record
 
 
 @app.command("bench")
-def bench_cmd(sizes: str = typer.Option("1000,10000", help="message counts to grow through, e.g. 1000,10000,100000"),
+def bench_cmd(to: int = typer.Option(10000, help="grow the benchmark user to this many messages"),
+              measure_at: str = typer.Option("", help="also measure on the way, e.g. 30000,50000 (always at --to)"),
               samples: int = typer.Option(30, help="timed calls per kind of question"),
-              rebuild_up_to: int = typer.Option(10000, help="time rebuild / backup / restore up to this size"),
-              keep: bool = typer.Option(False, help="keep bench/data afterwards")):
-    """The scale benchmark (plan 13.1): a synthetic lifelog user grown in stages; report in bench/reports/."""
+              rebuild_up_to: int = typer.Option(100000, help="time rebuild / backup / restore up to this size"),
+              fresh: bool = typer.Option(False, help="start again from nothing (deletes bench/data)")):
+    """The scale benchmark (plan 13.1), resumable: grows a synthetic lifelog user to --to messages, carrying on
+    from the last session (progress saved every 100 messages; stop it at any time). Report in bench/reports/."""
     from kb import bench
     from kb.config import ROOT
-    r = bench.run([int(x) for x in sizes.split(",")], ROOT / "bench" / "reports", samples=samples,
-                  rebuild_up_to=rebuild_up_to, keep=keep, log=typer.echo)
-    typer.echo(bench.markdown(r))
+    marks = [int(x) for x in measure_at.split(",") if x.strip()]
+    r = bench.run(to, ROOT / "bench" / "reports", measure_at=marks, samples=samples, rebuild_up_to=rebuild_up_to,
+                  fresh=fresh, log=typer.echo)
+    if r.get("stages"):
+        typer.echo(bench.markdown(r))
 
 
 web_app = typer.Typer(no_args_is_help=True, help="The web app (Phase 11)")

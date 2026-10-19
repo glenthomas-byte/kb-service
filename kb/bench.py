@@ -11,6 +11,7 @@ word search, meaning search, an entry's messages, `retrieve`, `get_node`, `timel
 index; and, when asked, rebuild, backup and restore times. Results: `bench/reports/<stamp>.json` and `.md`."""
 import json
 import os
+import pickle
 import random
 import resource
 import shutil
@@ -180,100 +181,146 @@ def _queries(user: str, w: World, samples: int) -> dict:
     }
 
 
-# ---------------------------------------------------------------- the run
-def run(sizes: list[int], out_dir: Path, *, samples: int = 30, rebuild_up_to: int = 10_000, seed: int = 7,
-        keep: bool = False, log=print) -> dict:
-    from kb.embed.base import get_embedder
-    from kb.extract import review_split
-    from kb.schema.models import Proposal, ProposedEntity, ProposedLink, Resolution
-    from kb.services import context
-    from kb.services.ingest import ingest
+# ---------------------------------------------------------------- the run (resumable)
+DATA = config.ROOT / "bench" / "data"
+STATE = DATA / "state.pkl"
+BATCH = 100
+MINUTES_APART = 15                       # one generated message every 15 minutes: 100k cover about 3 years
+
+
+def _save_state(state: dict) -> None:
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_bytes(pickle.dumps(state))
+    os.replace(tmp, STATE)                                      # a stop mid-write keeps the previous state
+
+
+def _fresh(seed: int, emb) -> dict:
+    from kb.schema.models import Entity
     from kb.store.commit import CommitSet, commit
     from kb.store.users import init_user
+    init_user("bench", embedder=emb)
+    now = timeutil.now_utc()
+    me = Entity(id=_id(), type="person", name="Me Owner", aliases=["me"], schema_version="1.3.0",
+                created_at=now, updated_at=now)
+    commit(CommitSet(user_id="bench", reason="bench: me", by="user", entities_upsert=[me]), embedder=emb)
+    stamp = now.strftime("%Y%m%dT%H%M%SZ")
+    return {"world": World(rng=random.Random(seed), me=me), "done": 0, "start_day": now - timedelta(days=3 * 365),
+            "segment": {"messages": 0, "ingest_s": 0.0, "facts_s": 0.0, "entries_s": 0.0}, "stamp": stamp,
+            "report": {"started_at": timeutil.iso(now), "seed": seed, "stages": [], "sessions": [],
+                       "machine": subprocess.run(["uname", "-mrs"], capture_output=True, text=True).stdout.strip(),
+                       "embedding_model": emb.model_name}}
 
-    root = config.ROOT / "bench" / "data"
-    shutil.rmtree(root, ignore_errors=True)
-    stamp = timeutil.now_utc().strftime("%Y%m%dT%H%M%SZ")
-    report = {"started_at": timeutil.iso(timeutil.now_utc()), "sizes": sizes, "seed": seed, "stages": [],
-              "machine": subprocess.run(["uname", "-mrs"], capture_output=True, text=True).stdout.strip()}
-    with _env(root):
+
+def run(to: int, out_dir: Path, *, measure_at: list[int] | None = None, samples: int = 30,
+        rebuild_up_to: int = 100_000, seed: int = 7, fresh: bool = False, log=print) -> dict:
+    """Grow the benchmark user to `to` messages, carrying on from where the last session stopped (state saved after
+    every batch of 100), and measure at each size in `measure_at` (default: `to`). Stop it at any time: the next run
+    continues from the last saved batch. `fresh` starts again from nothing."""
+    from kb.embed.base import get_embedder
+    from kb.services import context
+    if fresh:
+        shutil.rmtree(DATA, ignore_errors=True)
+    DATA.mkdir(parents=True, exist_ok=True)
+    marks = sorted({*(measure_at or []), to})
+    with _env(DATA):
         emb = get_embedder()
         context.set_embedder(emb)
-        user = "bench"
-        init_user(user, embedder=emb)
-        from kb.schema.models import Entity
-        now = timeutil.now_utc()
-        me = Entity(id=_id(), type="person", name="Me Owner", aliases=["me"], schema_version="1.3.0",
-                    created_at=now, updated_at=now)
-        w = World(rng=random.Random(seed), me=me)
-        commit(CommitSet(user_id=user, reason="bench: me", by="user", entities_upsert=[me]), embedder=emb)
-        report["embedding_model"] = emb.model_name
-        done = 0
-        start_day = now - timedelta(days=3 * 365)
-        for size in sizes:
-            add = size - done
-            new = _entities(w, min(5000, max(50, size // 20)), max(20, size // 100), max(20, size // 200))
-            t0 = time.perf_counter()
-            for i in range(0, len(new), 500):
-                commit(CommitSet(user_id=user, reason="bench: entries", by="user", entities_upsert=new[i:i + 500]),
-                       embedder=emb)
-            t_entities = time.perf_counter() - t0
-            t_ingest = t_facts = 0.0
-            for b0 in range(done, size, 100):
-                batch = [_message(w, i, start_day + timedelta(minutes=int(3 * 365 * 24 * 60 * i / max(sizes))))
-                         for i in range(b0, min(size, b0 + 100))]
-                t0 = time.perf_counter()
-                out = ingest(user, [m for m, _ in batch])
-                t_ingest += time.perf_counter() - t0
-                t0 = time.perf_counter()
-                for item, (_, facts) in zip(out.items, batch):
-                    if not facts or item.duplicate:
-                        continue
-                    ents = {e.id: e for f in facts for e in (f[0], f[2])}
-                    p = Proposal(id=_id(), kind="extraction", source_ids=[item.source_id], created_at=timeutil.now_utc(),
-                                 entities=[ProposedEntity(ref=e.id, type=e.type, name=e.name,
-                                                          resolution=Resolution(decision="match", matched_id=e.id))
-                                           for e in ents.values()],
-                                 links=[ProposedLink(from_ref=a.id, type=t, to_ref=c.id, evidence=q, confidence=0.95)
-                                        for a, t, c, q in facts])
-                    review_split.store(user, p)
-                t_facts += time.perf_counter() - t0
-                if (b0 // 100) % 20 == 0:
-                    log(f"  {b0 + len(batch)}/{size} messages")
-            done = size
-            peak = {"after storing": _rss_mb()}
-            log(f"size {size}: stored; compacting, then measuring")
-            import warnings
-            from kb.jobs.compact import compact
-            t0 = time.perf_counter()
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")              # nothing else reads the benchmark user
-                comp = compact(user, keep=timedelta(0))
-            t_compact = time.perf_counter() - t0
-            peak["after compaction"] = _rss_mb()
-            queries = _queries(user, w, samples)
-            peak["after lookups"] = _rss_mb()
-            stage = {"messages": size, "entries": 1 + len(w.people) + len(w.orgs) + len(w.places) + len(w.tables),
-                     "added": add, "entries_commit_s": round(t_entities, 1),
-                     "ingest_ms_per_message": round(1000 * t_ingest / add, 1),
-                     "facts_ms_per_message": round(1000 * t_facts / add, 1),
-                     "compact_s": round(t_compact, 1),
-                     "compact_mb": [round(comp["before_bytes"] / 1e6, 1), round(comp["after_bytes"] / 1e6, 1)],
-                     "queries": queries,
-                     "disk_bytes": _disk(config.users_root() / user),
-                     "max_rss_mb": _rss_mb(), "peak_memory_mb": peak}
-            if size <= rebuild_up_to:
-                stage.update(_maintenance(user, emb, peak))
-                stage["max_rss_mb"] = _rss_mb()
-            report["stages"].append(stage)
-            log(f"size {size}: {json.dumps({k: v for k, v in stage.items() if k not in ('queries', 'disk_bytes')})}")
-    report["finished_at"] = timeutil.iso(timeutil.now_utc())
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / f"{stamp}.json").write_text(json.dumps(report, indent=1) + "\n")
-    (out_dir / f"{stamp}.md").write_text(markdown(report))
-    if not keep:
-        shutil.rmtree(root, ignore_errors=True)
+        state = pickle.loads(STATE.read_bytes()) if STATE.exists() else _fresh(seed, emb)
+        report, done = state["report"], state["done"]
+        if done >= to:
+            log(f"already at {done:,} messages")
+            return report
+        session = {"from": done, "to": to, "started_at": timeutil.iso(timeutil.now_utc())}
+        report["sessions"].append(session)
+        log(f"{'resuming at' if done else 'starting from'} {done:,} messages → {to:,}")
+        while done < to:
+            stop = min(to, next(m for m in marks if m > done), (done // BATCH + 1) * BATCH)
+            _batch(state, done, stop, emb)
+            done = state["done"] = stop
+            if done in marks:
+                _measure(state, samples, rebuild_up_to, emb, log)
+                _write(out_dir, state)
+            _save_state(state)
+            if done % 2000 == 0:
+                log(f"  {done:,} messages")
+        session["ended_at"] = timeutil.iso(timeutil.now_utc())
+        _save_state(state)
+        _write(out_dir, state)
     return report
+
+
+def _batch(state: dict, start: int, stop: int, emb) -> None:
+    """Messages start…stop-1: new entries first (the generated people grow with the messages), then the messages,
+    then their facts. A batch cut short is done again on resume: messages already stored are recognised as
+    duplicates, and their facts are stored if they were not yet."""
+    from kb.extract import review_split
+    from kb.schema.models import Proposal, ProposedEntity, ProposedLink, Resolution
+    from kb.services.ingest import ingest
+    from kb.store.commit import CommitSet, commit
+    w, seg = state["world"], state["segment"]
+    t0 = time.perf_counter()
+    new = _entities(w, min(5000, max(50, stop // 20)), max(20, stop // 100), max(20, stop // 200))
+    for i in range(0, len(new), 500):
+        commit(CommitSet(user_id="bench", reason="bench: entries", by="user", entities_upsert=new[i:i + 500]),
+               embedder=emb)
+    seg["entries_s"] += time.perf_counter() - t0
+    if new:
+        _save_state(state)             # the new entries are kept: a resumed batch reuses them, same messages again
+    batch = [_message(w, i, state["start_day"] + timedelta(minutes=MINUTES_APART * i)) for i in range(start, stop)]
+    t0 = time.perf_counter()
+    out = ingest("bench", [m for m, _ in batch])
+    seg["ingest_s"] += time.perf_counter() - t0
+    t0 = time.perf_counter()
+    for item, (_, facts) in zip(out.items, batch):
+        if not facts or (item.duplicate and item.tier == "archive"):
+            continue
+        ents = {e.id: e for f in facts for e in (f[0], f[2])}
+        review_split.store("bench", Proposal(
+            id=_id(), kind="extraction", source_ids=[item.source_id], created_at=timeutil.now_utc(),
+            entities=[ProposedEntity(ref=e.id, type=e.type, name=e.name,
+                                     resolution=Resolution(decision="match", matched_id=e.id)) for e in ents.values()],
+            links=[ProposedLink(from_ref=a.id, type=t, to_ref=c.id, evidence=q, confidence=0.95) for a, t, c, q in facts]))
+    seg["facts_s"] += time.perf_counter() - t0
+    seg["messages"] += stop - start
+
+
+def _measure(state: dict, samples: int, rebuild_up_to: int, emb, log) -> None:
+    import warnings
+    from kb.jobs.compact import compact
+    w, seg, done = state["world"], state["segment"], state["done"]
+    peak = {"after storing": _rss_mb()}
+    log(f"{done:,} messages: stored; compacting, then measuring")
+    t0 = time.perf_counter()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")                         # nothing else reads the benchmark user
+        comp = compact("bench", keep=timedelta(0))
+    t_compact = time.perf_counter() - t0
+    peak["after compaction"] = _rss_mb()
+    queries = _queries("bench", w, samples)
+    peak["after lookups"] = _rss_mb()
+    n = max(1, seg["messages"])
+    stage = {"messages": done, "entries": 1 + len(w.people) + len(w.orgs) + len(w.places) + len(w.tables),
+             "added": seg["messages"], "entries_commit_s": round(seg["entries_s"], 1),
+             "ingest_ms_per_message": round(1000 * seg["ingest_s"] / n, 1),
+             "facts_ms_per_message": round(1000 * seg["facts_s"] / n, 1),
+             "compact_s": round(t_compact, 1),
+             "compact_mb": [round(comp["before_bytes"] / 1e6, 1), round(comp["after_bytes"] / 1e6, 1)],
+             "queries": queries, "disk_bytes": _disk(config.users_root() / "bench"), "peak_memory_mb": peak,
+             "measured_at": timeutil.iso(timeutil.now_utc())}
+    if done <= rebuild_up_to:
+        stage.update(_maintenance("bench", emb, peak))
+    stage["max_rss_mb"] = _rss_mb()                             # this session's peak (a new session starts low)
+    state["report"]["stages"].append(stage)
+    state["segment"] = {"messages": 0, "ingest_s": 0.0, "facts_s": 0.0, "entries_s": 0.0}
+    log(f"{done:,} messages: {json.dumps({k: v for k, v in stage.items() if k not in ('queries', 'disk_bytes')})}")
+
+
+def _write(out_dir: Path, state: dict) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    r = state["report"]
+    (out_dir / f"{state['stamp']}.json").write_text(json.dumps(r, indent=1) + "\n")
+    if r["stages"]:
+        (out_dir / f"{state['stamp']}.md").write_text(markdown(r))
 
 
 def _maintenance(user: str, emb, peak: dict) -> dict:
@@ -317,8 +364,12 @@ def markdown(r: dict) -> str:
     lines += ["", "## Maintenance", "", head]
     for k, label in (("rebuild_s", "rebuild"), ("backup_s", "backup"), ("restore_s", "restore")):
         lines.append(row(label, lambda s, k=k: f"{s[k]} s" if k in s else "—"))
-    lines += [row("memory (max)", lambda s: f"{s['max_rss_mb']} MB"), "", "## Peak memory, in order", "", head]
+    lines += [row("memory (max, that session)", lambda s: f"{s['max_rss_mb']} MB"), "", "## Peak memory, in order", "",
+              head]
     for k in r["stages"][-1].get("peak_memory_mb", {}):
         lines.append(row(k, lambda s, k=k: f"{s.get('peak_memory_mb', {}).get(k, '—')} MB"))
     lines.append("")
+    if r.get("sessions"):
+        lines += ["## Sessions", ""] + [f"- {x['from']:,} → {x['to']:,} messages: {x['started_at'][:16]}Z → "
+                                        f"{(x.get('ended_at') or 'stopped')[:16]}" for x in r["sessions"]] + [""]
     return "\n".join(lines)

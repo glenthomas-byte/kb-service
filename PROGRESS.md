@@ -370,8 +370,9 @@ agent (needs the owner's Claude account). Tests: 90.
   proposals index), two commits per extraction, an extra git process, passages re-embedded on archive, busy entries
   re-embedded per fact (stable vector text; quality gate held), triple embedding on arrival (cache), no compaction
   (daily job + during imports), rebuild / restore holding a whole user in memory (batches, streams). Reports in
-  bench/reports/. The benchmark is resumable (state every 100 messages); left: the 100k run in sessions
-  (0→10k ~1 h, →30k ~3–4 h, →50k, →75k, →100k), started by the owner when the laptop is free
+  bench/reports/. The benchmark is resumable (state every 100 messages). Session 1 (10k) done 2026-10-19: question
+  p95 79 ms, storing 27 / 313 ms, rebuild 62 s; rebuild memory 2.5 → 1.3 GB (long texts embedded 8 at a time).
+  Left: sessions 2–5 (30k, 50k, 75k, 100k)
 - ☑ 2. Removing: `delete_node` (was a placeholder) and `delete_source` (REST + MCP, destructive) — out of every
   index at once, undo for 14 days with `undo_proposal` (facts back with their earlier status, events restored),
   a removed message kept in content/removed/ and recognised if imported again (also after rebuild), cut to its

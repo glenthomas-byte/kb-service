@@ -2421,7 +2421,7 @@ messages after the fixes below — one server is enough at this size:
 | store its facts (one commit) | 220 ms | 355 ms | grows slowly; far below the AI's own seconds per message |
 | disk after compaction (before) | 12 MB (85) | 145 MB (965) | compaction during imports keeps it bounded |
 | rebuild · backup · restore | 1 · 0.2 · 1 s | 56 · 4 · 82 s | ✓ |
-| peak memory: working · rebuild · restore | 0.6 · 0.7 · 0.7 GB | 0.8 · 2.1 · 2.7 GB | now batched / streamed: at 3,000 restore adds nothing, rebuild +0.2 GB (the embedding model's working set) — confirm at 100k |
+| peak memory: working · rebuild · restore | 0.6 · 0.7 · 0.7 GB | 0.8 · 2.1 · 2.7 GB → rebuild 1.3 GB | batched / streamed; long texts embedded 8 at a time (64 long pages at once took the model to 2.3 GB); the rest is the embedding engine's own memory, bounded by batch size — confirm at 30k |
 
 Fixed on the way (each found by the benchmark): every message re-read every proposal ever made (now an index of open
 proposals — this was what made storing slower as memory grew); two knowledge commits per extraction (now one) and an

@@ -4,6 +4,8 @@
 import threading
 from collections import OrderedDict
 
+LONG_CHARS = 1000                   # ~250 tokens: longer texts are embedded 8 at a time (Phase 13 finding: 64 long
+                                    # pages at once took the model's working memory to over 2 GB)
 CACHE_MAX = 4096                    # recent texts (≈ 6 MB): a message is embedded once on arrival, not three times
 
 
@@ -30,9 +32,10 @@ class LocalEmbedder:
         with self._lock:
             hit = {t: self._cache.get((self.model_name, t)) for t in texts}
         todo = list(dict.fromkeys(t for t, v in hit.items() if v is None))
-        if todo:
-            for t, v in zip(todo, self._model().embed(todo, batch_size=64)):
-                hit[t] = v.tolist()
+        for part, size in (([t for t in todo if len(t) <= LONG_CHARS], 64), ([t for t in todo if len(t) > LONG_CHARS], 8)):
+            if part:                    # long texts in small batches: same vectors, a fraction of the memory
+                for t, v in zip(part, self._model().embed(part, batch_size=size)):
+                    hit[t] = v.tolist()
         with self._lock:
             for t in texts:
                 self._cache[(self.model_name, t)] = hit[t]

@@ -151,11 +151,14 @@ def test_checks_run_on_submit_and_claims_are_stored_unconfirmed(user, world):
     full = review.get_proposal(user, p.id).proposal
     assert {(n["rule"], n["action"]) for n in full["notes"]} >= {
         ("evidence_not_in_message", "dropped"), ("relative_date", "fixed"), ("hedged", "fixed"), ("uncertain", "claim")}
-    assert len(full["links"]) == 1 and full["links"][0]["valid_from"] == "2026-10-19"
+    from kb import timeutil
+    from kb.extract import dates
+    monday = dates.resolve("next Monday", timeutil.local_date(timeutil.now_utc()))   # from today, as the check does
+    assert len(full["links"]) == 1 and full["links"][0]["valid_from"] == monday
     [claim] = review.unconfirmed(user).proposals                                     # the claim waits on its own
     assert claim.kind == "claim" and "unconfirmed" in claim.summary_line
     dev = nodes.load_node(KnowledgePaths.for_user(user), e["dev"].id)
-    acme = [l for l in dev.links if l.to_id == e["acme"].id and l.valid_from == "2026-10-19"]
+    acme = [l for l in dev.links if l.to_id == e["acme"].id and l.valid_from == monday]
     assert len(acme) == 1 and acme[0].status == Status.proposed                     # a claim, not yet confirmed
 
 

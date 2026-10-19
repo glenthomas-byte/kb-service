@@ -8,6 +8,7 @@ from fastapi import APIRouter, Body, Depends, Query
 from kb.api.deps import current_user, mcp
 from kb.extract import direct
 from kb.services import messages
+from kb.services import remove as remove_svc
 from kb.services.tasks import TasksOut
 
 router = APIRouter(prefix="/api", tags=["messages"])
@@ -38,6 +39,16 @@ def search_messages(query: str | None = Query(None, max_length=1000, description
             summary="One original message in full: text, sender, who it involves, how it was sorted, its thread")
 def get_source(id: str, user: str = Depends(current_user)):
     return messages.get_source(user, id)
+
+
+@router.delete("/messages/{id}", operation_id="delete_source", response_model=remove_svc.RemoveOut,
+               openapi_extra=mcp(read_only=False, destructive=True),
+               summary="Remove a message from memory (facts only it supported are withdrawn); undoable for 14 days")
+def delete_source(id: str, reason: str | None = Query(None, max_length=500, description="why, in the owner's words"),
+                  user: str = Depends(current_user)):
+    """Only when the owner asks for it. Its text leaves every search; facts and events it was the only source of are
+    withdrawn; it is not imported again. undo_proposal with the returned proposal_id brings it back until undo_until."""
+    return remove_svc.remove_source(user, id, reason)
 
 
 @router.post("/messages/{id}/facts", operation_id="propose_facts", response_model=direct.ProposeFactsOut,

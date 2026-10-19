@@ -5,7 +5,8 @@ import { api } from '@/lib/api'
 import { day, nice } from '@/lib/format'
 import { href, useRoute } from '@/lib/route'
 import { Badge } from '@/components/ui/badge'
-import { Attrs, Empty, ErrorAlert, Loading, MessageText, Section } from '@/components/kb'
+import { Attrs, Empty, Loading, MessageText, Section } from '@/components/kb'
+import { RemoveButton, RemovedOrError } from '@/components/remove'
 
 // One extraction: its facts, with refs turned into names (its entities carry the names, new and known).
 function Taken({ id }) {
@@ -56,7 +57,7 @@ export default function MessagePage() {
     api.source(id).then((r) => live && setS(r), (e) => live && setError(e))
     return () => { live = false }
   }, [id])
-  if (error) return <ErrorAlert error={error} />
+  if (error) return <RemovedOrError error={error} what="message" id={id} />
   if (!s) return <Loading lines={8} />
   const cls = s.classification
   return (
@@ -66,6 +67,7 @@ export default function MessagePage() {
           {s.noise && <Badge variant="outline">noise</Badge>}
           {s.disputed && <Badge variant="destructive" title="The owner said part of it was wrong">disputed</Badge>}
           <Badge variant="outline">{s.tier === 'archive' ? 'done' : s.tier === 'staged' ? 'sorted' : 'new'}</Badge>
+          <RemoveButton what="message" id={s.id} name="this message" />
         </span>}>
         {s.author && <p className="mb-2 text-xs text-muted-foreground">from {s.author.name || s.author.email || s.author.handle}</p>}
         <MessageText text={s.text} />

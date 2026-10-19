@@ -15,6 +15,7 @@ from kb.schema.models import ContentPointer
 from kb.ingest.raw import RawItem
 from kb.services import ingest as ingest_svc
 from kb.services import misc, review
+from kb.services import remove as remove_svc
 
 router = APIRouter(prefix="/api", tags=["review"])
 RO, WRITE = mcp(read_only=True), mcp(read_only=False, idempotent=False)
@@ -260,7 +261,12 @@ def search(question: str = Body(..., embed=True, max_length=2000), as_of: str | 
     return ask_mod.ask(user, question, as_of)
 
 
-@router.delete("/nodes/{id}", operation_id="delete_node", openapi_extra=mcp(read_only=False, destructive=True),
-               summary="Permanently delete an entry (Phase 13)")
-def delete_node(id: str, user: str = Depends(current_user)):
-    misc.not_ready("delete_node", 13, "use merge or reject meanwhile")
+@router.delete("/nodes/{id}", operation_id="delete_node", response_model=remove_svc.RemoveOut,
+               openapi_extra=mcp(read_only=False, destructive=True),
+               summary="Remove an entry from memory (its facts are withdrawn); undoable for 14 days")
+def delete_node(id: str, reason: str | None = Query(None, max_length=500, description="why, in the owner's words"),
+                user: str = Depends(current_user)):
+    """Only when the owner asks for it. The entry leaves every search and answer at once; undo_proposal with the
+    returned proposal_id brings it back (with its facts as they were) until undo_until. Two entries that are the
+    same thing are merged, not removed."""
+    return remove_svc.remove_entry(user, id, reason)

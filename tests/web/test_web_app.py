@@ -167,3 +167,21 @@ def test_every_page_loads_without_errors(site, page):
         pg.wait_for_timeout(600)
         assert pg.evaluate("document.documentElement.scrollWidth") <= 390, path
     assert pg.errors == []
+
+
+def test_remove_an_entry_and_bring_it_back(site, page):
+    pg, theo = page, site["e"]["theo"]
+    pg.goto(site["url"] + f"/#/entry/{theo.id}")
+    pg.wait_for_selector("[data-testid=entry-name]")
+    pg.click("[data-testid=remove]")
+    pg.fill("input[placeholder='why (optional)']", "not someone I know")
+    pg.click("[data-testid=remove-confirm]")
+    _toast(pg, "Removed Theo Brooks")
+    pg.wait_for_function("() => location.hash === '#/memory'")
+    assert "Theo Brooks" not in pg.inner_text("[data-testid=node-list]")
+    pg.goto(site["url"] + f"/#/entry/{theo.id}")                  # its page: removed, with a way back
+    pg.wait_for_selector("[data-testid=undo-removal]")
+    pg.click("[data-testid=undo-removal]")
+    _toast(pg, "Brought back")
+    pg.wait_for_selector("[data-testid=entry-name]:has-text('Theo Brooks')")
+    assert [e for e in pg.errors if "404" not in e] == []         # the removed page's 404 is expected

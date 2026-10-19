@@ -9,8 +9,9 @@ import * as F from '@/lib/fixes'
 import { href, navigate, useRoute } from '@/lib/route'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Empty, ErrorAlert, FactLine, Loading, Section } from '@/components/kb'
+import { Empty, FactLine, Loading, Section } from '@/components/kb'
 import { EntryPicker, FixDialog } from '@/components/fixes'
+import { RemoveButton, RemovedOrError } from '@/components/remove'
 import { useFix } from '@/lib/useFix'
 
 const today = () => new Date().toISOString().slice(0, 10)
@@ -231,7 +232,7 @@ export default function EntryPage() {
   useEffect(() => { setNode(null); load() }, [load, changed])
   const [busy, apply] = useFix(id, load)
 
-  if (error) return <ErrorAlert error={error} />
+  if (error) return <RemovedOrError error={error} what="entry" id={id} />
   if (!node) return <Loading lines={10} />
   const e = node.entity
   const names = node.names
@@ -257,6 +258,7 @@ export default function EntryPage() {
           <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: 'addDetail' })}>Add a detail</Button>
           <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: 'same' })} data-testid="same-as">Same as…</Button>
           <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: 'notSame' })}>Not the same as…</Button>
+          <RemoveButton what="entry" id={e.id} name={e.name} />
         </span>
       </div>
       {e.summary && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{e.summary}</p>}

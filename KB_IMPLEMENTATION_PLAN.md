@@ -2441,6 +2441,14 @@ remaining growth of storing facts (git and the word-index flush per message; bat
 - **Remove a message** (`delete_source`): its text, passages, word-index entries, vectors and mentions go; facts it
   was the only source of are withdrawn (others keep it out of their provenance); the source keeps a tombstone line
   (id, hash, removed_at) so it is not imported again.
+- **As built (step 2):** each removal is a correction proposal (flag `removed_entry` / `removed_message`) whose
+  outcome lists what changed, so `undo_proposal` puts it back exactly (facts with their earlier status, events from
+  their kept versions). A removed message moves to `content/removed/` with `removed_at`; reads skip it unless asked
+  (`include_removed`), threads and every index drop it, the source index keeps it (rebuild too) so it is a duplicate
+  if it comes again; the daily `purge_removed` job cuts it to id + hash after 14 days (undo then says so). Opening a
+  removed entry or message answers 404 with the undo proposal in the hint; the web app offers "Bring it back".
+  Answers keep their text; a citation of something removed says so instead of showing it. A removed entry's
+  mentions follow the knowledge feed (`entity.tombstoned`, and `entity.restored` on undo).
 - **Erase** (`kb erase <user> --entry|--message <id>`, command line only, owner's confirmation typed): remove as
   above, then rewrite the knowledge history without the erased text (`git filter-repo`, installed from pip) and
   delete the backups that hold it; recorded in an erasure log (what, when, by — not the content).
@@ -2503,7 +2511,7 @@ Design kept in the plan, built when 13.1 shows a limit:
 ## 13.9 Tests and acceptance
 
 - [ ] The benchmark runs at 10k in under 15 minutes and reports every measure; the 100k run is recorded.
-- [ ] Removing an entry or a message leaves no trace in memory, indexes, vectors, mentions or answers' citations
+- [x] Removing an entry or a message leaves no trace in memory, indexes, vectors, mentions or answers' citations
       (each checked); undo brings it back; a removed message is not imported again.
 - [ ] Erasing leaves no trace in the knowledge history or the backups; the erasure log records it.
 - [ ] Expired and rotated tokens behave as specified; an operator token reads `/api/admin/*` and nothing else.

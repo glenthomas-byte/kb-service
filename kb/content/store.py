@@ -108,6 +108,7 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
     node_rows: dict[str, ChunkRow] = {}
     text_put: list[Source] = []
     mention_put: list[tuple[Source, Source | None]] = []
+    removed: list[Source] = []                  # removed by the owner now: out of every index (Phase 13)
     tiers = Counter(manifest.tiers)
 
     for s in cs.sources_put:
@@ -118,7 +119,11 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
             s = s.model_copy(update={"chunks": chunks_mod.chunks_for(s)})
         new_path = cp.tier_path(s)
         s = s.model_copy(update={"manifest_path": cp.rel(new_path)})
-        if s.tier == "archive":
+        removing = s.removed_at is not None and (old is None or old.removed_at is None)
+        restoring = old is not None and old.removed_at is not None and s.removed_at is None
+        if s.removed_at is not None:
+            files.write_zstd_json(new_path, s)
+        elif s.tier == "archive":
             if new_path.exists():
                 raise ArchiveConflict(f"source {s.id} is already archived at {cp.rel(new_path)}")
             files.write_zstd_json(new_path, s)
@@ -128,10 +133,14 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
             old_path.unlink()
         written.append(new_path)
         index_rows.append(src_mod.index_row(cp, s, new_path))
-        if old is not None:
+        if old is not None and old.removed_at is None:
             tiers[old.tier] -= 1
-        tiers[s.tier] += 1
-        if not cs.feed:
+        if s.removed_at is None:
+            tiers[s.tier] += 1
+        if not cs.feed and (removing or restoring):
+            feed_entries.append(feed_mod.entry(F.source_removed if removing else F.source_restored, cs.by, now,
+                                               source=s.id))
+        elif not cs.feed:
             if old is None:
                 feed_entries.append(feed_mod.entry(F.source_created, cs.by, now, source=s.id))
             elif s.tier == "archive" and old.tier != "archive":
@@ -140,6 +149,14 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
                 feed_entries.append(feed_mod.entry(F.source_moved, cs.by, now, source=s.id))
             elif s.disputed and not old.disputed:
                 feed_entries.append(feed_mod.entry(F.source_disputed, cs.by, now, source=s.id))
+        if s.removed_at is not None:
+            if removing and old is not None:
+                removed.append(old)
+                chunk_delete.add(s.id)
+                hot_remove.add(s.id)
+            continue
+        if restoring:
+            old = None                                  # every index takes it again, as if it had just arrived
         if s.tier in ("inbox", "staged") and (old is None or old.tier == "archive"):
             hot_add.append(s)
         if s.tier == "archive":
@@ -184,11 +201,14 @@ def _commit(cp: ContentPaths, cs: ContentCommitSet, embedder: Embedder) -> Conte
 
     def _words():
         put_ids = {s.id for s in text_put}
-        text_index(cp).put(text_put, remove=[i for i in cs.chunks_delete_by_source if i not in put_ids])
+        text_index(cp).put(text_put, remove=[i for i in [*cs.chunks_delete_by_source, *(s.id for s in removed)]
+                                             if i not in put_ids])
 
     def _mentions():
         for s, old in mention_put:
             mentions_mod.append(cp, s, old)
+        for s in removed:
+            mentions_mod.drop_source(cp, s)
 
     # each derived index is independent: one failing marks the area dirty (rebuild fixes it) without stopping the rest
     derived_ok = True

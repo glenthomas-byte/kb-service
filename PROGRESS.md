@@ -372,7 +372,12 @@ agent (needs the owner's Claude account). Tests: 90.
   (daily job + during imports), rebuild / restore holding a whole user in memory (batches, streams). Reports in
   bench/reports/. The benchmark is resumable (state every 100 messages); left: the 100k run in sessions
   (0→10k ~1 h, →30k ~3–4 h, →50k, →75k, →100k), started by the owner when the laptop is free
-- ☐ 2. Removing entries and messages (`delete_node`, `delete_source`), in the web app and undo
+- ☑ 2. Removing: `delete_node` (was a placeholder) and `delete_source` (REST + MCP, destructive) — out of every
+  index at once, undo for 14 days with `undo_proposal` (facts back with their earlier status, events restored),
+  a removed message kept in content/removed/ and recognised if imported again (also after rebuild), cut to its
+  id after 14 days (`purge_removed`, daily); removed things answer 404 with the undo in the hint; answers say
+  "since removed". Web: Remove… on Entry and Message pages, Undo in the toast and on the removed page. Tests:
+  tests/unit/test_remove.py (5) and a browser test
 - ☐ 3. Erasing (`kb erase`: history rewrite, backup purge, erasure log)
 - ☐ 4. Tokens (expiry, rotation, last used), `/ready`, configuration by environment, graceful shutdown, encryption check
 - ☐ 5. `/metrics`, alert rules, operator token, `/api/admin/*`, Operators page

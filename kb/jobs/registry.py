@@ -181,6 +181,14 @@ def _compact(user_id: str, now: datetime) -> str:
             f"{r['before_bytes'] / 1e6:.1f} MB → {r['after_bytes'] / 1e6:.1f} MB")
 
 
+def _purge_removed(user_id: str, now: datetime) -> str:
+    from kb.jobs.purge import purge_removed
+    n = purge_removed(user_id, now)
+    return f"{n} removed message(s) cut to their id" if n else "nothing to purge"
+
+
+register(Job("purge_removed", timedelta(days=1), _purge_removed,
+             "messages removed more than 14 days ago are cut to their id (their text was kept for undo)"))
 register(Job("compact", timedelta(days=1), _compact,
              "vector files compacted and the history packed, so the memory does not grow with every write"))
 register(Job("owner_checks", timedelta(days=7), _owner_checks,

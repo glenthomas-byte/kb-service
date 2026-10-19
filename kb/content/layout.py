@@ -40,8 +40,13 @@ class ContentPaths:
     @property
     def text_index(self) -> Path: return self.indexes / "text"
 
+    @property
+    def removed(self) -> Path: return self.root / "removed"
+
     def tier_path(self, s: Source) -> Path:
-        """Where a source lives for its current tier."""
+        """Where a source lives for its current tier (a removed one: removed/, Phase 13)."""
+        if s.removed_at is not None:
+            return self.removed / f"{s.id}.json.zst"
         if s.tier == "inbox":
             return self.inbox / f"{s.id}.json"
         if s.tier == "staged":

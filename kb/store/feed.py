@@ -16,6 +16,7 @@ class FeedOp(StrEnum):
     entity_merged = "entity.merged"
     entity_split = "entity.split"
     entity_tombstoned = "entity.tombstoned"
+    entity_restored = "entity.restored"              # a removed entry brought back (undo, Phase 13)
     entity_retyped = "entity.retyped"                # the type changed in place (Phase 10)
     link_created = "link.created"
     link_closed = "link.closed"
@@ -28,6 +29,8 @@ class FeedOp(StrEnum):
     source_moved = "source.moved"
     source_archived = "source.archived"
     source_disputed = "source.disputed"
+    source_removed = "source.removed"                # removed by the owner (Phase 13)
+    source_restored = "source.restored"
     schema_changed = "schema.changed"
     proposal_confirmed = "proposal.confirmed"
     proposal_rejected = "proposal.rejected"

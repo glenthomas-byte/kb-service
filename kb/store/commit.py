@@ -326,6 +326,8 @@ def _feed_for(cs: CommitSet, before: dict, work: dict, link_changes, now) -> lis
         elif e.tombstone and not old.tombstone:
             op = F.entity_merged if e.merged_into else F.entity_tombstoned
             out.append(feed_mod.entry(op, by, now, pid, entity=eid, into=e.merged_into or ""))
+        elif old.tombstone and not e.tombstone:
+            out.append(feed_mod.entry(F.entity_restored, by, now, pid, entity=eid))
         else:
             out.append(feed_mod.entry(F.entity_updated, by, now, pid, entity=eid))
     for link, prev in link_changes:

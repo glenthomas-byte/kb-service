@@ -77,7 +77,8 @@ def ctx_key(channel: str, context_ref: str | None) -> str | None:
 def thread(cp: ContentPaths, channel: str, context_ref: str | None) -> list[str]:
     """Ids of the sources in the same thread, in the order they were stored."""
     k = ctx_key(channel, context_ref)
-    return list(_index(cp)["ctx"].get(k, [])) if k else []
+    idx = _index(cp)
+    return [i for i in idx["ctx"].get(k, []) if not idx["path"].get(i, "").startswith("removed/")] if k else []
 
 
 def by_external_id(cp: ContentPaths, channel: str, external_id: str | None) -> str | None:
@@ -94,22 +95,30 @@ def locate(cp: ContentPaths, source_id: str) -> Path | None:
         return cp.root / rel
     for p in cp.archive.glob(f"*/*/*/{source_id}.json.zst"):  # index stale: scan
         return p
-    return None
+    p = cp.removed / f"{source_id}.json.zst"
+    return p if p.exists() else None
 
 
 def read_file(p: Path) -> Source:
     return Source.model_validate(files.read_zstd_json(p) if p.suffix == ".zst" else files.read_json(p))
 
 
-def load(cp: ContentPaths, source_id: str) -> Source:
+def load(cp: ContentPaths, source_id: str, include_removed: bool = False) -> Source:
+    """A removed message (Phase 13) is not found unless asked for: it is out of memory, only undo reads it."""
     p = locate(cp, source_id)
-    if p is None:
+    if p is None or (not include_removed and p.parent == cp.removed):
         raise KeyError(source_id)
     return read_file(p)
 
 
+def iter_removed(cp: ContentPaths):
+    """(path, source) for every removed source (Phase 13): not indexed, but known so it is not imported again."""
+    for p in sorted(cp.removed.glob("*.json.zst")) if cp.removed.exists() else []:
+        yield p, read_file(p)
+
+
 def iter_all(cp: ContentPaths):
-    """(path, source) for every source in every tier, in a stable order."""
+    """(path, source) for every source in every tier, in a stable order (removed ones: iter_removed)."""
     for d in (cp.inbox, cp.staged):
         for p in sorted(d.glob("*.json")):
             yield p, read_file(p)

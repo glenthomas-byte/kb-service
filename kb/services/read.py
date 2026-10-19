@@ -99,6 +99,10 @@ def get_node(user_id: str, id: str, include_closed_links: bool = False, include_
         raise not_found(f"entity {id}", "use find(name) to look up ids") from None
     except nodes.MergeCycle as ex:
         raise KbError("conflict", str(ex), "repair the merge chain with an explicit merge") from None
+    gone = e.free_attributes.get("_removed") if e.tombstone and not e.merged_into else None
+    if gone:                                        # removed by the owner (Phase 13): out of memory
+        raise KbError("not_found", f"{e.name} was removed on {gone['at'][:10]}",
+                      f"undo_proposal {gone.get('proposal_id')} brings it back" if gone.get("proposal_id") else None)
     with trace.step("graph", "read the entity's facts and filter them", id=e.id,
                     include_closed=include_closed_links, as_of=as_of) as st:
         kept = [l for l in e.links if _keep(l, include_closed_links, as_of)]

@@ -35,8 +35,8 @@ def world(user, emb):
 def test_jobs_run_when_due_and_are_recorded(user, world):
     first = registry.run_due(user, NOW_)
     assert set(first) == {"backup", "close_month", "compact", "identity_reminders", "owner_checks", "promote_details",
-                          "restore_check"}
-    assert set(registry.run_due(user, NOW_ + timedelta(days=1))) == {"backup", "close_month", "compact"}   # daily ones
+                          "purge_removed", "restore_check"}
+    assert set(registry.run_due(user, NOW_ + timedelta(days=1))) == {"backup", "close_month", "compact", "purge_removed"}   # daily ones
     assert set(registry.run_due(user, NOW_ + timedelta(days=8))) == set(first)    # weekly
     st = registry.status(user)
     assert st["promote_details"]["outcome"] == "ok" and st["promote_details"]["last_run"]

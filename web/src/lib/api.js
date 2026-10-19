@@ -36,6 +36,7 @@ const qs = (params = {}) => {
 }
 const get = (path, params) => request(path + qs(params))
 const post = (path, body) => request(path, { method: 'POST', body: JSON.stringify(body ?? {}) })
+const del = (path, params) => request(path + qs(params), { method: 'DELETE' })
 
 // One function per tool the pages use (the operation ids of the REST API).
 export const api = {
@@ -57,6 +58,8 @@ export const api = {
   node:            (id, params)       => get(`/api/nodes/${id}`, params),
   schema:          ()                 => get('/api/schema'),
   correct:         (body)             => post('/api/correct', body),
+  removeEntry:     (id, reason)       => del(`/api/nodes/${id}`, { reason }),
+  removeMessage:   (id, reason)       => del(`/api/messages/${id}`, { reason }),
   timeline:        (params)           => get('/api/timeline', params),
   // messages
   searchMessages:  (params)           => get('/api/messages/search', params),

@@ -199,7 +199,7 @@ def test_feed_query_schema_export_and_stubs(api, emb, tmp_path):
     assert ex["size_bytes"] > 0 and ex["path"].startswith(str(tmp_path))
     for path, body in [("/api/ask", {"question": "q"}), ("/api/search", {"question": "q"})]:
         assert api.post(path, json=body).json()["tasks"][0]["kind"] == "decompose"
-    assert api.delete(f"/api/nodes/{uuid7()}").status_code == 501
+    assert api.delete(f"/api/nodes/{uuid7()}").status_code == 404                  # real since Phase 13
 
 
 def test_review_over_mcp(server_url, emb):  # noqa: F811

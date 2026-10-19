@@ -195,11 +195,29 @@ class SourceOut(BaseModel):
     extraction_ids: list[str] = Field(default_factory=list)
 
 
+def _removal(c, source_id: str):
+    """The proposal that removed this message, if it was removed (and the text is still kept for undo)."""
+    from kb.content import sources as src_mod
+    try:
+        s = src_mod.load(c.cp, source_id, include_removed=True)
+    except KeyError:
+        return None
+    if s.removed_at is None or not s.text:
+        return None
+    from kb.services.review import _all_proposals
+    return next((p for p in reversed(_all_proposals(c)) if "removed_message" in p.flags and p.status == "confirmed"
+                 and (p.target or {}).get("source_id") == source_id), None)
+
+
 def get_source(user_id: str, id: str) -> SourceOut:
     c = ctx(user_id)
     try:
         s = src_mod.load(c.cp, id)
     except KeyError:
+        gone = _removal(c, id)
+        if gone:                                    # removed by the owner (Phase 13): say so, and how to undo
+            raise KbError("not_found", f"this message was removed on {gone.created_at:%Y-%m-%d}",
+                          f"undo_proposal {gone.id} brings it back") from None
         raise not_found(f"message {id}", "search_messages returns message ids") from None
     ms = []
     for m in s.mentions:

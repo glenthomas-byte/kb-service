@@ -216,6 +216,8 @@ def _content(cp: ContentPaths, embedder: Embedder, verify_only: bool, report: Re
     if words is not None and batch:
         flush(batch)
     report.sources = len(rows)
+    for p, s in src_mod.iter_removed(cp):          # removed by the owner: in the source index only (not imported again)
+        rows.append(src_mod.index_row(cp, s, p))
     manifest = content_store.load_manifest(cp)
     if not verify_only:
         report.mention_entities = mentions_mod.build(cp, mention_lines)

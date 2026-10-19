@@ -233,6 +233,8 @@ class Source(Model):
     noise: bool = False
     manifest_path: str = ""                   # path relative to content/, set by the content store
     chunks: list["Chunk"] = []                # passages (D-016), set when archived
+    removed_at: Timestamp | None = None       # removed by the owner (Phase 13): out of every index; kept 14 days for
+                                              # undo under content/removed/, then cut to id + hash (not imported again)
 
 
 class Chunk(Model):

@@ -58,6 +58,30 @@ def append(cp: ContentPaths, s: Source, old: Source | None = None) -> int:
     return len(new)
 
 
+def drop_source(cp: ContentPaths, s: Source) -> int:
+    """Remove this source's lines from the files of the entities it mentions (a removed message, Phase 13)."""
+    redirects, n = _redirects(cp), 0
+    for eid in {_final(redirects, m.entity_id) for m in s.mentions}:
+        p = _path(cp, eid)
+        if not p.exists():
+            continue
+        rows = list(files.read_jsonl(p))
+        keep = [r for r in rows if r["source_id"] != s.id]
+        if len(keep) != len(rows):
+            files.write_atomic(p, "".join(json.dumps(r, sort_keys=True) + "\n" for r in keep).encode())
+            n += len(rows) - len(keep)
+    return n
+
+
+def restore_entity(cp: ContentPaths, entity_id: str) -> int:
+    """A removed entry brought back: its lines again, from the sources that still name it (scans every source)."""
+    from kb.content import sources as src_mod
+    lines = [l for _, s in src_mod.iter_all(cp) for eid, l in lines_for(s, {entity_id}).items()]
+    if lines:
+        files.append_jsonl_many(_path(cp, _final(_redirects(cp), entity_id)), lines)
+    return len(lines)
+
+
 def sources(cp: ContentPaths, entity_id: str, since: datetime | None = None, until: datetime | None = None,
             channels: list[str] | None = None, limit: int | None = None) -> list[dict]:
     """The messages involving an entity, newest first, one row per source (how = first way it was found)."""
@@ -105,6 +129,10 @@ def apply_knowledge_feed(cp: ContentPaths, entries: list[feed_mod.FeedEntry]) ->
         elif e.op == F.entity_tombstoned:
             _path(cp, eid).unlink(missing_ok=True)
             done["tombstoned"] += 1
+        elif e.op == F.entity_restored:
+            _path(cp, eid).unlink(missing_ok=True)
+            restore_entity(cp, eid)
+            done["restored"] = done.get("restored", 0) + 1
     if done["merged"]:
         cp.mentions.mkdir(parents=True, exist_ok=True)
         files.write_atomic(cp.mentions / _REDIRECTS, json.dumps(redirects, sort_keys=True, indent=1).encode())

@@ -18,6 +18,7 @@ from kb.retrieve import retrieve as retrieve_mod
 from kb.schema.models import Answer
 from kb.services.context import ctx
 from kb.services.errors import KbError, not_found
+from kb.store import nodes
 from kb.store.commit import CommitSet, commit
 from kb.services.context import embedder
 from kb.tasks import queue
@@ -158,6 +159,7 @@ class Citation(BaseModel):
     id: str
     kind: str                                  # fact | event | schedule | passage | unknown
     text: str
+    removed: bool = False                      # the owner removed it since (its text is not shown)
     source_id: str | None = None               # the message it came from (one of them, for a fact)
     entry_ids: list[str] = Field(default_factory=list)
 
@@ -178,7 +180,25 @@ def get_answer(user_id: str, answer_id: str) -> AnswerOut:
         m = retrieve_mod.load(user_id, a.material_id) if a.material_id else None
     except KbError:
         m = None
-    return AnswerOut(**a.model_dump(), citations=[_cite(c, m, i) for i in a.cited])
+    return AnswerOut(**a.model_dump(), citations=[_unless_removed(c, _cite(c, m, i)) for i in a.cited])
+
+
+def _unless_removed(c, cite: Citation) -> Citation:
+    """A citation of something the owner removed since (Phase 13) says so instead of showing it."""
+    from kb.content import sources as src_mod
+    p = src_mod.locate(c.cp, cite.source_id) if cite.kind == "passage" and cite.source_id else None
+    if p is not None and p.parent == c.cp.removed:
+        return Citation(id=cite.id, kind="passage", text="a message that has since been removed", removed=True)
+    gone = []
+    for i in cite.entry_ids:
+        try:
+            gone += [e.name for e in [nodes.load_node(c.kp, i, follow_merges=False)]
+                     if e.tombstone and not e.merged_into]
+        except nodes.NodeNotFound:
+            pass
+    if gone:
+        return Citation(id=cite.id, kind=cite.kind, text=f"a fact about {', '.join(gone)}, since removed", removed=True)
+    return cite
 
 
 def _cite(c, m, i: str) -> Citation:

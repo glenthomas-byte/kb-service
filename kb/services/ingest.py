@@ -58,7 +58,8 @@ def ingest(user_id: str, items: list[RawItem], interactive: bool = False, by: st
                 dup = (batch_ext.get(ext) if ext else None) or batch_hash.get(h) \
                     or src_mod.by_external_id(c.cp, it.channel, it.external_id) or src_mod.by_hash(c.cp, h)
                 if dup and (dup in batch_hash.values() or src_mod.locate(c.cp, dup)):
-                    tier = next((s.tier for s in new if s.id == dup), None) or src_mod.load(c.cp, dup).tier
+                    tier = next((s.tier for s in new if s.id == dup), None) or \
+                        src_mod.load(c.cp, dup, include_removed=True).tier          # a removed one: not again
                     out.items.append(IngestItemOut(source_id=dup, duplicate=True, tier=tier))
                     out.duplicates += 1
                     continue

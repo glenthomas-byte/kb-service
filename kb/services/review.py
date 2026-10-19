@@ -850,6 +850,9 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
             pass
     out = UndoOut(proposal_id=p.id, status="undone")
     links: dict[str, Link] = {}
+    if {"removed_entry", "removed_message"} & set(p.flags):            # a removal (Phase 13): put it back
+        from kb.services.remove import undo_removal
+        out.notes += undo_removal(c, p, links, ents, now)
 
     def link(lid):
         if lid in links:
@@ -951,7 +954,7 @@ def undo_proposal(user_id: str, proposal_id: str, by: str = "user") -> UndoOut:
         out.notes.append(f"{len(reopened)} claim(s) wait for you again")
     children += reopened
     touched = [e.model_copy(update={"updated_at": now}) for e in ents.values()
-               if e.id in {*o.get("added_attributes", {}), *out.hidden_entity_ids,
+               if e.id in {*o.get("added_attributes", {}), *out.hidden_entity_ids, *o.get("removed_entity_ids", []),
                            *(x["node_id"] for x in o.get("attribute_claims", [])),
                            *(x["node_id"] for x in o.get("confirmed_claims", []) if x.get("attribute")),
                            *(x["node_id"] for x in o.get("replaced_attributes", []))}]

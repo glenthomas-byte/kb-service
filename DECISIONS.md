@@ -435,3 +435,14 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    the web app shows an Operators page with it. **Accepted 2026-10-18.**
 7. Watching: `/metrics` in Prometheus text format and an alert rules file; no monitoring system is installed here.
    **Accepted 2026-10-18.**
+
+## D-039 — What grows with every message (Phase 13, benchmark session 2)
+
+**Status:** in review (one at a time with the owner) · **Date:** 2026-10-20 · **Plan:** 13.10
+
+1. A fact keeps its first source and its latest 10, plus a count of the messages that stated it; an entry's own
+   list of sources the same. Older ones stay in the history and in the messages' mentions.
+2. Proposals (and answers) are stored in month folders instead of one folder.
+3. Listing entries reads a small index kept by every commit instead of every entry file.
+4. Busy entries' facts are split into 16 files past 500 facts — only if 1–3 do not flatten the slowdown (measured
+   with session 4).

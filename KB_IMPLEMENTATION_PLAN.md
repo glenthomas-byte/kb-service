@@ -2518,6 +2518,27 @@ Design kept in the plan, built when 13.1 shows a limit:
 - [ ] `/metrics` parses as Prometheus text and moves when requests, tasks and jobs happen.
 - [ ] The deployment files are complete (checked by the README steps; a container build only where Docker exists).
 
+## 13.10 What grows with every message (benchmark session 2, D-039)
+
+At 30,000 messages storing a message's facts took 570 ms (313 at 10k), opening an entry 75 / 108 ms (14 / 43), the
+history 331 MB (59), listing entries 637 ms (164). Measured causes:
+
+1. **Sources pile up on facts and entries.** Each message that states a known fact again adds itself to the fact's
+   sources (and every change adds to the entry's own list); the owner's entry was 3.5 MB for 1,350 facts — 2.6 KB a
+   fact. Every commit rewrites the whole file, every rewrite is a new copy in the history, every read parses it.
+   *Fix (D-039 item 1):* a fact keeps its first source and its latest 10, plus `stated` (how many messages said
+   it); an entry the same for its own list. Older ones stay in the history and in the messages' own mentions.
+2. **One folder of every proposal.** About 30,000 files in `proposals/`: git rewrites that folder's listing
+   (2 MB) with every commit. *Fix (item 2):* proposals in month folders (`proposals/2026/10/`), moved on rebuild;
+   the same for answers.
+3. **Listing entries reads every entry.** *Fix (item 3):* a small derived index of entries (name, type, nicknames,
+   first line, counts, updated), kept by commit.
+4. **Busy entries rewritten whole.** Even with 1 fixed, an entry with thousands of facts is rewritten for each new
+   one. *Fix (item 4), only if 1–3 do not flatten it:* past 500 facts, an entry's facts are split into 16 files by
+   the other end's id, so a new fact rewrites one of them.
+
+Measured again with benchmark session 4 (50k → 75k); session 3 (30k → 50k) is the "before".
+
 ---
 
 # Appendix A — Phases 8–14 (except 9, 10, 11 and 13) (summaries; each is specified in full before it is built)

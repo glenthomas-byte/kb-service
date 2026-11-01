@@ -372,7 +372,10 @@ agent (needs the owner's Claude account). Tests: 90.
   (daily job + during imports), rebuild / restore holding a whole user in memory (batches, streams). Reports in
   bench/reports/. The benchmark is resumable (state every 100 messages). Session 1 (10k) done 2026-10-19: question
   p95 79 ms, storing 27 / 313 ms, rebuild 62 s; rebuild memory 2.5 → 1.3 GB (long texts embedded 8 at a time).
-  Left: sessions 2–5 (30k, 50k, 75k, 100k)
+  Sessions 2 (30k) and 3 (50k) done 2026-10-19/20: storing facts 570 → 872 ms, listing entries 954 ms at 50k;
+  fixes in plan 13.10 / D-039 (accepted). D-039 item 1 built 2026-11-01 (sources capped: first + owner's + latest
+  10, rest counted; rebuild converts). Next: items 2 and 3, then session 4 (50k → 75k) measures them.
+  Left: sessions 4–5 (75k, 100k)
 - ☑ 2. Removing: `delete_node` (was a placeholder) and `delete_source` (REST + MCP, destructive) — out of every
   index at once, undo for 14 days with `undo_proposal` (facts back with their earlier status, events restored),
   a removed message kept in content/removed/ and recognised if imported again (also after rebuild), cut to its

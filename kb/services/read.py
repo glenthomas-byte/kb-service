@@ -120,7 +120,8 @@ def get_node(user_id: str, id: str, include_closed_links: bool = False, include_
     return NodeOut(entity=ent, redirected_from=id if e.id != id else None, names={e.id: e.name, **names},
                    encounter_summary=e.encounter_summary if include_encounters else [],
                    recent_events=recent,
-                   provenance_summary=ProvenanceSummary(source_count=len({p.source_id for p in provs}),
+                   provenance_summary=ProvenanceSummary(source_count=len({p.source_id for p in provs}) + sum(
+                                                            x.provenance_dropped or 0 for x in [*e.links, e]),
                                                         first_recorded=recorded[0] if recorded else None,
                                                         last_recorded=recorded[-1] if recorded else None),
                    links_hidden=len(e.links) - len(kept))

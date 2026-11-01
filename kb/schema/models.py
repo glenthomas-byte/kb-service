@@ -65,6 +65,7 @@ class Link(Model):
     expired_at: Timestamp | None = None
     status: Status = Status.confirmed
     provenance: list[Provenance] = Field(min_length=1)
+    provenance_dropped: int | None = None     # older sources trimmed from the middle (D-039 item 1)
     weight: float = 1.0
 
 
@@ -146,6 +147,7 @@ class Entity(Model):
     created_at: Timestamp
     updated_at: Timestamp
     provenance: list[Provenance] = []
+    provenance_dropped: int | None = None     # older sources trimmed from the middle (D-039 item 1)
     claims: dict[str, list["AttributeClaim"]] | None = None   # D-030: new values waiting beside the current one
 
     @model_validator(mode="after")

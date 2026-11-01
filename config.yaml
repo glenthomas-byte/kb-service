@@ -6,6 +6,7 @@ storage:
   shard_nodes_after: 3000          # files per <type>/nodes before prefix sharding
   names_bucket_max: 5000           # keys per names/<bucket>.json before splitting to 3-char buckets
   inline_links_max: 2000           # links per node before they move to <id>.links.jsonl
+  provenance_keep_latest: 10       # a fact keeps its first source + this many latest; the rest counted (D-039)
   archive_compression: zstd
   archive_level: 9
 

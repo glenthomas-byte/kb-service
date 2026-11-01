@@ -27,6 +27,25 @@ def is_believed(link: Link, as_of: datetime) -> bool:
     return link.expired_at is None or as_of < timeutil.to_utc(link.expired_at)
 
 
+OWNER_RECORDED = ("user", "correction")
+
+
+def trim_provenance(provs: list[Provenance], dropped: int | None, keep_latest: int
+                    ) -> tuple[list[Provenance], int | None]:
+    """D-039 item 1: keep the first source, every owner's own (confirmations, corrections) and the latest
+    `keep_latest` others; the rest are only counted. They stay in the history and in the messages' mentions."""
+    others = [i for i in range(1, len(provs)) if provs[i].recorded_by not in OWNER_RECORDED]
+    cut = set(others[:len(others) - keep_latest]) if len(others) > keep_latest else set()
+    if not cut:
+        return provs, dropped
+    return [p for i, p in enumerate(provs) if i not in cut], (dropped or 0) + len(cut)
+
+
+def stated(provs: list[Provenance], dropped: int | None) -> int:
+    """How many messages stated it: the sources kept plus those trimmed."""
+    return len({p.source_id for p in provs if p.recorded_by not in OWNER_RECORDED}) + (dropped or 0)
+
+
 def close(link: Link, valid_to: str, by: Provenance) -> Link:
     return link.model_copy(update={"valid_to": valid_to, "provenance": [*link.provenance, by]})
 

@@ -11,6 +11,7 @@ from pathlib import Path
 from kb import config
 from kb.schema.models import Entity, KnowledgeManifest, Link, dump
 from kb.store import files
+from kb.store import links as links_mod
 from kb.store.layout import KnowledgePaths
 
 MAX_MERGE_HOPS = 10
@@ -106,6 +107,7 @@ def node_files(kp: KnowledgePaths, e: Entity, manifest: KnowledgeManifest | None
     sharded = _sharded(kp, e.type, manifest)
     path = kp.node_path(e.type, e.id, sharded)
     out: dict[Path, bytes] = {}
+    e = trimmed(e)
     links = sorted(e.links, key=lambda l: l.id)
     stored = e.model_copy(update={"links": links})
     if e.links_external or len(links) > inline_max:  # one-way: never moves back inline
@@ -115,6 +117,21 @@ def node_files(kp: KnowledgePaths, e: Entity, manifest: KnowledgeManifest | None
             json.dumps(dump(l), sort_keys=True, ensure_ascii=False) + "\n" for l in links).encode()
     out[path] = files.to_json_bytes(stored)
     out[path.with_suffix(".md")] = render_sidecar(e.model_copy(update={"links": links}), names_of).encode()
+    return out
+
+
+def trimmed(e: Entity) -> Entity:
+    """`e` with its own and its links' sources capped (D-039 item 1)."""
+    keep = int(config.get("storage", "provenance_keep_latest", default=10))
+
+    def cap(x):
+        provs, dropped = links_mod.trim_provenance(x.provenance, x.provenance_dropped, keep)
+        return x if provs is x.provenance else x.model_copy(update={"provenance": provs,
+                                                                     "provenance_dropped": dropped})
+    new_links = [cap(l) for l in e.links]
+    out = cap(e)
+    if any(a is not b for a, b in zip(new_links, e.links)):
+        out = out.model_copy(update={"links": new_links})
     return out
 
 

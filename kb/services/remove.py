@@ -99,7 +99,7 @@ def remove_source(user_id: str, source_id: str, reason: str | None = None, by: s
         except nodes.NodeNotFound:
             continue
         for l in e.links:
-            if {pv.source_id for pv in l.provenance} == {source_id}:
+            if {pv.source_id for pv in l.provenance} == {source_id} and not l.provenance_dropped:
                 only[l.id] = l
     links, was = _withdraw(list(only.values()), why, now)
     # events it was the only source of: withdrawn (undo restores the version kept here)

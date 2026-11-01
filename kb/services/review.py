@@ -48,6 +48,11 @@ def _open_proposals(c: UserCtx) -> list[Proposal]:
     return sorted((p for p in out if p.status == "open"), key=lambda p: (p.created_at, p.id))
 
 
+def _dropped(*xs) -> int | None:
+    """Trimmed-source counts added up when two facts or entries become one (D-039 item 1)."""
+    return sum(x.provenance_dropped or 0 for x in xs) or None
+
+
 def save_proposal(user_id: str, p: Proposal, by: str = "auto") -> None:
     """Record a new or updated proposal (one knowledge commit)."""
     save_proposals(user_id, [p], by)
@@ -769,7 +774,8 @@ def merge(user_id: str, keep_id: str, drop_id: str, reason: str | None = None, b
         twin = next((k for k in keep_links if _same_fact(k, moved_l)), None)
         if twin:                                                # identical fact already on keep: fold provenance in
             detach.append((other, l.id))
-            twin = twin.model_copy(update={"provenance": [*twin.provenance, *l.provenance]})
+            twin = twin.model_copy(update={"provenance": [*twin.provenance, *l.provenance],
+                                           "provenance_dropped": _dropped(twin, l)})
             keep_links = [twin if k.id == twin.id else k for k in keep_links]
             upsert.append(twin)
             dedup += 1
@@ -792,7 +798,8 @@ def merge(user_id: str, keep_id: str, drop_id: str, reason: str | None = None, b
     new_keep = keep.model_copy(update={"aliases": aliases, "attributes": attrs, "free_attributes": free,
                                        "claims": claims or None,
                                        "encounter_summary": [*keep.encounter_summary, *drop.encounter_summary],
-                                       "provenance": [*keep.provenance, *drop.provenance], "updated_at": now})
+                                       "provenance": [*keep.provenance, *drop.provenance],
+                                       "provenance_dropped": _dropped(keep, drop), "updated_at": now})
     new_drop = drop.model_copy(update={"tombstone": True, "merged_into": keep.id, "updated_at": now})
     existing = [x for x in _identity_links(c) if {x.a_id, x.b_id} == {keep.id, drop.id} and x.relation == "same_as"]
     ident = [x.model_copy(update={"status": "confirmed", "decided_at": now}) for x in existing] or [

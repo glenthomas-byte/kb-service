@@ -2528,6 +2528,10 @@ history 331 MB (59), listing entries 637 ms (164). Measured causes:
    fact. Every commit rewrites the whole file, every rewrite is a new copy in the history, every read parses it.
    *Fix (D-039 item 1):* a fact keeps its first source and its latest 10, plus `stated` (how many messages said
    it); an entry the same for its own list. Older ones stay in the history and in the messages' own mentions.
+   *Built 2026-11-01:* the owner's own entries (confirmations, corrections) are always kept too, so a fact the
+   owner touched stays theirs; the trimmed ones are counted in `provenance_dropped`, and `stated` is worked out
+   (kb.store.links.stated). The cap is applied wherever an entry file is written (commit and rebuild), so a
+   rebuild converts data written before it; `storage.provenance_keep_latest` (10).
 2. **One folder of every proposal.** About 30,000 files in `proposals/`: git rewrites that folder's listing
    (2 MB) with every commit. *Fix (item 2):* proposals in month folders (`proposals/2026/10/`), moved on rebuild;
    the same for answers.

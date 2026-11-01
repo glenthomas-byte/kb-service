@@ -213,8 +213,7 @@ def record(user_id: str, s: ExpectationSet, done_tasks: list[LLMTask] | None = N
 def _answers(user_id: str, questions: set[str], lab: Labeller, rec: Recording) -> None:
     from kb.schema.models import Answer as AnswerRecord
     from kb.store import files
-    d = lab.c.kp.record_dir("answers")
-    found = sorted((files.read_json(p, AnswerRecord) for p in d.glob("*.json")) if d.exists() else [],
+    found = sorted((files.read_json(p, AnswerRecord) for p in lab.c.kp.record_files("answers")),
                    key=lambda a: a.created_at)
     by_q: dict[str, list] = {}
     for a in found:

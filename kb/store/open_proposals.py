@@ -15,8 +15,7 @@ def path(kp: KnowledgePaths) -> Path:
 
 
 def build(kp: KnowledgePaths) -> list[str]:
-    d = kp.record_dir("proposals")
-    ids = sorted(p.stem for p in d.glob("*.json") if files.read_json(p).get("status") == "open") if d.exists() else []
+    ids = sorted(p.stem for p in kp.record_files("proposals") if files.read_json(p).get("status") == "open")
     files.write_json(path(kp), ids)
     return ids
 

@@ -24,7 +24,7 @@ from kb.store.commit import CommitSet, CommitValidationError, commit
 
 # ---------------------------------------------------------------- records
 def _proposal_path(c: UserCtx, pid: str):
-    return c.kp.record_dir("proposals") / f"{pid}.json"
+    return c.kp.find_record("proposals", pid)
 
 
 def load_proposal(c: UserCtx, pid: str) -> Proposal:
@@ -35,16 +35,15 @@ def load_proposal(c: UserCtx, pid: str) -> Proposal:
 
 
 def _all_proposals(c: UserCtx) -> list[Proposal]:
-    d = c.kp.record_dir("proposals")
-    return sorted((files.read_json(p, Proposal) for p in d.glob("*.json")), key=lambda p: (p.created_at, p.id)) \
-        if d.exists() else []
+    return sorted((files.read_json(p, Proposal) for p in c.kp.record_files("proposals")),
+                  key=lambda p: (p.created_at, p.id))
 
 
 def _open_proposals(c: UserCtx) -> list[Proposal]:
     """Only the open ones, through the open-proposals index (Phase 13): proposals grow by one per message."""
     from kb.store import open_proposals
-    d = c.kp.record_dir("proposals")
-    out = [files.read_json(p, Proposal) for i in open_proposals.read(c.kp) if (p := d / f"{i}.json").exists()]
+    out = [files.read_json(p, Proposal) for i in open_proposals.read(c.kp)
+           if (p := c.kp.find_record("proposals", i)).exists()]
     return sorted((p for p in out if p.status == "open"), key=lambda p: (p.created_at, p.id))
 
 

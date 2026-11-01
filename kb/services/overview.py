@@ -93,8 +93,7 @@ class AnswersOut(BaseModel):
 
 def list_answers(user_id: str, limit: int = 20, cursor: str | None = None, q: str | None = None) -> AnswersOut:
     """Recorded answers, newest first; `q` keeps those whose question or answer contains it."""
-    d = ctx(user_id).kp.record_dir("answers")
-    every = [files.read_json(p, Answer) for p in d.glob("*.json")] if d.exists() else []
+    every = [files.read_json(p, Answer) for p in ctx(user_id).kp.record_files("answers")]
     rows = [a for a in every if not q or q.casefold() in (a.question + " " + a.text).casefold()]
     rows.sort(key=lambda a: (timeutil.to_utc(a.created_at), a.id), reverse=True)
     start = _cursor(cursor)

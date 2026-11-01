@@ -57,6 +57,22 @@ class KnowledgePaths:
     def record_dir(self, kind: str) -> Path:   # proposals | answers | tests | identity_links
         return self.root / kind
 
+    def record_path(self, kind: str, id_: str) -> Path:
+        """Where a record is written. Proposals and answers grow by one per message, so they go in 256 groups by the
+        id's last two characters (D-039 item 2): a commit rewrites one small folder's listing, not a huge one."""
+        d = self.record_dir(kind)
+        return d / id_[-2:] / f"{id_}.json" if kind in GROUPED else d / f"{id_}.json"
+
+    def find_record(self, kind: str, id_: str) -> Path:
+        """The record's file: in its group, else where it was before the groups (until a rebuild moves it)."""
+        p = self.record_path(kind, id_)
+        flat = self.record_dir(kind) / f"{id_}.json"
+        return flat if not p.exists() and flat.exists() else p
+
+    def record_files(self, kind: str) -> list[Path]:
+        d = self.record_dir(kind)
+        return sorted([*d.glob("*/*.json"), *d.glob("*.json")]) if kind in GROUPED else sorted(d.glob("*.json"))
+
     # derived
     @property
     def indexes(self) -> Path: return self.root / "indexes"
@@ -69,6 +85,14 @@ class KnowledgePaths:
 
     def summary_path(self, year: str | int) -> Path:
         return self.indexes / "summaries" / "events" / f"{year}.json"
+
+
+GROUPED = ("proposals", "answers")
+
+
+def ungrouped(kp: KnowledgePaths) -> list[Path]:
+    """Proposals and answers written before the groups: moved into them by rebuild."""
+    return [p for kind in GROUPED for p in sorted(kp.record_dir(kind).glob("*.json"))]
 
 
 def year_month(ts) -> str:

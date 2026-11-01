@@ -2534,7 +2534,9 @@ history 331 MB (59), listing entries 637 ms (164). Measured causes:
    rebuild converts data written before it; `storage.provenance_keep_latest` (10).
 2. **One folder of every proposal.** About 30,000 files in `proposals/`: git rewrites that folder's listing
    (2 MB) with every commit. *Fix (item 2):* proposals in month folders (`proposals/2026/10/`), moved on rebuild;
-   the same for answers.
+   the same for answers. *Built 2026-11-01, amended (D-039 item 2):* 256 groups by the id's last two characters
+   (`proposals/3f/<id>.json`) instead of months, which a bulk import fills all at once; found from the id alone.
+   Files from before are still read where they are, moved when updated, and all moved by rebuild.
 3. **Listing entries reads every entry.** *Fix (item 3):* a small derived index of entries (name, type, nicknames,
    first line, counts, updated), kept by commit.
 4. **Busy entries rewritten whole.** Even with 1 fixed, an entry with thousands of facts is rewritten for each new

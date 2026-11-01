@@ -222,10 +222,16 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
                        ("series", cs.series_upsert),
                        ("answers", cs.answers_upsert), ("tests", cs.tests_upsert)):
         for o in objs:
-            staged.add_json(kp.record_dir(kind) / f"{o.id}.json", o)
+            staged.add_json(kp.record_path(kind, o.id), o)
     if cs.schema_update is not None:
         staged.add_json(kp.schema, cs.schema_update)
     written = staged.run(fail_at)
+    for kind, objs in (("proposals", cs.proposals_update), ("answers", cs.answers_upsert)):
+        for o in objs:                                # written before the groups (D-039 item 2): moved now
+            flat = kp.record_dir(kind) / f"{o.id}.json"
+            if flat != kp.record_path(kind, o.id) and flat.exists():
+                flat.unlink()
+                written.append(flat)
     for eid, old_type in retyped.items():            # the files under the old type folder go
         op = nodes.locate(kp, eid, old_type, manifest)
         for f in (op, op.with_suffix(".md"), op.with_name(f"{eid}.links.jsonl")):

@@ -347,7 +347,33 @@ def test_git_commit_per_commitset(user, kp, emb):
 def test_records_written(user, kp, emb):
     p = Proposal(id=uuid7(), kind="extraction", source_ids=[uuid7()], created_at=NOW)
     commit(cs(proposals_update=[p]), embedder=emb)
-    assert Proposal.model_validate_json((kp.record_dir("proposals") / f"{p.id}.json").read_text()).id == p.id
+    path = kp.record_path("proposals", p.id)
+    assert path.parent.name == p.id[-2:]                             # one of 256 groups (D-039 item 2)
+    assert Proposal.model_validate_json(path.read_text()).id == p.id
+
+
+def test_records_written_before_groups_are_moved(user, kp, emb):
+    """D-039 item 2: a proposal or answer from before the groups is moved when updated, the rest by rebuild."""
+    from kb.services import context, review
+    from kb.store.rebuild import rebuild
+    old = [Proposal(id=uuid7(), kind="extraction", source_ids=[uuid7()], created_at=NOW) for _ in range(3)]
+    ans = Answer(id=uuid7(), question="q?", text="a", created_at=NOW)
+    for x, kind in [*((p, "proposals") for p in old), (ans, "answers")]:
+        files.write_json(kp.record_dir(kind) / f"{x.id}.json", x)
+    git.commit(kp.root, "before the groups")
+    c = context.ctx(user)
+    assert review.load_proposal(c, old[0].id).id == old[0].id        # still found where it was
+    assert len(review._all_proposals(c)) == 3
+    commit(cs(proposals_update=[old[0].model_copy(update={"status": "rejected"})]), embedder=emb)
+    assert not (kp.record_dir("proposals") / f"{old[0].id}.json").exists()
+    assert review.load_proposal(c, old[0].id).status == "rejected"
+    assert len(review._all_proposals(c)) == 3                       # moved, not copied
+    report = rebuild(user, embedder=emb)
+    assert report.records_grouped == 3
+    assert not list(kp.record_dir("proposals").glob("*.json")) and not list(kp.record_dir("answers").glob("*.json"))
+    assert kp.record_path("answers", ans.id).exists() and len(review._all_proposals(c)) == 3
+    status = subprocess.run(["git", "-C", str(kp.root), "status", "--porcelain"], capture_output=True, text=True)
+    assert status.stdout.strip() == ""                               # the moves are in the history
 
 
 def test_schema_update_through_commit(user, kp, emb):

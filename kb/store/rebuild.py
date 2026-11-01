@@ -36,6 +36,7 @@ class RebuildReport(BaseModel):
     mention_entities: int = 0
     split_name_buckets: list[str] = Field(default_factory=list)
     sharded_types: list[str] = Field(default_factory=list)
+    records_grouped: int = 0                  # proposals / answers moved into their groups (D-039 item 2)
     git_sha: str | None = None
 
 
@@ -97,6 +98,13 @@ def _knowledge(kp: KnowledgePaths, embedder: Embedder, verify_only: bool, report
         if n > threshold and t not in manifest.sharded_types:
             manifest.sharded_types = sorted([*manifest.sharded_types, t])
             report.sharded_types.append(t)
+
+    # 7c. proposals and answers written before the groups go into them (D-039 item 2)
+    if not verify_only:
+        from kb.store.layout import ungrouped
+        for p in ungrouped(kp):
+            files.move_atomic(p, kp.record_path(p.parent.name, p.stem))
+            report.records_grouped += 1
 
     # 3 + 7b. rewrite nodes whose truth changed; regenerate every sidecar (externalizes links over the limit)
     names_of = {i: e.name for i, e in ents.items()}

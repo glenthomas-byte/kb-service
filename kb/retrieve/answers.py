@@ -171,7 +171,7 @@ class AnswerOut(Answer):
 def get_answer(user_id: str, answer_id: str) -> AnswerOut:
     """The answer, with every citation in words: from its material while that is kept, else from memory now."""
     c = ctx(user_id)
-    p = c.kp.record_dir("answers") / f"{answer_id}.json"
+    p = c.kp.find_record("answers", answer_id)
     if not p.exists():
         raise not_found(f"answer {answer_id}")
     from kb.store import files

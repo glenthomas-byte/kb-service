@@ -438,11 +438,11 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 
 ## D-039 — What grows with every message (Phase 13, benchmark session 2)
 
-**Status:** in review (one at a time with the owner) · **Date:** 2026-10-20 · **Plan:** 13.10
+**Status:** accepted · **Date:** 2026-10-20 (item 4 2026-11-01) · **Plan:** 13.10
 
 1. A fact keeps its first source and its latest 10, plus a count of the messages that stated it; an entry's own
-   list of sources the same. Older ones stay in the history and in the messages' mentions.
-2. Proposals (and answers) are stored in month folders instead of one folder.
-3. Listing entries reads a small index kept by every commit instead of every entry file.
+   list of sources the same. Older ones stay in the history and in the messages' mentions. **Accepted 2026-10-20.**
+2. Proposals (and answers) are stored in month folders instead of one folder. **Accepted 2026-10-20.**
+3. Listing entries reads a small index kept by every commit instead of every entry file. **Accepted 2026-10-20.**
 4. Busy entries' facts are split into 16 files past 500 facts — only if 1–3 do not flatten the slowdown (measured
-   with session 4).
+   with session 4). **Accepted 2026-11-01** (wait for session 4's numbers).

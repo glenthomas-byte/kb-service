@@ -431,3 +431,26 @@ def test_content_not_in_git(user, kp, emb):
     commit_content(ContentCommitSet(user_id="u1", reason="c", by="user", sources_put=[_src()]), embedder=emb)
     assert git.count(kp.root) == 1
     assert not (kp.root.parent / "content" / ".git").exists()
+
+
+def test_entries_index(user, kp, emb, monkeypatch):
+    """D-039 item 3: listing entries reads one small index kept by every commit, not every entry file."""
+    from kb.services import overview
+    from kb.store import entries
+    from kb.store.rebuild import rebuild
+    dev, acme = ent("person", "Dev Patel", aliases=["Dev"]), ent("organization", "Acme Labs")
+    commit(cs(entities_upsert=[dev, acme], links_upsert=[link(dev, "works_at", acme)]), embedder=emb)
+    assert entries.read(kp)[dev.id]["facts"] == 1
+    with monkeypatch.context() as m:
+        m.setattr(nodes, "_read", lambda p: pytest.fail("listing opened an entry file"))
+        out = overview.list_nodes(user, q="dev")
+    assert [r.name for r in out.nodes] == ["Dev Patel"] and out.by_type["organization"] == 1
+    renamed = dev.model_copy(update={"name": "Devika Patel", "updated_at": NOW + timedelta(minutes=1)})
+    commit(cs(entities_upsert=[renamed, acme.model_copy(update={"tombstone": True})]), embedder=emb)
+    out = overview.list_nodes(user)
+    assert [r.name for r in out.nodes if r.type == "person"][0] == "Devika Patel"
+    assert acme.id not in {r.id for r in out.nodes}
+    entries.path(kp).unlink()                                         # derived: built again when missing
+    assert set(entries.read(kp)) == {r.id for r in out.nodes}
+    rebuild(user, embedder=emb)
+    assert set(entries.read(kp)) == {r.id for r in out.nodes}

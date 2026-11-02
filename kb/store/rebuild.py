@@ -130,6 +130,8 @@ def _knowledge(kp: KnowledgePaths, embedder: Embedder, verify_only: bool, report
         manifest.split_name_buckets = names.build(kp, ents.values())
         from kb.store import open_proposals
         open_proposals.build(kp)
+        from kb.store import entries as entries_mod
+        entries_mod.build(kp, ents.values())
         report.split_name_buckets = manifest.split_name_buckets
         # 5. event summaries
         summaries = kp.indexes / "summaries"

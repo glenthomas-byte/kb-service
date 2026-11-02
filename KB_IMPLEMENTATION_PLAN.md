@@ -2538,7 +2538,8 @@ history 331 MB (59), listing entries 637 ms (164). Measured causes:
    (`proposals/3f/<id>.json`) instead of months, which a bulk import fills all at once; found from the id alone.
    Files from before are still read where they are, moved when updated, and all moved by rebuild.
 3. **Listing entries reads every entry.** *Fix (item 3):* a small derived index of entries (name, type, nicknames,
-   first line, counts, updated), kept by commit.
+   first line, counts, updated), kept by commit. *Built 2026-11-01:* `knowledge/indexes/entries.json`
+   (kb.store.entries), kept by commit, rebuilt by rebuild, built on first use when missing.
 4. **Busy entries rewritten whole.** Even with 1 fixed, an entry with thousands of facts is rewritten for each new
    one. *Fix (item 4), only if 1–3 do not flatten it:* past 500 facts, an entry's facts are split into 16 files by
    the other end's id, so a new fact rewrites one of them.

@@ -1,14 +1,16 @@
 """Read tools for the web app (plan 11.3): an overview of one user's memory, entries by type, recorded answers.
-They read the stored files directly (per-user files; shared indexes are Phase 13)."""
+Entries come from the entries index (D-039 item 3); answers from their files."""
 import base64
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from kb import timeutil
-from kb.schema.models import Answer, Entity
+from kb.schema.models import Answer
 from kb.services.context import ctx
-from kb.store import files, nodes
+from kb.store import entries as entries_mod
+from kb.store import files
 
 
 def _cursor(cursor: str | None) -> int:
@@ -39,20 +41,10 @@ class NodesOut(BaseModel):
     by_type: dict[str, int]
 
 
-def _live(user_id: str) -> list[Entity]:
-    kp = ctx(user_id).kp
-    out = []
-    for p in nodes.iter_node_paths(kp):
-        e = files.read_json(p, Entity)
-        if not e.tombstone:
-            out.append(e)
-    return out
-
-
 def list_nodes(user_id: str, type: str | None = None, q: str | None = None, sort: str = "updated", limit: int = 50,
                cursor: str | None = None) -> NodesOut:
     """Entries, recently changed first (or by name); `q` keeps those whose name or a nickname contains it."""
-    every = _live(user_id)
+    every = [NodeRow(id=i, **r) for i, r in entries_mod.read(ctx(user_id).kp).items()]   # D-039 item 3
     by_type: dict[str, int] = {}
     for e in every:
         by_type[e.type] = by_type.get(e.type, 0) + 1
@@ -61,13 +53,9 @@ def list_nodes(user_id: str, type: str | None = None, q: str | None = None, sort
     if sort == "name":
         rows.sort(key=lambda e: e.name.casefold())
     else:
-        rows.sort(key=lambda e: (timeutil.to_utc(e.updated_at), e.id), reverse=True)
+        rows.sort(key=lambda e: (timeutil.to_utc(datetime.fromisoformat(e.updated_at)), e.id), reverse=True)
     start = _cursor(cursor)
-    page = [NodeRow(id=e.id, type=e.type, name=e.name, aliases=e.aliases, summary=e.summary.split("\n")[0][:200],
-                    facts=sum(1 for l in e.links if l.status.value != "retracted"),
-                    claims=sum(1 for l in e.links if l.status.value == "proposed") + sum(
-                        len(v) for v in (e.claims or {}).values()), updated_at=e.updated_at)
-            for e in rows[start:start + limit]]
+    page = rows[start:start + limit]
     return NodesOut(nodes=page, next_cursor=_next(start, limit, len(rows)), total=len(rows),
                     by_type=dict(sorted(by_type.items())))
 

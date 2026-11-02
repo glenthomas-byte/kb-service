@@ -22,6 +22,7 @@ from kb.schema.models import (Answer, Entity, Event, IdentityLink, Link, Model, 
                               UserId, dump)
 from kb.store import events as events_mod
 from kb.store import feed as feed_mod
+from kb.store import entries as entries_mod
 from kb.store import files, git, names, nodes, open_proposals
 from kb.store import manifest as manifest_mod
 from kb.store.layout import KnowledgePaths, user_root
@@ -256,6 +257,7 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
         names.write_pending(pending)
         nodes.write_ids(kp, ids)
         open_proposals.update(kp, cs.proposals_update)
+        entries_mod.update(kp, list(work.values()))
 
         vec = EntityVectors(kp.vectors, embedder.model_name, embedder.dimensions)
         todo: list[tuple[Entity, str]] = []

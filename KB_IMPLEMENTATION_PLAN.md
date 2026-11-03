@@ -2607,6 +2607,12 @@ schemas, as in the prototype; Anthropic) with the same instructions and output s
 retries and rate-limit handling from the prototype; per-user daily cost cap; MCP sampling as a third executor when
 clients support it. Switching a kind from client to server is configuration (`llm_tasks.executors`).
 
+*Built 2026-11-03 (D-042, owner to review):* kb.tasks.server (claim → provider → submit, one repair, give back) and
+kb.tasks.providers (anthropic via the SDK with structured output and refusal fallback, groq over HTTP, fake for
+tests); order of preference with a 30-minute wait for the client; models by size; a per-user daily budget with a
+ledger in tasks/server_spend/; every minute in kb serve when a provider is set; `kb tasks work <user>`. Sampling not
+built.
+
 ## A.13 Scale and operations (Phase 13)
 
 Specified in full in Phase 13 above (D-038).

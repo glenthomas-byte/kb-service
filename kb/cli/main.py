@@ -395,6 +395,20 @@ def connectors_run_cmd(user_id: str, name: str, scope: str = typer.Option(..., "
     print(base.run(user_id, name, scope).model_dump_json(indent=2))
 
 
+tasks_app = typer.Typer(no_args_is_help=True, help="AI tasks")
+app.add_typer(tasks_app, name="tasks")
+
+
+@tasks_app.command("work")
+def tasks_work_cmd(user_id: str, limit: int = typer.Option(20, "--limit"), embedder: str = EmbedOpt):
+    """Do waiting AI tasks with the server's provider now (those configured for the server; within the budget)."""
+    from kb.services import context
+    from kb.tasks import server
+    if embedder:
+        context.set_embedder(_emb(embedder))
+    print(server.work(user_id, limit).model_dump_json(indent=2))
+
+
 tokens_app = typer.Typer(no_args_is_help=True, help="Access tokens (token mode)")
 app.add_typer(tokens_app, name="tokens")
 

@@ -145,3 +145,14 @@ kb connectors run <user> transcript --scope "2026-10-30 14.05 Launch sync.vtt"  
 kb connectors run <user> vcard --scope contacts.vcf      # contacts: import proposals
 ```
 (or the `run_connector` tool; a schedule in `content/connectors.json` lets the sweep continue a long backfill).
+
+## Server AI (Phase 12, optional)
+By default your own AI does the thinking steps (next_tasks). To let the server do some of them, install
+`pip install -e .[server-ai]` (Anthropic) or set `GROQ_API_KEY` (Groq), then in `config.yaml`:
+```
+llm_tasks:
+  server_provider: anthropic          # credentials from the environment (ANTHROPIC_API_KEY or `ant auth login`)
+  executors: { triage: [client, server], extract: [client, server] }   # the server helps after 30 min
+  daily_budget_usd: 1.00              # per user per day
+```
+`kb serve` then works every minute; `kb tasks work <user>` runs it once. Spend shows on Operators and /metrics.

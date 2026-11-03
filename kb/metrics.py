@@ -145,6 +145,8 @@ def user_snapshot(user_id: str) -> dict:
     snap["disk_bytes"] = _cached(f"disk:{user_id}", DISK_SECONDS, lambda: {
         a: _du(root / a) for a in ("knowledge", "content", "tasks") if (root / a).exists()})
     snap["errors_last_day"] = errors_last_day(user_id)
+    from kb.tasks import server
+    snap["server_ai_spent_today_usd"] = round(server.spent(user_id), 4)
     return snap
 
 
@@ -208,6 +210,8 @@ def render(users: list[str]) -> str:
         ("kb_disk_bytes", "disk used, by area", lambda s: [((("area", a),), n) for a, n in s["disk_bytes"].items()]),
         ("kb_entries", "entries and facts", lambda s: [((("kind", k),), v) for k, v in s["counts"].items()]),
         ("kb_errors_last_day", "failed requests in the last day", lambda s: [((), s["errors_last_day"])]),
+        ("kb_server_ai_spent_usd", "spent today on server AI calls (Phase 12)",
+         lambda s: [((), s["server_ai_spent_today_usd"])]),
     ]
     for name, help_, rows in gauges:
         head(name, "gauge", help_)

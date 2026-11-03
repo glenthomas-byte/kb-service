@@ -172,13 +172,16 @@ def submit(user_id: str, task_id: str, result: dict, model: str | None = None,
     return SubmitOutcome(task=t, follow_up=follow)
 
 
-def release(user_id: str, task_id: str) -> LLMTask:
+def release(user_id: str, task_id: str, note: str | None = None) -> LLMTask:
+    """Back to waiting; `note` is kept as the task's error (e.g. why the server executor gave it back)."""
     tp = TaskPaths.for_user(user_id)
     with files.UserLock(tp.root):
         t = get(user_id, task_id)
         if t.status != "claimed":
             raise KbError("conflict", f"task {task_id} is {t.status}, not claimed")
         t.status, t.executor, t.lease_until = "waiting", None, None
+        if note:
+            t.error = note[:500]
         files.write_json(tp.open_path(t.id), t)
     return t
 

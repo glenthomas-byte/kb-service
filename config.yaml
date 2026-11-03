@@ -36,7 +36,7 @@ llm:
   compose_model: large
   classify_model: small
   max_retries: 1
-  daily_cost_cap_usd_per_user: 1.00 # placeholder; set from the Phase 3 estimate (Appendix D #2)
+  # the daily cap for server AI calls is llm_tasks.daily_budget_usd (Phase 12)
 
 embedding:
   provider: local                  # D-024: fastembed, no API key; `api` later
@@ -54,7 +54,13 @@ llm_tasks:                         # D-022: who does each thinking step, in orde
     decompose: [client]
     compose: [client]
     learn: [client]
-  server_provider: null            # e.g. groq / anthropic, with per-kind models (Phase 4)
+  server_provider: null            # Phase 12: anthropic | groq — the server does tasks whose list includes server
+  server_after_minutes: 30         # [client, server]: the server takes a task after it waited this long
+  daily_budget_usd: 1.00           # per user per day for server calls (a user's knowledge/config.yaml may change it)
+  server_models:                   # by size (llm.*_model): small → low effort, large → medium
+    anthropic: { small: claude-haiku-5-5, large: claude-opus-5-5 }
+    groq: { small: openai/gpt-oss-20b, large: openai/gpt-oss-120b }
+  prices: {}                       # USD per million tokens [input, output], over the built-in table
 
 resolution:
   alias_match_min: 0.92            # normalized string similarity

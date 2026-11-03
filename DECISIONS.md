@@ -520,3 +520,28 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    typed as a date it refused birthdays written "March 15", which the quality set caught).
 8. Backfills go 200 records a run with their position saved as "done/total" (shown by ingest_status); the sweep
    continues them on the user's connector schedule.
+
+## D-042 — Phase 12: the server AI executor (choices made while building)
+
+**Status:** built, owner to review (owner asked 2026-11-03 to build on Claude's picks and review after) ·
+**Date:** 2026-11-03 · **Plan:** A.12
+
+1. `llm_tasks.executors` is read as an order of preference: `[server, …]` — the server takes the task at once;
+   `[client, server]` — only after it waited `server_after_minutes` (30) for the client; `[client]` — never. The
+   default stays client for every kind (D-022), so nothing changes until the owner sets a provider and a kind.
+2. Providers: Anthropic through the official SDK (optional extra `server-ai`), Groq over its OpenAI-compatible
+   HTTP API as in the prototype. Credentials come from the environment only, never from files.
+3. Models by each kind's size (`llm.*_model`): Anthropic small = claude-haiku-5-5 at low effort, large =
+   claude-opus-5-5 at medium effort; Groq gpt-oss-20b / 120b. Opus and Sonnet calls carry Anthropic's server-side
+   refusal fallback; a declined task goes back to the client.
+4. Structured output with a cleaned copy of each schema (limits removed, objects closed); a schema that cannot be
+   expressed strictly (free-form objects) asks for one JSON object in the prompt. Every result is still checked
+   against the full schema by the queue; a rejected result is sent back once with the reasons, then the task goes
+   back to waiting with the reason and the server does not take it again.
+5. Budget: `llm_tasks.daily_budget_usd` (1.00) per user per day, from the tokens each call reports and a price
+   table (`llm_tasks.prices` over built-in prices); a model missing from the table is priced as the dearest one.
+   Past the budget the tasks wait for the client until the next day. Spend shows on /metrics and Operators.
+6. MCP sampling (asking the client's model through its connection) is not built: the clients in use do not offer
+   it; the executor interface takes a third provider when one does.
+7. No real provider call was made while building (it spends money); the request shape is checked by a test with a
+   stand-in client. A first live run is the owner's choice.

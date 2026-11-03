@@ -412,6 +412,13 @@ agent (needs the owner's Claude account). Tests: 90.
   base schema 1.4.0 (person email, phone, birthday as text); backfill pages of 200 with "done/total" cursors.
   Tests: tests/unit/ingest/test_phase8.py (8); quality gate held (it caught birthday typed as a date)
 
+## Phase 12 — Server AI executor (optional)
+- ☑ Built 2026-11-03 on Claude's picks (D-042, owner to review): providers anthropic (SDK, structured output,
+  refusal fallback) and groq (HTTP); executors order of preference ([client, server] waits 30 min for the client);
+  models by size; daily budget per user (ledger, spend on /metrics and Operators); one repair of a rejected
+  result, else given back to the client; every minute in kb serve when server_provider is set; `kb tasks work`.
+  Off by default. No live call made. Tests: tests/unit/tasks/test_server.py (10)
+
 ## Later phases (summaries in the plan, Appendix A)
-12 Server AI executor (optional) · 14 Schema priors.
+14 Schema priors.
 Deferred: chat channels, voice client.

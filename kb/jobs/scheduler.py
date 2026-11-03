@@ -47,8 +47,12 @@ def start() -> BackgroundScheduler:
     s = BackgroundScheduler(timezone="UTC", job_defaults={"coalesce": True, "max_instances": 1})
     s.add_job(sweep_all, "interval", minutes=minutes, id="sweep",
               next_run_time=timeutil.now_utc() + timedelta(seconds=FIRST_RUN_SECONDS))
+    from kb.tasks import server
+    if server.provider_name():                    # Phase 12: the server does the AI tasks configured for it
+        s.add_job(server.work_all, "interval", minutes=1, id="server_ai",
+                  next_run_time=timeutil.now_utc() + timedelta(seconds=FIRST_RUN_SECONDS + 15))
     s.start()
-    log.info("scheduler started", sweep_every_minutes=minutes)
+    log.info("scheduler started", sweep_every_minutes=minutes, server_ai=server.provider_name())
     return s
 
 

@@ -2513,7 +2513,7 @@ Design kept in the plan, built when 13.1 shows a limit:
 - [ ] The benchmark runs at 10k in under 15 minutes and reports every measure; the 100k run is recorded.
 - [x] Removing an entry or a message leaves no trace in memory, indexes, vectors, mentions or answers' citations
       (each checked); undo brings it back; a removed message is not imported again.
-- [ ] Erasing leaves no trace in the knowledge history or the backups; the erasure log records it.
+- [x] Erasing leaves no trace in the knowledge history or the backups; the erasure log records it.
 - [ ] Expired and rotated tokens behave as specified; an operator token reads `/api/admin/*` and nothing else.
 - [ ] `/metrics` parses as Prometheus text and moves when requests, tasks and jobs happen.
 - [ ] The deployment files are complete (checked by the README steps; a container build only where Docker exists).

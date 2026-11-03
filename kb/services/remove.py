@@ -134,6 +134,8 @@ def undo_removal(c, p: Proposal, links: dict, ents: dict, now) -> list[str]:
             e = nodes.load_node(c.kp, eid, follow_merges=False).model_copy(deep=True)
         except nodes.NodeNotFound:
             continue
+        if e.free_attributes.get("_erased"):
+            raise KbError("conflict", "this entry was erased; an erasure cannot be undone", None)
         e.tombstone = False
         e.free_attributes = {k: v for k, v in e.free_attributes.items() if k != "_removed"}
         e.updated_at = now

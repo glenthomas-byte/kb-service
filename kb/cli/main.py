@@ -225,6 +225,28 @@ def jobs_status_cmd(user_id: str):
     print(json.dumps(registry.status(user_id), indent=2))
 
 
+@app.command("erase")
+def erase_cmd(user_id: str, entry: str = typer.Option(None, "--entry", help="an entry id"),
+              message: str = typer.Option(None, "--message", help="a message (source) id"), embedder: str = EmbedOpt):
+    """Erase an entry or a message for good (an erasure request): out of memory, the history and the backups.
+    Cannot be undone; asks you to type the user id. Stop kb serve first (old index versions are cleaned)."""
+    from kb.services import context
+    from kb.services.erase import erase
+    from kb.services.errors import KbError
+    context.set_embedder(_emb(embedder))
+    typer.echo(f"This erases {'entry ' + entry if entry else 'message ' + str(message)} from {user_id}'s memory, its "
+               "whole history and every backup. It cannot be undone.")
+    if typer.prompt("Type the user id to go ahead") != user_id:
+        typer.echo("not erased", err=True)
+        raise typer.Exit(1)
+    try:
+        out = erase(user_id, entry=entry, message=message)
+    except KbError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1)
+    typer.echo(out.model_dump_json(indent=2))
+
+
 @app.command("backup")
 def backup_cmd(user_id: str):
     """Back up one user now (the daily job does this automatically)."""

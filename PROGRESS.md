@@ -382,7 +382,12 @@ agent (needs the owner's Claude account). Tests: 90.
   id after 14 days (`purge_removed`, daily); removed things answer 404 with the undo in the hint; answers say
   "since removed". Web: Remove… on Entry and Message pages, Undo in the toast and on the removed page. Tests:
   tests/unit/test_remove.py (5) and a browser test
-- ☐ 3. Erasing (`kb erase`: history rewrite, backup purge, erasure log)
+- ☑ 3. Erasing: `kb erase <user> --entry|--message <id>` (typed confirmation): removed as in step 2, then the
+  tombstone cut to id + type (an entry) or the message's provenance stripped and its removed copy cut now; the
+  knowledge history rewritten with git filter-repo (names as whole words, quotes, values → "[erased]", old objects
+  pruned); operational files holding it deleted (tasks, material, traces); every backup deleted and a fresh one
+  taken; rebuild + compaction; erasure log knowledge/erasures.jsonl (kind, id, when, by). Undo refuses an erased
+  entry. Tests: tests/unit/test_erase.py (3) — every object in the history, the backup bundle, searches
 - ☐ 4. Tokens (expiry, rotation, last used), `/ready`, configuration by environment, graceful shutdown, encryption check
 - ☐ 5. `/metrics`, alert rules, operator token, `/api/admin/*`, Operators page
 - ☐ 6. Deployment files, README

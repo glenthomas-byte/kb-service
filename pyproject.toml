@@ -21,6 +21,7 @@ dependencies = [
   "mcp>=2.3",
   "httpx>=0.27",
   "jsonschema>=4.22",
+  "git-filter-repo>=2.38",          # kb erase: rewrite the history (D-038 item 2)
 ]
 
 [project.optional-dependencies]

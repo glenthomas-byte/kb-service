@@ -100,3 +100,19 @@ caffeinate -i .venv/bin/kb bench --to 10000 --fresh     # session 1: start from 
 caffeinate -i .venv/bin/kb bench --to 30000             # later sessions carry on: 30k, 50k, 75k, 100k
 ```
 Data in `bench/data/` (not in git; delete it to free the space); reports in `bench/reports/`.
+A laptop on battery with the lid closed sleeps even under `caffeinate`: run it plugged in with the lid open
+(`caffeinate -ims`). To keep editing code while it runs, run it from a separate worktree
+(`git worktree add --detach ../kb-bench-run`, `ln -s $PWD/bench/data ../kb-bench-run/bench/data`, then
+`PYTHONPATH=../kb-bench-run .venv/bin/python -m kb.cli.main bench --to N`).
+
+## Removing and erasing (Phase 13)
+`delete_node` / `delete_source` (tools, web) take an entry or a message out of memory; `undo_proposal` brings it
+back for 14 days. An erasure request goes further and cannot be undone:
+```
+kb erase <user> --entry <id>      # or --message <id>; asks you to type the user id
+```
+It removes it, cuts what is left, rewrites the knowledge history with `git filter-repo` (its names, quotes and
+values become "[erased]" in every version), deletes operational files that hold it (AI tasks, material, traces),
+deletes every backup and takes a fresh one, and records the erasure (kind, id, when, by — no content) in
+`knowledge/erasures.jsonl`. Stop `kb serve` first: old index versions are cleaned, which a running server may be
+reading. Messages that mention an erased entry are kept; erase each with `--message`.

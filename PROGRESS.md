@@ -393,7 +393,11 @@ agent (needs the owner's Claude account). Tests: 90.
   cors_origins / shutdown_seconds; `GET /ready` (data folder, schema, users' stores; encryption reported);
   graceful stop (requests and a running sweep finish); encryption check (FileVault / dm-crypt) logged at start,
   on /ready and as a warning on Status. D-040 (built, owner to review). Tests: tests/unit/api/test_operations.py (7)
-- ☐ 5. `/metrics`, alert rules, operator token, `/api/admin/*`, Operators page
+- ☑ 5. `GET /metrics` (Prometheus text: requests by tool/channel/status, latency, commit and index-write
+  durations, per user AI tasks waiting + oldest age, backlog age, job runs and failures in a row, restore check,
+  disk, entries, errors; kb/metrics.py); deployment/alerts.yml (the six alerts of 13.4); operator tokens and
+  `/api/admin/users[/<id>]` (counts and ages, no content; not MCP tools); web Operators page (operator token, or
+  local mode). Tests: tests/unit/api/test_metrics.py (4) + a browser test
 - ☐ 6. Deployment files, README
 
 ## Later phases (summaries in the plan, Appendix A)

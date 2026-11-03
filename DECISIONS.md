@@ -459,7 +459,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    at 75k: 1.21 s → 0.6 s. Older data: a feed.jsonl becomes the first piece on the next commit; rebuild sets the
    git options.
 
-## D-040 — Phase 13 steps 3–4: erasing, tokens, running elsewhere (choices made while building)
+## D-040 — Phase 13 steps 3–5: erasing, tokens, running elsewhere, watching (choices made while building)
 
 **Status:** built, owner to review (owner asked 2026-11-03 to build on Claude's picks and review after) ·
 **Date:** 2026-11-03 · **Plan:** 13.2, 13.3, 13.5, 13.6
@@ -479,3 +479,10 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 8. `/ready` is unready (503) when the data folder is not writable, the base schema does not load or any user's
    manifest or schema does not open; encryption is reported in it but never makes it unready.
 9. On stop, requests in progress get `server.shutdown_seconds` (30) to finish, and a running sweep finishes first.
+10. (step 5) `/metrics` and `/api/admin/*` need an operator token in token mode; in local mode this computer may
+    read them (the owner runs it), and the web app shows the Operators page there too.
+11. (step 5) "Errors in the last day" counts failed requests (server errors, not refusals such as 401/403/404/409/
+    422/429) seen by this server process since it started; counters start from zero at each start.
+12. (step 5) Per-user figures are read from the stores when asked and kept for a minute (disk use for ten), so a
+    scrape every 15–60 s does not walk the disk each time.
+13. (step 5) The admin routes are not MCP tools: an operator watches the service; an AI client does not.

@@ -14,6 +14,7 @@ export const useKb = create((set, get) => ({
   needToken: false,        // token mode and no (valid) token in this browser
   signInError: null,
   user: null,
+  operator: false,         // signed in with an operator token: only the Operators page (plan 13.3)
 
   init: async () => {
     onSocket({
@@ -30,7 +31,7 @@ export const useKb = create((set, get) => ({
       return set({ backendDown: true })
     }
     await get().loadOverview()
-    if (!get().needToken) connect()
+    if (!get().needToken && !get().operator) connect()
   },
 
   signIn: async (token) => {
@@ -38,18 +39,31 @@ export const useKb = create((set, get) => ({
     set({ signInError: null })
     try {
       const overview = await api.overview()
-      set({ overview, needToken: false, user: overview.user })
+      set({ overview, needToken: false, user: overview.user, operator: false })
       connect()
     } catch (e) {
+      if (await get().tryOperator(e)) return
       clearToken()
       set({ signInError: e instanceof ApiError && e.status === 401 ? 'That token was not accepted.' : e.message })
     }
   },
 
+  // an operator token is refused by the user tools (403): it opens the Operators page instead
+  tryOperator: async (e) => {
+    if (!(e instanceof ApiError) || e.status !== 403) return false
+    try {
+      await api.adminUsers()
+    } catch {
+      return false
+    }
+    set({ operator: true, needToken: false, user: 'operator', overview: null, overviewError: null })
+    return true
+  },
+
   signOut: () => {
     clearToken()
     disconnect()
-    set({ needToken: true, overview: null, user: null, live: [] })
+    set({ needToken: true, overview: null, user: null, live: [], operator: false })
   },
 
   // ---------------------------------------------------------------- header counts
@@ -62,6 +76,7 @@ export const useKb = create((set, get) => ({
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return set({ needToken: true })
       if (e instanceof TypeError) return set({ backendDown: true })        // the server is not answering
+      if (await get().tryOperator(e)) return
       set({ overviewError: e.message })
     }
   },

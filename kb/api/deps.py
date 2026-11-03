@@ -40,3 +40,26 @@ def mcp(read_only: bool, destructive: bool = False, idempotent: bool = True, ope
     """MCP tool annotations for a route (plan 2.1), read by the bridge."""
     return {"x-mcp": {"readOnlyHint": read_only, "destructiveHint": destructive, "idempotentHint": idempotent,
                       "openWorldHint": open_world}}
+
+
+def current_operator(request: Request) -> str:
+    """Who may read /metrics and /api/admin (plan 13.3, D-038 item 6): in local mode this computer (the owner runs
+    it); in token mode an operator token only — a user's token is refused, and an operator token reads nothing
+    else."""
+    from kb.api import tokens
+    mode = os.environ.get("KB_AUTH_MODE") or config.get("auth", "mode", default="local")
+    if mode == "local":
+        host = request.client.host if request.client else "127.0.0.1"
+        if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+            raise KbError("forbidden", "local mode only accepts connections from this computer",
+                          "set auth.mode: token and use an operator token")
+        return "local"
+    header = request.headers.get("authorization", "")
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise KbError("unauthorized", "an operator token is required",
+                      "send `Authorization: Bearer <token>`; create one with `kb tokens create <name> --operator`")
+    t = tokens.lookup(token.strip())
+    if t.get("role", "user") != "operator":
+        raise KbError("forbidden", "this needs an operator token", "`kb tokens create <name> --operator`")
+    return t["label"]

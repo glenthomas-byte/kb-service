@@ -42,6 +42,7 @@ const del = (path, params) => request(path + qs(params), { method: 'DELETE' })
 export const api = {
   health:          ()                 => request('/health'),
   overview:        ()                 => get('/api/overview'),
+  adminUsers:      ()                 => get('/api/admin/users'),
   // review
   pending:         (params)           => get('/api/proposals', params),
   proposal:        (id)               => get(`/api/proposals/${id}`),

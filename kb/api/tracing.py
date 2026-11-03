@@ -1,5 +1,7 @@
 """Every /api request is traced (plan 2.8): a pure-ASGI middleware opens the trace, the user dependency names it
 (user + tool), and the response carries X-Trace-Id. Channel comes from X-KB-Channel (mcp, ws) — default rest."""
+import time
+
 from kb import trace
 
 UNTRACED = ("/api/traces",)
@@ -25,13 +27,18 @@ class TraceMiddleware:
                 message.setdefault("headers", [])
                 message["headers"] = [*message["headers"], (b"x-trace-id", t.id.encode())]
             await send(message)
+        from kb import metrics
         try:
             await self.app(scope, receive, send_wrapped)
         except Exception as e:
             trace.finish(t, token, "error", f"{type(e).__name__}: {e}"[:500])
+            metrics.observe_request(t.kind, t.channel, 500, time.perf_counter() - t.t0, t.user_id)
             raise
         ok = status["code"] < 400
         trace.finish(t, token, "ok" if ok else "error", None if ok else f"HTTP {status['code']}")
+        # unnamed (refused before the caller was known): the path, not one series per id
+        tool = t.kind if not t.kind.startswith("/") else "unidentified"
+        metrics.observe_request(tool, t.channel, status["code"], time.perf_counter() - t.t0, t.user_id)
 
 
 def name_trace(request, user_id: str) -> None:

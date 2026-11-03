@@ -1,0 +1,43 @@
+# Prometheus alert rules for kb-service (plan 13.4, D-038 item 7). Scrape GET /metrics with an operator token
+# (bearer_token in the scrape config). Thresholds as in the plan; change them here.
+groups:
+  - name: kb-service
+    rules:
+      - alert: KbBacklogOld
+        expr: max by (user, tier) (kb_backlog_oldest_seconds) > 3600
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.user }}: a message has waited in {{ $labels.tier }} for over an hour"
+          description: "The sweep is not moving messages on, or no AI is sorting them (next_tasks)."
+      - alert: KbAiTasksWaiting
+        expr: max by (user, kind) (kb_ai_task_oldest_seconds) > 86400
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.user }}: {{ $labels.kind }} tasks have waited over a day"
+          description: "The user's AI client has not picked up its tasks; memory is not being updated."
+      - alert: KbJobFailing
+        expr: max by (user, job) (kb_job_failed_in_a_row) >= 2
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.user }}: job {{ $labels.job }} failed twice in a row"
+      - alert: KbErrorRate
+        expr: >
+          sum(rate(kb_requests_total{status=~"5.."}[10m])) / clamp_min(sum(rate(kb_requests_total[10m])), 0.001)
+          > 0.05
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "over 5% of requests failing for 10 minutes"
+      - alert: KbRestoreCheckFailed
+        expr: min by (user) (kb_restore_check_ok) == 0
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.user }}: the weekly restore check failed — backups may not restore"
+      - alert: KbDiskFull
+        expr: kb_disk_used_fraction > 0.8
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "the data volume is over 80% full"

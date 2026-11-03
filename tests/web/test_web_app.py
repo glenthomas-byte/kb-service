@@ -185,3 +185,16 @@ def test_remove_an_entry_and_bring_it_back(site, page):
     _toast(pg, "Brought back")
     pg.wait_for_selector("[data-testid=entry-name]:has-text('Theo Brooks')")
     assert [e for e in pg.errors if "404" not in e] == []         # the removed page's 404 is expected
+
+
+def test_operators_page(site, page):
+    """Phase 13 step 5: every user's health, no content; in local mode this computer is the operator."""
+    pg = page
+    pg.goto(site["url"] + "/#/operators")
+    pg.wait_for_selector("[data-testid=op-u1]")
+    row = pg.inner_text("[data-testid=op-u1]")
+    assert "u1" in row and "Dev Patel" not in pg.inner_text("main")
+    pg.set_viewport_size({"width": 390, "height": 800})
+    pg.wait_for_timeout(400)
+    assert pg.evaluate("document.documentElement.scrollWidth") <= 390
+    assert pg.errors == []

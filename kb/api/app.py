@@ -1,16 +1,17 @@
 """The application (plan 2.1, D-023): REST under /api, MCP at /mcp (generated from REST), WebSocket at /ws."""
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from kb import __version__, config
 from kb.api import mcp_bridge
+from kb.api.deps import current_operator
 from kb.api.tracing import TraceMiddleware
 from kb.api import ws
-from kb.api.routes import connectors, messages, read, review, tasks, timeline, traces
+from kb.api.routes import admin, connectors, messages, read, review, tasks, timeline, traces
 from kb.jobs import scheduler
 from kb.logging import get_logger
 from kb.services.errors import KbError
@@ -52,6 +53,13 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=200 if ok else 503, content={"status": "ready" if ok else "not ready",
                                                                      "checks": checks})
 
+    @app.get("/metrics", include_in_schema=False)
+    def prometheus(_: str = Depends(current_operator)):
+        """Prometheus text (plan 13.4)."""
+        from kb import metrics
+        from kb.jobs.scheduler import users
+        return PlainTextResponse(metrics.render(users()), media_type="text/plain; version=0.0.4")
+
     origins = config.get("server", "cors_origins", default=[]) or []
     if origins:                                 # off by default: the web app comes from this server
         from fastapi.middleware.cors import CORSMiddleware
@@ -66,6 +74,7 @@ def create_app() -> FastAPI:
     app.include_router(connectors.router)
     app.include_router(timeline.router)
     app.include_router(traces.router)
+    app.include_router(admin.router)
     ws.mount(app)
     mount_web(app)                              # the web app at / (D-037 item 3)
     mcp_bridge.mount(app)                       # last: MCP is generated from the routes above

@@ -17,6 +17,7 @@ import MessagesPage from '@/pages/MessagesPage'
 import ReviewPage from '@/pages/ReviewPage'
 import TimelinePage from '@/pages/TimelinePage'
 import StatusPage from '@/pages/StatusPage'
+import OperatorsPage from '@/pages/OperatorsPage'
 
 // The pages (plan 11.1). `count` picks the header badge from the overview.
 const PAGES = [
@@ -30,17 +31,20 @@ const PAGES = [
   { id: 'status',   label: 'Status', count: (o) => Object.values(o.ai_tasks || {}).reduce(
     (n, by) => n + (by.waiting || 0), 0), countTitle: 'AI tasks waiting for your AI', Comp: StatusPage },
 ]
+// every user's health (plan 13.3): an operator token sees only this; in local mode this computer runs it
+const OPERATORS = { id: 'operators', label: 'Operators', Comp: OperatorsPage }
 // pages that open from those: shown under their menu item
 const SUBPAGES = { entry: ['memory', EntryPage], message: ['messages', MessagePage], answer: ['answers', AnswerPage],
   trace: ['activity', TracePage] }
 
 export default function App() {
-  const { init, health, backendDown, needToken, overview, user, wsStatus, signOut } = useKb()
+  const { init, health, backendDown, needToken, overview, user, wsStatus, signOut, operator } = useKb()
   const { page } = useRoute()
   useEffect(() => { init() }, [init])
 
-  const [parent, Sub] = SUBPAGES[page] || []
-  const active = PAGES.find((p) => p.id === (parent || page)) || PAGES[0]
+  const pages = operator ? [OPERATORS] : health?.auth === 'local' ? [...PAGES, OPERATORS] : PAGES
+  const [parent, Sub] = (!operator && SUBPAGES[page]) || []
+  const active = pages.find((p) => p.id === (parent || page)) || pages[0]
   const Active = Sub || active.Comp
 
   return (
@@ -51,7 +55,7 @@ export default function App() {
           <a href={href('review')} className="text-sm font-semibold tracking-tight">memory</a>
           {!needToken && (
             <nav className="flex flex-wrap gap-1" data-testid="nav">
-              {PAGES.map((p) => {
+              {pages.map((p) => {
                 const n = overview && p.count ? p.count(overview) : 0
                 return (
                   <a key={p.id} href={href(p.id)} data-testid={`nav-${p.id}`}
@@ -66,7 +70,7 @@ export default function App() {
           )}
           <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
             {user && <span data-testid="user">{user}</span>}
-            {!needToken && (
+            {!needToken && !operator && (
               <Badge variant={wsStatus === 'open' ? 'success' : 'warning'} data-testid="ws"
                 title="Live connection: requests appear as they happen">{wsStatus === 'open' ? 'live' : wsStatus}</Badge>
             )}

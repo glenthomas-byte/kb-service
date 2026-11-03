@@ -127,3 +127,9 @@ kb tokens list                     # role, last used, expiry
 kb tokens rotate <prefix>          # a new token; the old one works one more day
 kb tokens create <user> --label x --operator   # reads /api/admin only
 ```
+
+## Watching it (Phase 13)
+`GET /metrics` is Prometheus text (requests, latency, commit times, AI tasks waiting, backlog age, job failures,
+disk); alert rules in `deployment/alerts.yml`. `GET /api/admin/users` and the web **Operators** page show every
+user's health — counts and ages, never memory content. Both need an operator token in token mode
+(`kb tokens create ops --label monitoring --operator`); in local mode this computer can read them.

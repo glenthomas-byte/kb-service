@@ -4,6 +4,7 @@ commit_content(cs) under the content lock:
   1. validate  2. write source files to their tier (archive: compressed, never overwritten; the old tier file is
   removed after the new one is in place)  3. source index (append)  4. derived: hot and passage vectors (passages of every tier), word index, mentions index
   5. feed  6. manifest tiers.  No git: content is append-only (D-019)."""
+import time
 from collections import Counter
 from typing import Literal
 
@@ -86,9 +87,12 @@ def commit_content(cs: ContentCommitSet, *, embedder: Embedder) -> ContentCommit
     if not cp.manifest.exists():
         raise ValueError(f"user {cs.user_id} is not initialised")
     from kb import trace
+    from kb import metrics
     with trace.step("content", f"save to content: {cs.reason}", sources=len(cs.sources_put)) as st, \
             files.UserLock(cp.root):
+        t0 = time.perf_counter()
         r = _commit(cp, cs, embedder)
+        metrics.observe("kb_commit_seconds", time.perf_counter() - t0, area="content")
         st["output"] = {"files": [p.split("/content/")[-1] for p in r.written_paths], "feed": r.feed_seq_range}
         st["summary"] = f"{len(r.written_paths)} files"
         return r

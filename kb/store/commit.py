@@ -7,6 +7,7 @@ commit(cs) under the knowledge lock:
   4. feed  5. manifest  6. git (one commit per commit set)
 """
 import hashlib
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Literal
@@ -73,10 +74,13 @@ def commit(cs: CommitSet, *, embedder: Embedder, fail_at: str | None = None) -> 
     if not kp.manifest.exists():
         raise CommitValidationError(f"user {cs.user_id} is not initialised")
     from kb import trace
+    from kb import metrics
     with trace.step("store", f"save to knowledge: {cs.reason}", by=cs.by, entities=len(cs.entities_upsert),
                     links=len(cs.links_upsert), events=len(cs.events_append),
                     proposals=len(cs.proposals_update)) as st, files.UserLock(kp.root):
+        t0 = time.perf_counter()
         r = _commit(kp, cs, embedder, fail_at)
+        metrics.observe("kb_commit_seconds", time.perf_counter() - t0, area="knowledge")
         st["output"] = {"git_sha": r.sha, "files": len(r.written_paths), "feed": r.feed_seq_range,
                         "derived_updated": r.derived_updated, "warnings": r.warnings}
         st["summary"] = f"{len(r.written_paths)} files, git {(r.sha or '')[:8]}"
@@ -249,6 +253,7 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
 
     # ---------------------------------------------------------- 3. derived
     derived_ok = True
+    t_derived = time.perf_counter()
     try:
         split = manifest.split_name_buckets
         pending: dict[Path, dict] = {}
@@ -288,6 +293,8 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
         derived_ok = False
         manifest.derived_dirty = True
         log.warning("derived update failed", user=cs.user_id, error=f"{type(e).__name__}: {e}")
+    from kb import metrics
+    metrics.observe("kb_index_write_seconds", time.perf_counter() - t_derived, area="knowledge")
 
     # ---------------------------------------------------------- 4. feed
     entries = cs.feed or (_feed_for(cs, before, work, link_changes, now) + list(cs.feed_extra)

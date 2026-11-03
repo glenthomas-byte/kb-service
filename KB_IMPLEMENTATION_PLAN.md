@@ -2546,6 +2546,12 @@ history 331 MB (59), listing entries 637 ms (164). Measured causes:
 
 Measured again with benchmark session 4 (50k → 75k); session 3 (30k → 50k) is the "before".
 
+5. **The feed rewritten by every commit** (found by profiling after session 4: storing still slowed, 872 →
+   1,124 ms). The knowledge feed was one file in git (47 MB at 75k): every commit hashed and stored it again.
+   *Fix (D-039 item 5, built 2026-11-03):* the feed is a folder of ~1 MB pieces (`feed/<first seq>.jsonl`,
+   `storage.feed_piece_bytes`); git's split index; plain instead of deep copies in commit and apply; summary names
+   from the entries index. Storing at 75k: 1.21 → 0.6 s a message. Item 4 waits for session 5.
+
 ---
 
 # Appendix A — Phases 8–14 (except 9, 10, 11 and 13) (summaries; each is specified in full before it is built)

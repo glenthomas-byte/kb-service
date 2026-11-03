@@ -447,4 +447,14 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    import (and the benchmark) arrives in one month, so month folders would stay huge.
 3. Listing entries reads a small index kept by every commit instead of every entry file. **Accepted 2026-10-20.**
 4. Busy entries' facts are split into 16 files past 500 facts — only if 1–3 do not flatten the slowdown (measured
-   with session 4). **Accepted 2026-11-01** (wait for session 4's numbers).
+   with session 4). **Accepted 2026-11-01** (wait for session 4's numbers). *2026-11-03:* session 4 showed storing
+   still slowing (872 → 1,124 ms), but profiling found the main cause elsewhere (item 5); with item 5 storing is
+   0.6 s a message at 75k. Item 4 is built only if session 5 still shows storing slowing.
+5. *Built 2026-11-03, owner to review (found by profiling after session 4):* (a) the knowledge feed is a folder of
+   pieces of about 1 MB instead of one file — the single file (47 MB at 75k) was read and stored again by git on
+   every commit, which was most of the slowdown and why the history reached 12 GB between compactions; (b) git's
+   split index, so its 10 MB list of files is not rewritten whole by every commit; (c) a commit keeps a plain copy
+   of the entries it changes instead of a deep copy, applying a message no longer deep-copies the entries it
+   matched, and names for summaries come from the entries index instead of opening each entry. Storing a message
+   at 75k: 1.21 s → 0.6 s. Older data: a feed.jsonl becomes the first piece on the next commit; rebuild sets the
+   git options.

@@ -1,5 +1,6 @@
 """apply_proposal (plan 2.6): turn a confirmed proposal into a knowledge CommitSet and, for its sources, a
 ContentCommitSet (D-025). Phase 4 extends this with summaries, passages and review-by-exception splitting."""
+import copy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -208,7 +209,8 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                 e = nodes.load_node(kp, pe.resolution.matched_id)
             except nodes.NodeNotFound:
                 raise KbError("not_found", f"matched entity {pe.resolution.matched_id} no longer exists") from None
-            e = e.model_copy(deep=True)
+            e = e.model_copy(update={"attributes": dict(e.attributes),       # just read: only what is changed in
+                                     "free_attributes": copy.deepcopy(e.free_attributes)})   # place below is copied
             changed = False
             if pe.name.casefold().startswith(e.name.casefold() + " ") and len(e.name.split()) == 1:
                 e.aliases = [*e.aliases, e.name]                        # "Lena" → "Lena Park": the full name wins

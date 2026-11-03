@@ -26,7 +26,7 @@ def init_user(user_id: str, *, embedder: Embedder) -> KnowledgeManifest:
         kp.record_dir(kind).mkdir(parents=True, exist_ok=True)
     files.write_json(kp.schema, {"base_version": base.version, "version": "0"})
     files.write_json(kp.manifest, m)
-    kp.feed.touch()
+    kp.feed.mkdir(parents=True, exist_ok=True)
     init_content(user_id, embedder.model_name, embedder.dimensions)
     git.init(kp.root, KNOWLEDGE_GITIGNORE)
     return m

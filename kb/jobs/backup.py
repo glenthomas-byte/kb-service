@@ -125,7 +125,7 @@ def restore(backup_dir: str | Path, as_user: str, *, embedder) -> dict:
                 tarfile.open(fileobj=z, mode="r|") as t:                 # streamed, not read into memory
             t.extractall(root, filter="data")
         kp, cp = KnowledgePaths(root / "knowledge"), ContentPaths(root / "content")
-        for d in (kp.entities, kp.events_root("encounter"), kp.events_root("run"), kp.indexes, cp.inbox, cp.staged,
+        for d in (kp.entities, kp.events_root("encounter"), kp.events_root("run"), kp.indexes, kp.feed, cp.inbox, cp.staged,
                   cp.archive, cp.indexes, cp.mentions):                 # folders git does not keep when empty
             d.mkdir(parents=True, exist_ok=True)
         for kind in ("proposals", "answers", "tests", "identity_links"):

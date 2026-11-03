@@ -28,7 +28,7 @@ class KnowledgePaths:
     @property
     def schema(self) -> Path: return self.root / "schema.json"
     @property
-    def feed(self) -> Path: return self.root / "feed.jsonl"
+    def feed(self) -> Path: return self.root / "feed"      # pieces of about 1 MB (kb.store.feed, D-039 item 5)
     @property
     def entities(self) -> Path: return self.root / "entities"
 

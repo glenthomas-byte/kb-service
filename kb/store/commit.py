@@ -110,7 +110,7 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
             e = nodes.load_node(kp, eid, ids.get(eid), follow_merges=False, manifest=manifest)
         except nodes.NodeNotFound:
             raise CommitValidationError(f"link endpoint {eid} does not exist") from None
-        before.setdefault(eid, e.model_copy(deep=True))
+        before.setdefault(eid, e.model_copy())   # shallow: below, fields are replaced, never changed in place
         work[eid] = e
         return e
 
@@ -203,10 +203,15 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
     # ---------------------------------------------------------- 2. truth: stage, swap, append
     staged = files.StagedWrites()
     names_of = {eid: e.name for eid, e in work.items()}
+    listed = None                                    # the entries index has every live entry's name (D-039 item 3)
     for eid, e in work.items():
         for l in nodes.sidecar_links(e):
             other = l.to_id if l.from_id == eid else l.from_id
             if other not in names_of:
+                listed = entries_mod.read(kp) if listed is None else listed
+                if other in listed:
+                    names_of[other] = listed[other]["name"]
+                    continue
                 try:
                     names_of[other] = nodes.load_node(kp, other, follow_merges=False, manifest=manifest).name
                 except nodes.NodeNotFound:
@@ -290,8 +295,12 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
                                             cs.reason if cs.proposals_update else None,
                                             entity=eid, **{"from": t, "to": work[eid].type})
                              for eid, t in retyped.items()])
+    legacy_feed = kp.feed.with_suffix(".jsonl")
+    if legacy_feed.exists():                         # moved into the pieces folder by this append
+        written.append(legacy_feed)
     seq = feed_mod.append_feed(kp.feed, entries)
-    written.append(kp.feed)
+    if entries:
+        written.append(kp.feed)
 
     # ---------------------------------------------------------- 5. manifest (derived counts, incremental)
     counts = Counter(manifest.counts)

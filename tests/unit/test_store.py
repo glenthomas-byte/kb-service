@@ -454,3 +454,29 @@ def test_entries_index(user, kp, emb, monkeypatch):
     assert set(entries.read(kp)) == {r.id for r in out.nodes}
     rebuild(user, embedder=emb)
     assert set(entries.read(kp)) == {r.id for r in out.nodes}
+
+
+def test_feed_in_pieces(user, kp, emb, monkeypatch):
+    """D-039 item 5: the knowledge feed is a folder of ~1 MB pieces, so a commit touches only the newest; a feed.jsonl
+    from before becomes the first piece on the next append, in the same commit."""
+    from kb import config
+    a = ent("person", "Ana Kim")
+    commit(cs(entities_upsert=[a]), embedder=emb)
+    first = sorted(kp.feed.glob("*.jsonl"))
+    legacy = kp.feed.with_suffix(".jsonl")                          # as written before the pieces
+    files.move_atomic(first[0], legacy)
+    git.commit(kp.root, "feed as one file")
+    real_get = config.get
+    monkeypatch.setattr(config, "get", lambda *k, default=None: 200 if k == ("storage", "feed_piece_bytes")
+                        else real_get(*k, default=default))
+    for i in range(6):
+        commit(cs(entities_upsert=[a.model_copy(update={"summary": f"s{i}"})], reason=f"r{i}"), embedder=emb)
+    assert not legacy.exists()
+    pieces = sorted(kp.feed.glob("*.jsonl"))
+    assert len(pieces) > 2 and pieces[0].name == "000000000001.jsonl"
+    seqs = [e.seq for e in feed_mod.read_feed(kp.feed)]
+    assert seqs == list(range(1, len(seqs) + 1))
+    assert [e.seq for e in feed_mod.read_feed(kp.feed, since_seq=4)] == seqs[4:]
+    assert feed_mod.last_seq(kp.feed) == seqs[-1]
+    status = subprocess.run(["git", "-C", str(kp.root), "status", "--porcelain"], capture_output=True, text=True)
+    assert status.stdout.strip() == ""

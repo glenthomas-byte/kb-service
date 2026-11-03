@@ -1,4 +1,10 @@
-"""Change feed (plan 1.10): one line per mutation, with a monotonic sequence number per area."""
+"""Change feed (plan 1.10): one line per mutation, with a monotonic sequence number per area.
+
+A feed is one file (`feed.jsonl`, the content area) or a folder of pieces named by their first sequence number
+(`feed/000000000001.jsonl`, the knowledge area, D-039 item 5): the knowledge area is in git, and one growing file was
+re-read and stored again by every commit (47 MB at 75k messages). A new piece starts once the newest passes
+`storage.feed_piece_bytes`, so a commit only touches a small file. A `feed.jsonl` from before is the first piece
+until the next append moves it into the folder."""
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -6,6 +12,7 @@ from typing import Iterator
 
 from pydantic import Field
 
+from kb import config
 from kb.schema.models import Model, Timestamp
 from kb.store import files
 
@@ -48,9 +55,23 @@ class FeedEntry(Model):
     git: str | None = None
 
 
+def _pieces(feed_path: Path) -> list[Path]:
+    if feed_path.suffix == ".jsonl":
+        return [feed_path] if feed_path.exists() else []
+    legacy = feed_path.with_suffix(".jsonl")
+    return ([legacy] if legacy.exists() else []) + (sorted(feed_path.glob("*.jsonl")) if feed_path.exists() else [])
+
+
+def _piece_name(seq: int) -> str:
+    return f"{seq:012d}.jsonl"
+
+
 def last_seq(feed_path: Path) -> int:
-    last = files.last_jsonl(feed_path)
-    return int(last["seq"]) if last else 0
+    for p in reversed(_pieces(feed_path)):
+        last = files.last_jsonl(p)
+        if last:
+            return int(last["seq"])
+    return 0
 
 
 def append_feed(feed_path: Path, entries: list[FeedEntry]) -> tuple[int, int]:
@@ -61,14 +82,33 @@ def append_feed(feed_path: Path, entries: list[FeedEntry]) -> tuple[int, int]:
     start = last_seq(feed_path) + 1
     for i, e in enumerate(entries):
         e.seq = start + i
-    files.append_jsonl_many(feed_path, entries)
+    target = feed_path
+    if feed_path.suffix != ".jsonl":
+        legacy = feed_path.with_suffix(".jsonl")
+        if legacy.exists():                         # from before the pieces: becomes the first one
+            first = files.read_jsonl(legacy)
+            row = next(first, None)
+            if row is None:
+                legacy.unlink()
+            else:
+                files.move_atomic(legacy, feed_path / _piece_name(int(row["seq"])))
+        pieces = _pieces(feed_path)
+        piece_max = int(config.get("storage", "feed_piece_bytes", default=1_000_000))
+        target = pieces[-1] if pieces and pieces[-1].stat().st_size < piece_max else feed_path / _piece_name(start)
+        target.parent.mkdir(parents=True, exist_ok=True)
+    files.append_jsonl_many(target, entries)
     return start, start + len(entries) - 1
 
 
 def read_feed(feed_path: Path, since_seq: int = 0) -> Iterator[FeedEntry]:
-    for row in files.read_jsonl(feed_path):
-        if row.get("seq", 0) > since_seq:
-            yield FeedEntry.model_validate(row)
+    pieces = _pieces(feed_path)
+    for i, p in enumerate(pieces):
+        nxt = pieces[i + 1] if i + 1 < len(pieces) else None
+        if nxt is not None and int(nxt.stem) <= since_seq + 1:
+            continue                                # every entry in this piece is at or before since_seq
+        for row in files.read_jsonl(p):
+            if row.get("seq", 0) > since_seq:
+                yield FeedEntry.model_validate(row)
 
 
 def entry(op: FeedOp, by: str, ts: datetime, proposal_id: str | None = None, **ids: str) -> FeedEntry:

@@ -167,6 +167,8 @@ def _knowledge(kp: KnowledgePaths, embedder: Embedder, verify_only: bool, report
                                              detail=f"{len(report.repairs)} repairs, {len(report.removed_temps)} temps"))
     manifest_mod.save(kp, manifest)
     # 9. git: commit truth repairs, sidecars, sharding moves and the job record
+    if not verify_only:
+        git.tune(kp.root)
     report.git_sha = git.commit(kp.root, "job: rebuild" + (" --verify" if verify_only else ""))
 
 

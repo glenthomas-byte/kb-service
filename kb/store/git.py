@@ -36,8 +36,21 @@ def init(repo: Path, gitignore: str) -> str | None:
         return None
     repo.mkdir(parents=True, exist_ok=True)
     _run(repo, "init", "-q", "-b", "main")
+    tune(repo)
     (repo / ".gitignore").write_text(gitignore)
     return commit(repo, "init user")
+
+
+TUNING = (("core.splitIndex", "true"), ("core.untrackedCache", "true"), ("index.version", "4"))
+
+
+def tune(repo: Path) -> None:
+    """A commit rewrites git's index of every file (10 MB at 75k messages); with a split index only the changes are
+    written (D-039 item 5). Set on new repositories and by rebuild on older ones."""
+    if not enabled():
+        return
+    for k, v in TUNING:
+        _run(repo, "config", k, v)
 
 
 def commit(repo: Path, message: str, paths: list[Path] | None = None) -> str | None:

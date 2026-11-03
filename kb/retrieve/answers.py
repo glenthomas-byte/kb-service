@@ -53,7 +53,9 @@ def caveats(m: retrieve_mod.Material, cited: list[str]) -> list[str]:
     facts = {f.id: f for f in m.facts}
     passages = {p.id: p for p in m.passages}
     for i in cited:
-        if i in facts and facts[i].status != "confirmed":
+        if i in facts and facts[i].status == "inferred":
+            out.append(f"inferred (worked out, not stated): {facts[i].text}")
+        elif i in facts and facts[i].status != "confirmed":
             out.append(f"unconfirmed: {facts[i].text}")
         if i in facts and facts[i].from_disputed_message:
             out.append(f"comes from a message you corrected before (one of its facts was wrong): {facts[i].text}")
@@ -130,7 +132,9 @@ def record_answer(user_id: str, material_id: str, answer: str, cited: list[str],
         encounters = {e.id: e for e in m.encounters}
         a = Answer(id=uuid7(), question=m.question, decomposition=m.plan, path=path, text=answer,
                    node_ids=[x.id for r in m.resolved for x in r.matches],
-                   link_ids=[i for i in cited if i in facts], chunk_ids=[i for i in cited if i in passages],
+                   link_ids=list(dict.fromkeys(x for i in cited if i in facts     # an inferred fact: what it came from
+                                               for x in (facts[i].inferred_from or [i]))),
+                   chunk_ids=[i for i in cited if i in passages],
                    event_ids=[i for i in cited if i in encounters],
                    source_ids=sorted({*(s for i in cited if i in facts for s in facts[i].source_ids),
                                       *(passages[i].source_id for i in cited if i in passages),

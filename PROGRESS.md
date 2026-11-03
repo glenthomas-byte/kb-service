@@ -419,6 +419,13 @@ agent (needs the owner's Claude account). Tests: 90.
   result, else given back to the client; every minute in kb serve when server_provider is set; `kb tasks work`.
   Off by default. No live call made. Tests: tests/unit/tasks/test_server.py (10)
 
-## Later phases (summaries in the plan, Appendix A)
-14 Schema priors.
+## Phase 14 — Schema priors (common world knowledge)
+- ☑ Built 2026-11-03 on Claude's picks (D-043, owner to review): shared priors.json (schema.org / Wikidata);
+  chains (lives in Boulder → Colorado → USA, works within, part of), family both ways and through one person,
+  expectations as notes, type hierarchy for the owner's own types; inferred facts at question time only, caveat
+  when cited; priors_get / priors_set (switch off per user). Tests: tests/unit/retrieve/test_priors.py (7);
+  quality gate held
+
+## Later phases
+None planned. Deferred: chat channels, voice client.
 Deferred: chat channels, voice client.

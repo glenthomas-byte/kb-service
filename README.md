@@ -156,3 +156,10 @@ llm_tasks:
   daily_budget_usd: 1.00              # per user per day
 ```
 `kb serve` then works every minute; `kb tasks work <user>` runs it once. Spend shows on Operators and /metrics.
+
+## Common knowledge (Phase 14)
+When a question is asked, shared rules (`kb/schema/priors.json`, from schema.org and Wikidata) work out facts that
+follow from what is stored — lives in Boulder and Boulder is in Colorado → lives in Colorado; Ana is Dev's sister
+and Leo her son → Leo is Dev's nephew — and point out the unexpected (two current employers). They come back from
+`retrieve` marked **inferred**, are never stored, and an answer citing one says so. `priors_get` lists them;
+`priors_set` switches one off.

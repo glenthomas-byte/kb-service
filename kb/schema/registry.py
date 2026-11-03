@@ -60,6 +60,7 @@ class Schema:
 @dataclass
 class MergedSchema(Schema):
     ext_version: str = "0"
+    type_parents: dict[str, str] = field(default_factory=dict)   # Phase 14 priors: school → organization …
 
     @property
     def schema_version(self) -> str:
@@ -133,7 +134,19 @@ def merge(base: Schema, ext: Schema) -> MergedSchema:
 
 
 def load_merged(knowledge_dir: Path) -> MergedSchema:
-    return merge(load_base(), load_user(knowledge_dir))
+    m = merge(load_base(), load_user(knowledge_dir))
+    from kb.schema import priors
+    from kb.store.layout import KnowledgePaths
+    m.type_parents = priors.type_parents(KnowledgePaths(Path(knowledge_dir)))
+    return m
+
+
+def ancestors(t: str, schema: "MergedSchema") -> list[str]:
+    out, seen = [], {t}
+    while (t := getattr(schema, "type_parents", {}).get(t)) and t not in seen:
+        out.append(t)
+        seen.add(t)
+    return out
 
 
 def _check_attr_type(t: str, where: str) -> str:
@@ -213,7 +226,7 @@ def validate_link(link: Link, schema: MergedSchema) -> Link:
                 raise SchemaError(f"link {link.id}: 'unclassified' may only be an endpoint of '*' link types")
         elif t not in schema.entity_types:
             raise SchemaError(f"link {link.id}: unknown {end} type {t!r}")
-        elif "*" not in allowed and t not in allowed:
+        elif "*" not in allowed and t not in allowed and not set(ancestors(t, schema)) & set(allowed):
             raise SchemaError(f"link {link.id}: {link.type} does not allow {t!r} as its {end} end")
     typed = d.get("attributes", {})
     attrs = {k: (_coerce(v, typed[k], f"{link.type}.{k}") if k in typed else v) for k, v in link.attributes.items()}

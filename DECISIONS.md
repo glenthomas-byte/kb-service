@@ -545,3 +545,25 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    it; the executor interface takes a third provider when one does.
 7. No real provider call was made while building (it spends money); the request shape is checked by a test with a
    stand-in client. A first live run is the owner's choice.
+
+## D-043 — Phase 14: schema priors, common world knowledge (choices made while building)
+
+**Status:** built, owner to review (owner asked 2026-11-03 to build on Claude's picks and review after) ·
+**Date:** 2026-11-03 · **Plan:** A.14
+
+1. Priors are one shared file (kb/schema/priors.json, version 1.0.0) drawn from schema.org and Wikidata
+   properties; each has an id and its source. A user switches one off in knowledge/priors.json (`priors_set`);
+   nothing is added per user yet.
+2. Derived facts are worked out when a question is asked, given in retrieve as facts with status "inferred", the
+   rule and the fact ids they came from; never stored. When the question names a relation, only inferred facts
+   of that relation are given. At most 30.
+3. Built rules: chains (lives_in + located_in…, located_in…, part_of…, works_at + part_of, member_of + part_of;
+   up to 4 steps); family both ways and through one person (sister's son → nephew; Raj's son → Raj is a parent),
+   gendered only when the words used say so (else "aunt or uncle"); expectations as notes (one current employer,
+   one home, one spouse). Symmetric relations (knows, encountered) need no rule: facts are stored on both entries.
+4. Type hierarchy (school → organization, city → place, pet → animal …) applies to a user's own types, so
+   relations allowed for the parent work for them; base types are unchanged.
+5. An answer citing an inferred fact gets the caveat "inferred (worked out, not stated)", and the answer record
+   keeps the stored facts it came from.
+6. Expectations only point things out (a note in the material); they do not hold new facts for review — that
+   would change review by exception (D-015) and can be decided after use.

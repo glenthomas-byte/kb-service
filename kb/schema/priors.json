@@ -1,0 +1,313 @@
+{
+  "version": "1.0.0",
+  "about": "Common world knowledge about relationships (Phase 14, D-043): shared by every user, applied when a question is asked, never stored as facts. Each prior has an id the owner can switch off (knowledge/priors.json). Drawn from public vocabularies: schema.org and Wikidata properties.",
+  "type_parents": {
+    "id": "types",
+    "source": "schema.org type hierarchy (Organization, Place, Animal …)",
+    "parents": {
+      "company": "organization",
+      "school": "organization",
+      "university": "organization",
+      "employer": "organization",
+      "nonprofit": "organization",
+      "government_agency": "organization",
+      "hospital": "organization",
+      "team": "group",
+      "club": "group",
+      "family": "group",
+      "band": "group",
+      "city": "place",
+      "town": "place",
+      "country": "place",
+      "state": "place",
+      "region": "place",
+      "neighborhood": "place",
+      "address": "place",
+      "venue": "place",
+      "restaurant": "place",
+      "building": "place",
+      "pet": "animal",
+      "dog": "animal",
+      "cat": "animal",
+      "horse": "animal",
+      "conference": "event",
+      "trip": "event",
+      "party": "event"
+    }
+  },
+  "relations": [
+    {
+      "id": "symmetric:knows",
+      "relation": "knows",
+      "symmetric": true,
+      "source": "schema.org knows",
+      "note": "stored on both entries already: found from either end"
+    },
+    {
+      "id": "symmetric:encountered",
+      "relation": "encountered",
+      "symmetric": true,
+      "source": "met each other",
+      "note": "stored on both entries already: found from either end"
+    }
+  ],
+  "chains": [
+    {
+      "id": "chain:lives_in",
+      "first": "lives_in",
+      "then": "located_in",
+      "gives": "lives_in",
+      "text": "lives in {c} (through {b})",
+      "source": "Wikidata P551 (residence) + P131"
+    },
+    {
+      "id": "chain:located_in",
+      "first": "located_in",
+      "then": "located_in",
+      "gives": "located_in",
+      "text": "is in {c} (through {b})",
+      "source": "Wikidata P131, transitive"
+    },
+    {
+      "id": "chain:works_at_part_of",
+      "first": "works_at",
+      "then": "part_of",
+      "gives": "works_at",
+      "text": "works within {c} (through {b})",
+      "source": "Wikidata P108 (employer) + P361 (part of)"
+    },
+    {
+      "id": "chain:member_of_part_of",
+      "first": "member_of",
+      "then": "part_of",
+      "gives": "member_of",
+      "text": "is within {c} (through {b})",
+      "source": "schema.org memberOf + Wikidata P361"
+    },
+    {
+      "id": "chain:part_of",
+      "first": "part_of",
+      "then": "part_of",
+      "gives": "part_of",
+      "text": "is part of {c} (through {b})",
+      "source": "Wikidata P361 (part of), transitive"
+    }
+  ],
+  "family": {
+    "id": "family",
+    "source": "Wikidata kinship properties: P22/P25 father/mother, P40 child, P3373 sibling, P26 spouse, P1038 relative (kinship to subject)",
+    "groups": {
+      "parent": [
+        "mother",
+        "father",
+        "parent",
+        "mom",
+        "dad"
+      ],
+      "child": [
+        "son",
+        "daughter",
+        "child"
+      ],
+      "sibling": [
+        "sister",
+        "brother",
+        "sibling"
+      ],
+      "spouse": [
+        "wife",
+        "husband",
+        "spouse"
+      ],
+      "grandparent": [
+        "grandmother",
+        "grandfather",
+        "grandparent"
+      ],
+      "grandchild": [
+        "granddaughter",
+        "grandson",
+        "grandchild"
+      ],
+      "aunt_uncle": [
+        "aunt",
+        "uncle"
+      ],
+      "niece_nephew": [
+        "niece",
+        "nephew"
+      ],
+      "cousin": [
+        "cousin"
+      ],
+      "partner": [
+        "partner",
+        "girlfriend",
+        "boyfriend"
+      ]
+    },
+    "inverse": {
+      "parent": "child",
+      "child": "parent",
+      "sibling": "sibling",
+      "spouse": "spouse",
+      "grandparent": "grandchild",
+      "grandchild": "grandparent",
+      "aunt_uncle": "niece_nephew",
+      "niece_nephew": "aunt_uncle",
+      "cousin": "cousin",
+      "partner": "partner"
+    },
+    "neutral": {
+      "parent": "parent",
+      "child": "child",
+      "sibling": "sibling",
+      "spouse": "spouse",
+      "grandparent": "grandparent",
+      "grandchild": "grandchild",
+      "aunt_uncle": "aunt or uncle",
+      "niece_nephew": "niece or nephew",
+      "cousin": "cousin",
+      "partner": "partner",
+      "parent_in_law": "parent-in-law",
+      "sibling_in_law": "sibling-in-law"
+    },
+    "gendered": {
+      "parent": {
+        "f": "mother",
+        "m": "father"
+      },
+      "child": {
+        "f": "daughter",
+        "m": "son"
+      },
+      "sibling": {
+        "f": "sister",
+        "m": "brother"
+      },
+      "spouse": {
+        "f": "wife",
+        "m": "husband"
+      },
+      "grandparent": {
+        "f": "grandmother",
+        "m": "grandfather"
+      },
+      "grandchild": {
+        "f": "granddaughter",
+        "m": "grandson"
+      },
+      "aunt_uncle": {
+        "f": "aunt",
+        "m": "uncle"
+      },
+      "niece_nephew": {
+        "f": "niece",
+        "m": "nephew"
+      },
+      "parent_in_law": {
+        "f": "mother-in-law",
+        "m": "father-in-law"
+      },
+      "sibling_in_law": {
+        "f": "sister-in-law",
+        "m": "brother-in-law"
+      }
+    },
+    "female": [
+      "mother",
+      "mom",
+      "daughter",
+      "sister",
+      "wife",
+      "grandmother",
+      "granddaughter",
+      "aunt",
+      "niece",
+      "girlfriend"
+    ],
+    "male": [
+      "father",
+      "dad",
+      "son",
+      "brother",
+      "husband",
+      "grandfather",
+      "grandson",
+      "uncle",
+      "nephew",
+      "boyfriend"
+    ],
+    "compose": [
+      [
+        "parent",
+        "parent",
+        "grandparent"
+      ],
+      [
+        "child",
+        "child",
+        "grandchild"
+      ],
+      [
+        "parent",
+        "sibling",
+        "aunt_uncle"
+      ],
+      [
+        "sibling",
+        "child",
+        "niece_nephew"
+      ],
+      [
+        "aunt_uncle",
+        "child",
+        "cousin"
+      ],
+      [
+        "spouse",
+        "parent",
+        "parent_in_law"
+      ],
+      [
+        "spouse",
+        "sibling",
+        "sibling_in_law"
+      ],
+      [
+        "sibling",
+        "spouse",
+        "sibling_in_law"
+      ],
+      [
+        "grandparent",
+        "child",
+        "aunt_uncle"
+      ]
+    ]
+  },
+  "expectations": [
+    {
+      "id": "expect:works_at",
+      "relation": "works_at",
+      "current_max": 1,
+      "note": "{a} usually has one current employer; {n} are recorded as current — one may have ended",
+      "source": "Wikidata P108 (usually one current value)"
+    },
+    {
+      "id": "expect:lives_in",
+      "relation": "lives_in",
+      "current_max": 1,
+      "note": "{a} usually lives in one place; {n} are recorded as current — one may be old",
+      "source": "Wikidata P551 (residence)"
+    },
+    {
+      "id": "expect:spouse",
+      "relation": "related_to",
+      "relation_group": "spouse",
+      "current_max": 1,
+      "note": "{a} usually has one current spouse; {n} are recorded — one may have ended",
+      "source": "Wikidata P26 (spouse)"
+    }
+  ]
+}

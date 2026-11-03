@@ -24,7 +24,8 @@ from kb.store.layout import user_root
 KEEP_DAYS = 7
 HOW_TO = ("Answer from these items only. Lead with the direct answer, then one supporting sentence (when, from where, "
           "any change). Cite the ids you used (fact, encounter or passage ids). Say 'unconfirmed' for facts marked "
-          "unconfirmed, and when an answer rests only on a message marked unprocessed. Events: planned ones have not "
+          "unconfirmed, and when an answer rests only on a message marked unprocessed; facts marked inferred were worked out "
+          "from others by common knowledge (lives in Boulder, Boulder is in Colorado), not stated: say so. Events: planned ones have not "
           "happened (past_plan = the date passed, not confirmed); schedules give next_dates. If a name is ambiguous, answer "
           "for each or ask which one. Then call record_answer(material_id, answer, cited, confidence). If nothing "
           "fits, try retrieve again with wide=true.")

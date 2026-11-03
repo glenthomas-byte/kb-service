@@ -56,6 +56,8 @@ class Fact(BaseModel):
     source_ids: list[str] = Field(default_factory=list)
     evidence: str | None = None
     from_disputed_message: bool = False   # a message that had a fact the owner said was never true (D-032)
+    inferred_from: list[str] = Field(default_factory=list)   # status inferred: the facts it was worked out from
+    rule: str | None = None               # the prior that worked it out (Phase 14, kb/schema/priors.json)
 
 
 class Encounter(BaseModel):
@@ -236,6 +238,12 @@ def gather(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
         out.facts = [_fact(l, names, ref) for l in links]
         for f in out.facts:
             f.from_disputed_message = bool(bad & set(f.source_ids))
+        from kb.schema import priors                       # Phase 14: worked out now, never stored
+        inferred, why = priors.infer(c, out.facts, main, loaded, names, ref)
+        if plan.ask.relation and not wide:
+            inferred = [f for f in inferred if f.type == plan.ask.relation]
+        out.facts += inferred
+        out.notes += why
         out.excluded_facts = excluded
         order = [*main, *context, *(x for x in dict.fromkeys(ends))]
         for i in order[:MAX_THINGS]:

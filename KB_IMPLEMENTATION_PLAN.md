@@ -2632,6 +2632,10 @@ Principles to decide then: derived facts are worked out at question time and lab
 facts; priors drawn from public vocabularies (schema.org, Wikidata properties) rather than invented; a user can
 switch off or override a prior. Specified in full before it is built.
 
+*Built 2026-11-03 (D-043, owner to review):* kb/schema/priors.json + kb.schema.priors — chains, family (both ways
+and through one person), expectations (notes), type hierarchy in link validation; inferred facts in retrieve
+(status inferred, rule, inferred_from; never stored; caveat when cited); `priors_get` / `priors_set`.
+
 ---
 
 # Appendix B — Worked example (the canonical fixture)

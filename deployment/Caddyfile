@@ -1,0 +1,8 @@
+# TLS by Caddy (automatic certificates for $KB_DOMAIN); everything to kb-service. /metrics stays reachable only
+# with an operator token (the service checks it); block it here as well if it should not leave the host.
+{$KB_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy kb:8765 {
+		flush_interval -1        # WebSocket /ws and MCP streaming
+	}
+}

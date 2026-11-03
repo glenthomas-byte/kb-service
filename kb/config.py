@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(os.environ.get("KB_ROOT") or Path(__file__).resolve().parent.parent)   # the deployment root (config.yaml, web/)
 _cache: dict | None = None
 
 

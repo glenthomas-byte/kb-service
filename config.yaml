@@ -13,6 +13,7 @@ storage:
 
 backups:
   root: ./backups                  # <root>/<user>/<YYYY-MM-DD>/; may point at a synced folder (git-ignored)
+  copy_command: null               # after each backup, e.g. "aws s3 sync {dir} s3://bucket/kb/{user}/{date}" (13.5)
 
 tiers:
   inbox_max_age_minutes: 120       # after this the sweep applies untriaged_policy

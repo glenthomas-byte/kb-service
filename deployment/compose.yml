@@ -1,0 +1,29 @@
+# kb-service with a TLS reverse proxy (plan 13.5). From the repository root:
+#   KB_DOMAIN=kb.example.com docker compose -f deployment/compose.yml up -d --build
+services:
+  kb:
+    build: {context: .., dockerfile: deployment/Dockerfile}
+    restart: unless-stopped
+    volumes:
+      - kb-data:/data                # users (each its own git history), tokens
+      - kb-backups:/backups          # daily backups, 14 kept
+    environment:
+      KB__SERVER__SHUTDOWN_SECONDS: "30"
+      # a copy of each backup elsewhere (needs the tool in the image or a sidecar), e.g.:
+      # KB__BACKUPS__COPY_COMMAND: "aws s3 sync {dir} s3://my-bucket/kb/{user}/{date}"
+    stop_grace_period: 45s           # longer than shutdown_seconds
+    expose: ["8765"]                 # only the proxy reaches it
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [kb]
+    ports: ["80:80", "443:443"]
+    environment:
+      KB_DOMAIN: ${KB_DOMAIN:?set KB_DOMAIN to the public host name}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data             # certificates
+volumes:
+  kb-data: {}
+  kb-backups: {}
+  caddy-data: {}

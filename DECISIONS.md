@@ -459,7 +459,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    at 75k: 1.21 s → 0.6 s. Older data: a feed.jsonl becomes the first piece on the next commit; rebuild sets the
    git options.
 
-## D-040 — Phase 13 steps 3–5: erasing, tokens, running elsewhere, watching (choices made while building)
+## D-040 — Phase 13 steps 3–6: erasing, tokens, running elsewhere, watching, deployment (choices made while building)
 
 **Status:** built, owner to review (owner asked 2026-11-03 to build on Claude's picks and review after) ·
 **Date:** 2026-11-03 · **Plan:** 13.2, 13.3, 13.5, 13.6
@@ -486,3 +486,8 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 12. (step 5) Per-user figures are read from the stores when asked and kept for a minute (disk use for ten), so a
     scrape every 15–60 s does not walk the disk each time.
 13. (step 5) The admin routes are not MCP tools: an operator watches the service; an AI client does not.
+14. (step 6) The copy of backups elsewhere is a command run after each backup (`backups.copy_command`, e.g.
+    `aws s3 sync` or `rclone`) rather than a cloud library in the service; a failed copy fails the backup job.
+15. (step 6) Caddy is the TLS proxy in the compose file (automatic certificates, one short config file).
+16. (step 6) `KB_ROOT` sets the deployment root (config.yaml, web/dist) so the image can install the package
+    normally.

@@ -155,8 +155,12 @@ def _close_month(user_id: str, now: datetime) -> str:
 
 def _backup(user_id: str, now: datetime) -> str:
     from kb.jobs.backup import backup
+    from kb.jobs.backup import BackupError
     b = backup(user_id, now)
-    return f"backup {b['path']} ({b['bytes'] // 1024} KB, {b['sources']} messages, {b['ids']} entries)"
+    done = f"backup {b['path']} ({b['bytes'] // 1024} KB, {b['sources']} messages, {b['ids']} entries)"
+    if b.get("copy", "ok") not in (None, "ok"):           # the local backup stands; the job fails so it is seen
+        raise BackupError(f"{done}; copy elsewhere {b['copy']}")
+    return done + (", copied elsewhere" if b.get("copy") == "ok" else "")
 
 
 def _restore_check(user_id: str, now: datetime) -> str:

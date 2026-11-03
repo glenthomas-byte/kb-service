@@ -2516,7 +2516,7 @@ Design kept in the plan, built when 13.1 shows a limit:
 - [x] Erasing leaves no trace in the knowledge history or the backups; the erasure log records it.
 - [x] Expired and rotated tokens behave as specified; an operator token reads `/api/admin/*` and nothing else.
 - [x] `/metrics` parses as Prometheus text and moves when requests, tasks and jobs happen.
-- [ ] The deployment files are complete (checked by the README steps; a container build only where Docker exists).
+- [x] The deployment files are complete (checked by the README steps; a container build only where Docker exists).
 
 ## 13.10 What grows with every message (benchmark session 2, D-039)
 

@@ -1,0 +1,14 @@
+.venv/
+**/__pycache__/
+users/
+backups/
+bench/
+logs/
+exports/
+imports/
+prototype/
+quality/*/runs/
+web/node_modules/
+web/dist/
+deployment/tokens.json
+.git/

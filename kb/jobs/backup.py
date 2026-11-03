@@ -22,6 +22,7 @@ import zstandard
 
 from kb import config, timeutil
 from kb.content.layout import ContentPaths
+from kb.logging import get_logger
 from kb.store import files, git, nodes
 from kb.store import manifest as manifest_mod
 from kb.store.layout import KnowledgePaths, user_root
@@ -29,6 +30,7 @@ from kb.store.layout import KnowledgePaths, user_root
 KEEP = 14
 SCRATCH_PREFIX = "restore-check-"
 _SKIP = {".lock"}
+log = get_logger(__name__)
 
 
 class BackupError(RuntimeError):
@@ -100,7 +102,25 @@ def backup(user_id: str, now: datetime | None = None) -> dict:
     tmp.rename(dest)
     for old in list_backups(user_id)[:-KEEP]:
         shutil.rmtree(old)
-    return {**meta, "path": str(dest)}
+    return {**meta, "path": str(dest), "copy": copy_offsite(dest, user_id, day)}
+
+
+def copy_offsite(dest: Path, user_id: str, day: str) -> str | None:
+    """A copy elsewhere (plan 13.5, D-010): `backups.copy_command` runs after each backup with {dir}, {user} and
+    {date} filled in — e.g. `aws s3 sync {dir} s3://my-bucket/kb/{user}/{date}` or `rclone copy {dir}
+    remote:kb/{user}/{date}`. None when not set; a failed copy is reported, the local backup stays."""
+    import shlex
+    import subprocess
+    tmpl = config.get("backups", "copy_command", default=None)
+    if not tmpl:
+        return None
+    cmd = tmpl.format(dir=shlex.quote(str(dest)), user=shlex.quote(user_id), date=day)
+    r = subprocess.run(cmd, shell=True, capture_output=True, text=True,
+                       timeout=int(config.get("backups", "copy_timeout_seconds", default=3600)))
+    if r.returncode != 0:
+        log.error("backup copy failed", user=user_id, error=(r.stderr or r.stdout).strip()[:500])
+        return f"failed: {(r.stderr or r.stdout).strip()[:200]}"
+    return "ok"
 
 
 def restore(backup_dir: str | Path, as_user: str, *, embedder) -> dict:

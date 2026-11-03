@@ -398,7 +398,11 @@ agent (needs the owner's Claude account). Tests: 90.
   disk, entries, errors; kb/metrics.py); deployment/alerts.yml (the six alerts of 13.4); operator tokens and
   `/api/admin/users[/<id>]` (counts and ages, no content; not MCP tools); web Operators page (operator token, or
   local mode). Tests: tests/unit/api/test_metrics.py (4) + a browser test
-- ☐ 6. Deployment files, README
+- ☑ 6. deployment/: Dockerfile (web app + model at build, settings by environment, /ready health check, SIGTERM),
+  compose.yml (+ Caddy TLS proxy, volumes for data and backups), Caddyfile, alerts.yml, README (steps), check.sh
+  (the container's settings on this machine: ready, tokens, metrics, backup + copy, clean stop — passes; no Docker
+  here, so the image is not built). Backups: `backups.copy_command` copies each one elsewhere (a failed copy fails
+  the job). KB_ROOT sets the deployment root. What the benchmark showed must move first was fixed in place (D-039)
 
 ## Later phases (summaries in the plan, Appendix A)
 8 Connectors · 12 Server AI executor (optional) · 14 Schema priors.

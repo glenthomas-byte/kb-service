@@ -132,6 +132,8 @@ def _knowledge(kp: KnowledgePaths, embedder: Embedder, verify_only: bool, report
         open_proposals.build(kp)
         from kb.store import entries as entries_mod
         entries_mod.build(kp, ents.values())
+        from kb.connectors.structured import build_calendar_index
+        build_calendar_index(kp, [ev for y in events_mod.years(kp) for ev in events_mod.read_year(kp, y)])
         report.split_name_buckets = manifest.split_name_buckets
         # 5. event summaries
         summaries = kp.indexes / "summaries"

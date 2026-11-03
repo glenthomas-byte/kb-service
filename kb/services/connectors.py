@@ -1,6 +1,8 @@
-"""Connector services (plan 3.7–3.9): push from a client (Slack option B) and pull runs."""
+"""Connector services (plan 3.7–3.9, A.8): push from a client (Slack option B; email, calendar, calls, contacts)
+and pull runs."""
 from pydantic import BaseModel, Field
 
+from kb import timeutil
 from kb.connectors import base
 from kb.connectors import slack as slack_mod
 from kb.services.context import ctx
@@ -33,3 +35,42 @@ def ingest_slack(user_id: str, channel_id: str, channel_name: str,
 def run_connector(user_id: str, name: str, scope: str) -> base.RunOut:
     ctx(user_id)
     return base.run(user_id, name, scope)
+
+
+# ---------------------------------------------------------------- Phase 8: email, calendar, calls, contacts
+class StructuredIngestOut(BaseModel):
+    stored: int
+    duplicates: int
+    triage_tasks_waiting: int
+    events: int = 0                              # timeline entries written (calendar, calls)
+    proposals: int = 0                           # import proposals made (contacts)
+    cursor: str | None = None                    # resume after this next time
+    items: list[IngestItemOut] = Field(default_factory=list)
+
+
+def ingest_email(user_id: str, account: str, messages: list) -> StructuredIngestOut:
+    from kb.connectors import structured
+    ctx(user_id)
+    latest = max(timeutil.iso(m.date) for m in messages)
+    return StructuredIngestOut(**structured.store(user_id, "email", messages, f"email:{account}", latest))
+
+
+def ingest_calendar(user_id: str, calendar: str, events: list) -> StructuredIngestOut:
+    from kb.connectors import structured
+    ctx(user_id)
+    return StructuredIngestOut(**structured.store(user_id, "calendar", events, f"calendar:{calendar}",
+                                                  timeutil.iso(timeutil.now_utc())))
+
+
+def ingest_transcript(user_id: str, transcript) -> StructuredIngestOut:
+    from kb.connectors import structured
+    ctx(user_id)
+    return StructuredIngestOut(**structured.store(user_id, "transcript", [transcript], "zoom",
+                                                  timeutil.iso(transcript.started_at)))
+
+
+def ingest_contacts(user_id: str, contacts: list) -> StructuredIngestOut:
+    from kb.connectors import structured
+    ctx(user_id)
+    return StructuredIngestOut(**structured.store(user_id, "contacts", contacts, "contacts",
+                                                  timeutil.iso(timeutil.now_utc())))

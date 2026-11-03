@@ -133,3 +133,15 @@ kb tokens create <user> --label x --operator   # reads /api/admin only
 disk); alert rules in `deployment/alerts.yml`. `GET /api/admin/users` and the web **Operators** page show every
 user's health — counts and ages, never memory content. Both need an operator token in token mode
 (`kb tokens create ops --label monitoring --operator`); in local mode this computer can read them.
+
+## Email, calendar, calls, contacts (Phase 8)
+Your AI reads them with its own connections and sends them: `ingest_email`, `ingest_calendar`,
+`ingest_transcript`, `ingest_contacts` (MCP tools; positions in `ingest_status` cursors). Or drop exports in
+`imports/<user>/` and run an importer — it continues where it stopped, 200 records a run:
+```
+kb connectors run <user> mbox --scope mail.mbox          # email (Gmail Takeout, Apple Mail)
+kb connectors run <user> ics --scope calendar.ics        # calendar: entries on the timeline
+kb connectors run <user> transcript --scope "2026-10-30 14.05 Launch sync.vtt"   # a call
+kb connectors run <user> vcard --scope contacts.vcf      # contacts: import proposals
+```
+(or the `run_connector` tool; a schedule in `content/connectors.json` lets the sweep continue a long backfill).

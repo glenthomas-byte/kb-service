@@ -112,7 +112,7 @@ def test_rename_entity_type_link_type_and_attribute(user, world):
 
 def test_base_schema_1_3_relations():
     s = registry.merge(registry.load_base(), registry.Schema(version="0"))
-    assert s.version == "1.3.0"
+    assert s.version == "1.4.0"                             # 1.4.0: contact details on a person (Phase 8)
     assert s.link_types["derived_from"]["from"] == ["table", "metric"]
     assert s.link_types["reads_from"]["to"] == ["table"] and s.link_types["writes_to"]["from"] == ["process", "step"]
     assert registry.normalize_type("defined_in", s, "link_types") == "defined_by"

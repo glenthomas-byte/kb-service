@@ -29,7 +29,9 @@ class Connector(Protocol):
     name: str
 
     def pull(self, user_id: str, scope: str, cursor: str | None) -> tuple[list[RawItem], str | None]:
-        """One page of items after `cursor`, and the cursor after them. An empty page means nothing more now."""
+        """One page of items after `cursor`, and the cursor after them. An empty page means nothing more now.
+        It may also return a third value, a function called with the page's stored items (IngestOut.items) once
+        they are stored — e.g. timeline events for calendar entries (Phase 8)."""
         ...
 
 
@@ -54,6 +56,7 @@ def names() -> list[str]:
 
 def _load() -> None:
     import kb.connectors.file  # noqa: F401  (registers "file")
+    import kb.connectors.importers  # noqa: F401  (registers "mbox", "ics", "transcript", "vcard")
 
 
 class RunOut(BaseModel):
@@ -133,12 +136,17 @@ def run(user_id: str, name: str, scope: str, max_pages: int = MAX_PAGES) -> RunO
     with trace.step("pipeline", f"connector {name}: pull {scope}", cursor=cursor) as st:
         try:
             while r.pages < max_pages:
-                items, nxt = conn.pull(user_id, scope, cursor)
+                page = conn.pull(user_id, scope, cursor)
+                items, nxt, then = page if len(page) == 3 else (*page, None)
                 if items:
+                    stored = []
                     for i in range(0, len(items), PAGE_MAX):
                         o = ingest(user_id, items[i:i + PAGE_MAX], interactive=False, by="import")
                         r.stored, r.duplicates = r.stored + o.stored, r.duplicates + o.duplicates
                         r.triage_tasks_waiting += o.triage_tasks_waiting
+                        stored += o.items
+                    if then is not None:
+                        then(stored)
                 r.pages += 1
                 if nxt is not None and nxt != cursor:
                     cursor = set_cursor(c.cp, key, nxt)          # only after the page is stored

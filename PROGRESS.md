@@ -404,6 +404,14 @@ agent (needs the owner's Claude account). Tests: 90.
   here, so the image is not built). Backups: `backups.copy_command` copies each one elsewhere (a failed copy fails
   the job). KB_ROOT sets the deployment root. What the benchmark showed must move first was fixed in place (D-039)
 
+## Phase 8 — Connectors (email, calendar, calls, contacts)
+- ☑ Built 2026-11-03 on Claude's picks (D-041, owner to review). Push tools ingest_email / ingest_calendar /
+  ingest_transcript / ingest_contacts; file importers mbox / ics (recurrences expanded, moved and cancelled
+  instances) / transcript (.vtt .srt .txt) / vcard; calendar and calls on the timeline at once, a moved event
+  withdraws its earlier date (indexes/calendar.json, rebuilt); contacts as import proposals (matched by email);
+  base schema 1.4.0 (person email, phone, birthday as text); backfill pages of 200 with "done/total" cursors.
+  Tests: tests/unit/ingest/test_phase8.py (8); quality gate held (it caught birthday typed as a date)
+
 ## Later phases (summaries in the plan, Appendix A)
-8 Connectors · 12 Server AI executor (optional) · 14 Schema priors.
+12 Server AI executor (optional) · 14 Schema priors.
 Deferred: chat channels, voice client.

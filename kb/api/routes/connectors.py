@@ -4,6 +4,7 @@ from fastapi import APIRouter, Body, Depends
 from kb.api.deps import current_user, mcp
 from kb.connectors.base import RunOut
 from kb.connectors.slack import SlackThread
+from kb.connectors.structured import CalendarEvent, CallTranscript, Contact, EmailMessage
 from kb.services import connectors
 
 router = APIRouter(prefix="/api", tags=["connectors"])
@@ -34,3 +35,56 @@ def run_connector(name: str, scope: str = Body(..., embed=True, max_length=500,
                   user: str = Depends(current_user)):
     """Continues from where the last run stopped; new items wait to be sorted (next_tasks)."""
     return connectors.run_connector(user, name, scope)
+
+
+@router.post("/connectors/email/ingest", operation_id="ingest_email", response_model=connectors.StructuredIngestOut,
+             openapi_extra=mcp(read_only=False, idempotent=True),
+             summary="Store emails you read with your own email tools (Gmail, Outlook…)")
+def ingest_email(account: str = Body(..., embed=True, max_length=200, description="e.g. the address read from"),
+                 messages: list[EmailMessage] = Body(..., embed=True, min_length=1, max_length=200,
+                                                     description="{message_id, thread_id, subject, from, to, cc, "
+                                                                 "date, text, attachments: [{name, mime_type, size}]}"),
+                 user: str = Depends(current_user)):
+    """How to use: read messages newer than ingest_status cursors['email:<account>'] (a time) with your email
+    tools, oldest first, and send up to 200 per call with their plain-text bodies; attachments by name only.
+    Sending the same message again is recognised (by Message-ID). Each email waits to be sorted (next_tasks)."""
+    return connectors.ingest_email(user, account, messages)
+
+
+@router.post("/connectors/calendar/ingest", operation_id="ingest_calendar",
+             response_model=connectors.StructuredIngestOut, openapi_extra=mcp(read_only=False, idempotent=True),
+             summary="Store calendar events you read with your own calendar tools; they go on the timeline")
+def ingest_calendar(calendar: str = Body(..., embed=True, max_length=200, description="e.g. primary"),
+                    events: list[CalendarEvent] = Body(..., embed=True, min_length=1, max_length=500,
+                                                       description="{uid, title, start, end, all_day, location, "
+                                                                   "organizer, attendees: [{name, email, response}], "
+                                                                   "description, status}"),
+                    user: str = Depends(current_user)):
+    """How to use: read events (recurring ones as single instances, each with its own uid) changed since
+    ingest_status cursors['calendar:<calendar>'] and send them; a moved event withdraws its earlier date, a
+    cancelled one shows as cancelled. Each becomes a timeline entry with the attendees who are known people."""
+    return connectors.ingest_calendar(user, calendar, events)
+
+
+@router.post("/connectors/transcripts/ingest", operation_id="ingest_transcript",
+             response_model=connectors.StructuredIngestOut, openapi_extra=mcp(read_only=False, idempotent=True),
+             summary="Store a call transcript (Zoom, Meet…): one call, on the timeline")
+def ingest_transcript(transcript: CallTranscript = Body(..., embed=True,
+                                                        description="{call_id, title, started_at, duration_minutes, "
+                                                                    "participants, utterances: [{speaker, text, at}]}"),
+                      user: str = Depends(current_user)):
+    """One call per request; the speakers become its participants and a call event is added on its date.
+    Sending the same call again is recognised (by call_id)."""
+    return connectors.ingest_transcript(user, transcript)
+
+
+@router.post("/connectors/contacts/ingest", operation_id="ingest_contacts",
+             response_model=connectors.StructuredIngestOut, openapi_extra=mcp(read_only=False, idempotent=True),
+             summary="Store contacts (a phone's or an address book's): each becomes an import proposal")
+def ingest_contacts(contacts: list[Contact] = Body(..., embed=True, min_length=1, max_length=500,
+                                                   description="{uid, name, nicknames, emails, phones, organization, "
+                                                               "title, birthday, note}"),
+                    user: str = Depends(current_user)):
+    """Each contact is proposed as a person (with email, phone, birthday) who works at their organisation; a
+    known person with the same email is updated, a name that is taken waits for the owner (pending)."""
+    return connectors.ingest_contacts(user, contacts)

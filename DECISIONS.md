@@ -491,3 +491,32 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 15. (step 6) Caddy is the TLS proxy in the compose file (automatic certificates, one short config file).
 16. (step 6) `KB_ROOT` sets the deployment root (config.yaml, web/dist) so the image can install the package
     normally.
+
+## D-041 — Phase 8: connectors for email, calendar, calls and contacts (choices made while building)
+
+**Status:** built, owner to review (owner asked 2026-11-03 to build on Claude's picks and review after) ·
+**Date:** 2026-11-03 · **Plan:** A.8
+
+1. Like Slack (D-028 option B), the client's AI reads email, calendar, call transcripts and contacts through its
+   own connections and sends them (`ingest_email`, `ingest_calendar`, `ingest_transcript`, `ingest_contacts`); no
+   mail or calendar password or key on the server. File importers do the same from exports (.mbox, .ics,
+   .vtt/.srt/.txt, .vcf) dropped in imports/<user>/; direct IMAP / provider APIs with server-held credentials
+   wait until there is a secret store.
+2. An email becomes one message; the thread is the provider's thread id, else the first References id, else the
+   message's own id (an email without either is grouped by its cleaned subject). No timeline entry per email —
+   with thousands of emails that would drown the timeline; extraction adds an email_exchange when one matters.
+3. Attachments are recorded by name, type, size and hash (content pointers), not stored.
+4. A calendar event goes on the timeline at once (structured data, no AI needed): kind meeting unless the client
+   says another kind; planned or happened by its start; cancelled shown as cancelled; participants are the owner
+   and the attendees (not those who declined) who match exactly one known person. A moved event withdraws its
+   earlier date. Recurring events in an .ics file are expanded two years back to 90 days ahead (at most 400 a
+   series); clients send instances.
+5. A call transcript becomes one message per call (split above 45k characters, same thread) with each speaker's
+   consecutive lines joined, and a call event; the date of an imported file comes from its name, else its time.
+6. A contact becomes an import proposal through review by exception: the person matched to a known person only
+   by the same email (a same-name person without that email stays a new entry, which review flags as a possible
+   duplicate), and works_at their organisation (matched by name when exactly one).
+7. Base schema 1.4.0: a person can have email, phone and birthday (text: "1990-04-12" or "04-12" without year —
+   typed as a date it refused birthdays written "March 15", which the quality set caught).
+8. Backfills go 200 records a run with their position saved as "done/total" (shown by ingest_status); the sweep
+   continues them on the user's connector schedule.

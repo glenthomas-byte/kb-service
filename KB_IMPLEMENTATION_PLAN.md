@@ -2580,6 +2580,13 @@ transcripts** (one source per call, speakers as participants, timeline entry), *
 kind `import`). Bulk policy: everything stored and indexed; triage decides what gets extracted; per-user daily budget
 for server executors; backfill in chunks with progress in `ingest_status`.
 
+*Built 2026-11-03 (D-041, owner to review):* push tools `ingest_email`, `ingest_calendar`, `ingest_transcript`,
+`ingest_contacts` (the client reads with its own connections, as for Slack) and file importers `mbox`, `ics`,
+`transcript`, `vcard` (kb.connectors.importers) producing the same messages; calendar entries and calls on the
+timeline at once (moves withdraw the earlier date: knowledge/indexes/calendar.json, rebuilt); contacts as import
+proposals; base schema 1.4.0 (person email, phone, birthday). Backfills in pages of 200 with "done/total" cursors.
+The daily budget for server executors is Phase 12.
+
 ## A.9 Quality (Phase 9)
 
 Specified in full in Phase 9 above.

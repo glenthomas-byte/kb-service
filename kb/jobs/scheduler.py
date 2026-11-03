@@ -60,12 +60,16 @@ def mount(app) -> None:
 
     @asynccontextmanager
     async def lifespan(a):
+        from kb import encryption
+        warn = encryption.warning(str(config.users_root()))
+        if warn:
+            log.warning("encryption", detail=warn)
         s = start() if enabled() else None
         try:
             async with inner(a) as state:
                 yield state
         finally:
             if s is not None:
-                s.shutdown(wait=False)
+                s.shutdown(wait=True)                 # a sweep in progress finishes first (plan 13.5)
 
     app.router.lifespan_context = lifespan

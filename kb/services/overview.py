@@ -106,6 +106,7 @@ class OverviewOut(BaseModel):
     backups: dict[str, Any]
     connectors: dict[str, Any]               # available, configured {name: {scopes, every_minutes}}, last_runs
     schema_version: str
+    encryption_warning: str | None = None     # the data folder not on an encrypted volume (plan 13.6)
 
 
 def overview(user_id: str) -> OverviewOut:
@@ -114,6 +115,7 @@ def overview(user_id: str) -> OverviewOut:
     from kb.jobs import backup, registry
     from kb.services.review import pending
     from kb.store import manifest as manifest_mod
+    from kb import config, encryption
     from kb.tasks import queue
     c = ctx(user_id)
     m = manifest_mod.load(c.kp)
@@ -136,4 +138,5 @@ def overview(user_id: str) -> OverviewOut:
         backups={"count": len(bks), "latest": bks[-1].name if bks else None},
         connectors={"available": connectors_mod.names(), "configured": connectors_mod.settings(c.cp),
                     "last_runs": last_runs},
-        schema_version=c.schema.schema_version)
+        schema_version=c.schema.schema_version,
+        encryption_warning=encryption.warning(str(config.users_root())))

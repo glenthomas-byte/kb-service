@@ -116,3 +116,14 @@ values become "[erased]" in every version), deletes operational files that hold 
 deletes every backup and takes a fresh one, and records the erasure (kind, id, when, by — no content) in
 `knowledge/erasures.jsonl`. Stop `kb serve` first: old index versions are cleaned, which a running server may be
 reading. Messages that mention an erased entry are kept; erase each with `--message`.
+
+## Running it elsewhere (Phase 13)
+Every setting in `config.yaml` can be set from the environment: `KB__<SECTION>__<KEY>=<value>`, e.g.
+`KB__AUTH__MODE=token`, `KB__SERVER__HOST=0.0.0.0`, `KB__STORAGE__USERS_ROOT=/data/users`. `GET /ready` says
+whether the server can serve (data folder writable, schema, every user's stores; 503 if not) and reports
+whether the data is on an encrypted volume. Tokens expire after `auth.token_days` (90):
+```
+kb tokens list                     # role, last used, expiry
+kb tokens rotate <prefix>          # a new token; the old one works one more day
+kb tokens create <user> --label x --operator   # reads /api/admin only
+```

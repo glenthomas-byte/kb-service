@@ -43,6 +43,21 @@ def create_app() -> FastAPI:
     def health():
         return {"status": "ready", "version": __version__, "auth": config.get("auth", "mode", default="local")}
 
+    @app.get("/ready", include_in_schema=False)
+    def ready():
+        """Can it serve (plan 13.5): data folder writable, base schema loaded, every user's stores open. 503 if not.
+        Encryption is reported, never a reason to be unready (13.6)."""
+        checks = readiness()
+        ok = all(v == "ok" for k, v in checks.items() if k != "encryption")
+        return JSONResponse(status_code=200 if ok else 503, content={"status": "ready" if ok else "not ready",
+                                                                     "checks": checks})
+
+    origins = config.get("server", "cors_origins", default=[]) or []
+    if origins:                                 # off by default: the web app comes from this server
+        from fastapi.middleware.cors import CORSMiddleware
+        app.add_middleware(CORSMiddleware, allow_origins=list(origins), allow_methods=["*"],
+                           allow_headers=["Authorization", "Content-Type"])
+
     app.add_middleware(TraceMiddleware)
     app.include_router(read.router)
     app.include_router(tasks.router)
@@ -56,6 +71,39 @@ def create_app() -> FastAPI:
     mcp_bridge.mount(app)                       # last: MCP is generated from the routes above
     scheduler.mount(app)                        # sweep every user on a timer when KB_SCHEDULER=1 (kb serve)
     return app
+
+
+def readiness() -> dict[str, str]:
+    import uuid
+    from kb import encryption
+    from kb.jobs.scheduler import users
+    from kb.schema import registry
+    from kb.services.context import ctx
+    out: dict[str, str] = {}
+    root = config.users_root()
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        probe = root / f".ready-{uuid.uuid4().hex}"
+        probe.write_text("ok")
+        probe.unlink()
+        out["data_folder"] = "ok"
+    except OSError as e:
+        out["data_folder"] = f"not writable: {e}"
+    try:
+        registry.load_base()
+        out["schema"] = "ok"
+    except Exception as e:
+        out["schema"] = f"failed: {type(e).__name__}"
+    bad = []
+    for u in users():
+        try:
+            c = ctx(u)
+            c.manifest, c.schema                  # noqa: B018 — opening them is the check
+        except Exception as e:
+            bad.append(f"{u}: {type(e).__name__}")
+    out["users"] = "ok" if not bad else "; ".join(bad)
+    out["encryption"] = encryption.warning(str(root)) or "ok"
+    return out
 
 
 def web_dist() -> Path:

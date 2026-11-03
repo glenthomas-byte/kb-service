@@ -458,3 +458,24 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    matched, and names for summaries come from the entries index instead of opening each entry. Storing a message
    at 75k: 1.21 s → 0.6 s. Older data: a feed.jsonl becomes the first piece on the next commit; rebuild sets the
    git options.
+
+## D-040 — Phase 13 steps 3–4: erasing, tokens, running elsewhere (choices made while building)
+
+**Status:** built, owner to review (owner asked 2026-11-03 to build on Claude's picks and review after) ·
+**Date:** 2026-11-03 · **Plan:** 13.2, 13.3, 13.5, 13.6
+
+1. Erasing an entry replaces its name and nicknames (3+ letters, as whole words, any case), its quotes, text
+   values and summary lines with "[erased]" in every version of every knowledge file; its tombstone keeps only id
+   and type. Short nicknames (under 3 letters) and number values are not replaced.
+2. Erasing deletes every backup of the user (not only those after the message arrived) and takes a fresh one at once.
+3. Operational files outside the history (AI tasks, retrieved material, traces) that contain the erased text or id
+   are deleted whole, not edited.
+4. `kb erase` needs `kb serve` stopped (old index versions are cleaned); it says so rather than checking.
+5. Tokens made before expiry existed have none until rotated (`kb tokens list` says "no expiry (rotate it)"),
+   rather than expiring 90 days after they were made, which could lock a client out without warning.
+6. A token's last use is written at most once an hour, so requests do not write the tokens file every time.
+7. Every setting can come from the environment as `KB__<SECTION>__<KEY>` (values read as YAML); the older
+   specific variables (KB_USERS_ROOT, KB_AUTH_MODE, …) still work.
+8. `/ready` is unready (503) when the data folder is not writable, the base schema does not load or any user's
+   manifest or schema does not open; encryption is reported in it but never makes it unready.
+9. On stop, requests in progress get `server.shutdown_seconds` (30) to finish, and a running sweep finishes first.

@@ -117,6 +117,12 @@ export default function StatusPage() {
   const tasks = Object.entries(o.ai_tasks).flatMap(([kind, by]) => Object.entries(by).map(([st, n]) => [`${kind} ${st}`, n]))
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+      {o.encryption_warning && (
+        <div role="alert" data-testid="encryption-warning"
+             className="rounded-md border border-warning/50 bg-warning/10 p-3 text-sm lg:col-span-2">
+          Not encrypted: {o.encryption_warning}
+        </div>
+      )}
       <Section title="Memory">
         <Counts items={[['entries', entries], ['facts', o.facts], ['events', o.events],
           ...Object.entries(o.messages).map(([tier, n]) => [`messages ${tier}`, n])]} />

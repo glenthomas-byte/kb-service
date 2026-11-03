@@ -56,6 +56,11 @@ def iso(dt: datetime) -> str:
     return to_utc(dt).isoformat().replace("+00:00", "Z")
 
 
+def parse(value: str) -> datetime:
+    """An ISO timestamp as written by `iso` (or with an offset), timezone-aware."""
+    return to_utc(datetime.fromisoformat(value.replace("Z", "+00:00")))
+
+
 def _parts(value: str) -> tuple[int, int | None, int | None]:
     m = PARTIAL_DATE.match(value)
     if not m:

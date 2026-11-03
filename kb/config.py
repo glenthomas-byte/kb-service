@@ -1,5 +1,8 @@
 """Configuration: config.yaml at the deployment root (path from KB_CONFIG), merged over built-in defaults;
-per-user threshold overrides in users/<id>/knowledge/config.yaml. KB_USERS_ROOT overrides storage.users_root."""
+per-user threshold overrides in users/<id>/knowledge/config.yaml. KB_USERS_ROOT overrides storage.users_root.
+
+Any setting can come from the environment (plan 13.5): KB__<SECTION>__<KEY>=<value>, e.g. KB__AUTH__MODE=token,
+KB__SERVER__HOST=0.0.0.0, KB__STORAGE__USERS_ROOT=/data/users; values are read as YAML (numbers, true/false, lists)."""
 import copy
 import os
 from pathlib import Path
@@ -24,6 +27,14 @@ def load(path: str | Path | None = None, *, reload: bool = False) -> dict[str, A
         return _cache
     p = Path(path or os.environ.get("KB_CONFIG", ROOT / "config.yaml"))
     cfg = yaml.safe_load(p.read_text()) if p.exists() else {}
+    for k, v in sorted(os.environ.items()):
+        if k.startswith("KB__") and len(parts := k[4:].lower().split("__")) >= 2:
+            node = cfg
+            for part in parts[:-1]:
+                if not isinstance(node.get(part), dict):
+                    node[part] = {}
+                node = node[part]
+            node[parts[-1]] = yaml.safe_load(v)
     if os.environ.get("KB_USERS_ROOT"):
         cfg.setdefault("storage", {})["users_root"] = os.environ["KB_USERS_ROOT"]
     if path is None:

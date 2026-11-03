@@ -388,7 +388,11 @@ agent (needs the owner's Claude account). Tests: 90.
   pruned); operational files holding it deleted (tasks, material, traces); every backup deleted and a fresh one
   taken; rebuild + compaction; erasure log knowledge/erasures.jsonl (kind, id, when, by). Undo refuses an erased
   entry. Tests: tests/unit/test_erase.py (3) — every object in the history, the backup bundle, searches
-- ☐ 4. Tokens (expiry, rotation, last used), `/ready`, configuration by environment, graceful shutdown, encryption check
+- ☑ 4. Tokens expire (auth.token_days 90), note their last use (hourly), rotate (`kb tokens rotate`, old one a
+  grace day) and have a role (operator for step 5); every setting from KB__SECTION__KEY; server.host / port /
+  cors_origins / shutdown_seconds; `GET /ready` (data folder, schema, users' stores; encryption reported);
+  graceful stop (requests and a running sweep finish); encryption check (FileVault / dm-crypt) logged at start,
+  on /ready and as a warning on Status. D-040 (built, owner to review). Tests: tests/unit/api/test_operations.py (7)
 - ☐ 5. `/metrics`, alert rules, operator token, `/api/admin/*`, Operators page
 - ☐ 6. Deployment files, README
 

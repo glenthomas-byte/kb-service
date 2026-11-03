@@ -5,6 +5,7 @@ from pathlib import Path
 
 import typer
 
+from kb import timeutil
 from kb.embed.base import get_embedder
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Personal knowledge base service")
@@ -101,7 +102,8 @@ def seed(user_id: str, fixture: Path = typer.Option(..., "--fixture"), embedder:
 
 
 @app.command("serve")
-def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8765), embedder: str = EmbedOpt,
+def serve(host: str = typer.Option(None, help="default server.host (127.0.0.1)"),
+          port: int = typer.Option(None, help="default server.port (8765)"), embedder: str = EmbedOpt,
           stdio: bool = typer.Option(False, "--stdio", help="MCP over stdin/stdout (local mode)"),
           user: str = typer.Option(None, "--user", help="user for --stdio (default auth.local_user)"),
           no_scheduler: bool = typer.Option(False, "--no-scheduler", help="do not run the sweep on a timer")):
@@ -127,7 +129,10 @@ def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8765),
         return
     import uvicorn
     os.environ["KB_SCHEDULER"] = "0" if no_scheduler else "1"
-    uvicorn.run("kb.api.app:app", host=host, port=port, log_level="info")
+    from kb import config
+    uvicorn.run("kb.api.app:app", host=host or config.get("server", "host", default="127.0.0.1"),
+                port=port or int(config.get("server", "port", default=8765)), log_level="info",
+                timeout_graceful_shutdown=int(config.get("server", "shutdown_seconds", default=30)))
 
 
 @app.command("sweep")
@@ -395,12 +400,14 @@ app.add_typer(tokens_app, name="tokens")
 
 
 @tokens_app.command("create")
-def tokens_create(user_id: str, label: str = typer.Option(..., "--label", help="what the token is for")):
+def tokens_create(user_id: str, label: str = typer.Option(..., "--label", help="what the token is for"),
+                  days: int = typer.Option(None, "--days", help="until it expires (default auth.token_days; 0 never)"),
+                  operator: bool = typer.Option(False, "--operator", help="reads /api/admin only, no memory")):
     """Create a token; it is printed once and only its hash is stored."""
     from kb.api import tokens
     from kb.services.errors import KbError
     try:
-        t = tokens.create(user_id, label)
+        t = tokens.create(user_id, label, role="operator" if operator else "user", days=days)
     except KbError as e:
         typer.echo(f"{e.code}: {e.message}", err=True)
         raise typer.Exit(1)
@@ -411,9 +418,27 @@ def tokens_create(user_id: str, label: str = typer.Option(..., "--label", help="
 @tokens_app.command("list")
 def tokens_list():
     from kb.api import tokens
+    now = timeutil.now_utc()
     for t in tokens.list_tokens():
-        typer.echo(f"{t['prefix']}…  {t['user_id']:12} {t['label']:24} {t['created_at']}  "
-                   + ("REVOKED" if t["revoked"] else "active"))
+        exp = t.get("expires_at")
+        state = ("REVOKED" if t["revoked"] else "EXPIRED" if exp and timeutil.parse(exp) <= now
+                 else f"active, expires {exp[:10]}" if exp else "active, no expiry (rotate it)")
+        typer.echo(f"{t['prefix']}…  {t['user_id']:12} {t.get('role', 'user'):8} {t['label']:24} "
+                   f"created {t['created_at'][:10]}  last used {(t.get('last_used') or 'never')[:16]}  {state}")
+
+
+@tokens_app.command("rotate")
+def tokens_rotate(prefix: str):
+    """A new token for the same user and label; the old one keeps working for one more day."""
+    from kb.api import tokens
+    from kb.services.errors import KbError
+    try:
+        t, old = tokens.rotate(prefix)
+    except KbError as e:
+        typer.echo(f"{e.code}: {e.message}", err=True)
+        raise typer.Exit(1)
+    typer.echo(t)
+    typer.echo(f"(store it now; {old['prefix']}… keeps working until {old['expires_at'][:16]})", err=True)
 
 
 @tokens_app.command("revoke")

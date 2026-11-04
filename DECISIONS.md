@@ -450,6 +450,8 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    with session 4). **Accepted 2026-11-01** (wait for session 4's numbers). *2026-11-03:* session 4 showed storing
    still slowing (872 → 1,124 ms), but profiling found the main cause elsewhere (item 5); with item 5 storing is
    0.6 s a message at 75k. Item 4 is built only if session 5 still shows storing slowing.
+   *2026-11-04: not built — at 100k storing facts fell to 765 ms after item 5; get_node (178 / 349 ms) is the one
+   measure still growing, and this would be its fix if it starts to matter.*
 5. *Built 2026-11-03, owner to review (found by profiling after session 4):* (a) the knowledge feed is a folder of
    pieces of about 1 MB instead of one file — the single file (47 MB at 75k) was read and stored again by git on
    every commit, which was most of the slowdown and why the history reached 12 GB between compactions; (b) git's

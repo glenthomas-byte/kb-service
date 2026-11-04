@@ -373,6 +373,100 @@
    "backup_s": 50.9,
    "restore_s": 834.3,
    "max_rss_mb": 2245.2
+  },
+  {
+   "messages": 100000,
+   "entries": 6515,
+   "added": 25000,
+   "entries_commit_s": 111.2,
+   "ingest_ms_per_message": 116.4,
+   "facts_ms_per_message": 765.3,
+   "compact_s": 69.6,
+   "compact_mb": [
+    3341.2,
+    2590.9
+   ],
+   "queries": {
+    "find (name)": {
+     "p50_ms": 1.4,
+     "p95_ms": 5.1,
+     "max_ms": 10.0,
+     "n": 30
+    },
+    "find (meaning)": {
+     "p50_ms": 24.4,
+     "p95_ms": 27.3,
+     "max_ms": 55.8,
+     "n": 30
+    },
+    "search_messages (words + meaning)": {
+     "p50_ms": 38.9,
+     "p95_ms": 48.9,
+     "max_ms": 83.0,
+     "n": 30
+    },
+    "search_messages (an entry's)": {
+     "p50_ms": 1.7,
+     "p95_ms": 4.4,
+     "max_ms": 4.6,
+     "n": 30
+    },
+    "retrieve (a question)": {
+     "p50_ms": 85.3,
+     "p95_ms": 185.0,
+     "max_ms": 185.0,
+     "n": 30
+    },
+    "get_node": {
+     "p50_ms": 178.1,
+     "p95_ms": 349.4,
+     "max_ms": 359.3,
+     "n": 30
+    },
+    "timeline (90 days)": {
+     "p50_ms": 0.0,
+     "p95_ms": 0.2,
+     "max_ms": 0.2,
+     "n": 7
+    },
+    "list_nodes (first page)": {
+     "p50_ms": 15.0,
+     "p95_ms": 65.3,
+     "max_ms": 65.3,
+     "n": 7
+    }
+   },
+   "disk_bytes": {
+    "knowledge": 2390790144,
+    "knowledge/.git": 1716416512,
+    "knowledge/indexes": 14974976,
+    "content": 735309824,
+    "content/indexes": 295804928,
+    "tasks": 505520128,
+    "answers": 2686976,
+    "content/indexes/mentions": 68653056,
+    "content/indexes/source_index.jsonl": 25907200,
+    "content/indexes/text": 37429248,
+    "content/indexes/vectors": 163815424,
+    "knowledge/indexes/entries.json": 2441216,
+    "knowledge/indexes/ids.json": 348160,
+    "knowledge/indexes/names": 1777664,
+    "knowledge/indexes/open_proposals.json": 4096,
+    "knowledge/indexes/vectors": 10403840
+   },
+   "peak_memory_mb": {
+    "after storing": 874.2,
+    "after compaction": 874.2,
+    "after lookups": 874.2,
+    "after rebuild": 1651.8,
+    "after backup": 1651.8,
+    "after restore": 1652.3
+   },
+   "measured_at": "2026-11-04T16:05:39.932821Z",
+   "rebuild_s": 588.4,
+   "backup_s": 71.9,
+   "restore_s": 1055.2,
+   "max_rss_mb": 1652.3
   }
  ],
  "sessions": [
@@ -409,6 +503,12 @@
    "to": 75000,
    "started_at": "2026-11-02T17:02:30.593287Z",
    "ended_at": "2026-11-03T15:36:24.647685Z"
+  },
+  {
+   "from": 75000,
+   "to": 100000,
+   "started_at": "2026-11-03T20:51:32.689166Z",
+   "ended_at": "2026-11-04T16:34:27.171453Z"
   }
  ],
  "machine": "Darwin 25.5.0 arm64",

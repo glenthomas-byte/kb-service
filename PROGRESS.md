@@ -374,8 +374,8 @@ agent (needs the owner's Claude account). Tests: 90.
   p95 79 ms, storing 27 / 313 ms, rebuild 62 s; rebuild memory 2.5 → 1.3 GB (long texts embedded 8 at a time).
   Sessions 2 (30k) and 3 (50k) done 2026-10-19/20: storing facts 570 → 872 ms, listing entries 954 ms at 50k;
   fixes in plan 13.10 / D-039 (accepted). D-039 item 1 built 2026-11-01 (sources capped: first + owner's + latest
-  10, rest counted; rebuild converts). Item 2 built 2026-11-01 (256 groups, not months; rebuild moves old files). Item 3 built 2026-11-01 (entries index). Session 4 (75k) done 2026-11-03: listing 954 → 11 ms, storing still slowing (1,124 ms); profiling found the feed rewritten by every commit — D-039 item 5 built (storing 0.6 s at 75k). Next: session 5 (75k → 100k); item 4 only if storing still slows (50k → 75k) measures them.
-  Left: sessions 4–5 (75k, 100k)
+  10, rest counted; rebuild converts). Item 2 built 2026-11-01 (256 groups, not months; rebuild moves old files). Item 3 built 2026-11-01 (entries index). Session 4 (75k) done 2026-11-03: listing 954 → 11 ms, storing still slowing (1,124 ms); profiling found the feed rewritten by every commit — D-039 item 5 built (storing 0.6 s at 75k). Session 5 (100k) done 2026-11-04: storing facts 765 ms (down from 1,124 at 75k), listing 15 ms, retrieve p95 185 ms, rebuild 9.8 min, restore 17.6 min. D-039 item 4 not needed for storing (get_node 178 / 349 ms is the one still growing).
+  Benchmark complete.
 - ☑ 2. Removing: `delete_node` (was a placeholder) and `delete_source` (REST + MCP, destructive) — out of every
   index at once, undo for 14 days with `undo_proposal` (facts back with their earlier status, events restored),
   a removed message kept in content/removed/ and recognised if imported again (also after rebuild), cut to its

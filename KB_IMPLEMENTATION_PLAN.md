@@ -2428,9 +2428,12 @@ proposals — this was what made storing slower as memory grew); two knowledge c
 extra git process per commit; archiving re-embedded every passage (now only the mentions are updated); busy entries
 such as the owner's were re-embedded with every fact (now a stable vector text); the same text embedded three times on
 arrival (a small cache); vectors never compacted and history never packed (a daily job, and during large imports);
-rebuild and restore holding a whole user in memory (now batches and streams). **Next measurement:** 100,000 messages,
-an overnight run (~15–20 h on this Mac). **Watch:** `list_nodes` (needs its own index past ~50k entries) and the
-remaining growth of storing facts (git and the word-index flush per message; batching commits would be the next step).
+rebuild and restore holding a whole user in memory (now batches and streams); listing entries (an entries index,
+954 → 11 ms); the knowledge feed rewritten by every commit (now pieces; storing facts 1,124 → 765 ms at 100k).
+**100,000 messages (2026-11-04, 6,515 entries):** storing 116 ms + facts 765 ms; find 1.4 / 5.1 ms; retrieve 85 / 185
+ms; get_node 178 / 349 ms; rebuild 9.8 min; backup 72 s; restore 17.6 min; peak memory 1.65 GB; disk 3.1 GB
+(knowledge 2.4 GB, of which history 1.7 GB). **Watch:** get_node grows with an entry's facts (D-039 item 4 is the
+fix if it matters); restore time.
 
 ## 13.2 Removing and erasing (D-038 item 2)
 
@@ -2510,7 +2513,7 @@ Design kept in the plan, built when 13.1 shows a limit:
 
 ## 13.9 Tests and acceptance
 
-- [ ] The benchmark runs at 10k in under 15 minutes and reports every measure; the 100k run is recorded.
+- [x] The benchmark runs at 10k in under 15 minutes and reports every measure; the 100k run is recorded (2026-11-04).
 - [x] Removing an entry or a message leaves no trace in memory, indexes, vectors, mentions or answers' citations
       (each checked); undo brings it back; a removed message is not imported again.
 - [x] Erasing leaves no trace in the knowledge history or the backups; the erasure log records it.

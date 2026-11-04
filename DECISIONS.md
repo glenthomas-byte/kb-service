@@ -483,6 +483,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    rather than expiring 90 days after they were made, which could lock a client out without warning.
    **Owner 2026-11-04: kept.**
 6. A token's last use is written at most once an hour, so requests do not write the tokens file every time.
+   **Owner 2026-11-04: kept.**
 7. Every setting can come from the environment as `KB__<SECTION>__<KEY>` (values read as YAML); the older
    specific variables (KB_USERS_ROOT, KB_AUTH_MODE, …) still work.
 8. `/ready` is unready (503) when the data folder is not writable, the base schema does not load or any user's

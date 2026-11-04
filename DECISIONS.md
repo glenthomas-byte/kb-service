@@ -486,6 +486,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    **Owner 2026-11-04: kept.**
 7. Every setting can come from the environment as `KB__<SECTION>__<KEY>` (values read as YAML); the older
    specific variables (KB_USERS_ROOT, KB_AUTH_MODE, …) still work.
+   **Owner 2026-11-04: kept.**
 8. `/ready` is unready (503) when the data folder is not writable, the base schema does not load or any user's
    manifest or schema does not open; encryption is reported in it but never makes it unready.
 9. On stop, requests in progress get `server.shutdown_seconds` (30) to finish, and a running sweep finishes first.

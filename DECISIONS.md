@@ -476,7 +476,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    backup loses nothing but the erased entry). Add: show how many backups will be removed (and the oldest date)
    before going ahead, and both erase modes remind the owner of copies sent elsewhere by `copy_command`.
 3. Operational files outside the history (AI tasks, retrieved material, traces) that contain the erased text or id
-   are deleted whole, not edited.
+   are deleted whole, not edited. **Owner 2026-11-04: kept.**
 4. `kb erase` needs `kb serve` stopped (old index versions are cleaned); it says so rather than checking.
 5. Tokens made before expiry existed have none until rotated (`kb tokens list` says "no expiry (rotate it)"),
    rather than expiring 90 days after they were made, which could lock a client out without warning.

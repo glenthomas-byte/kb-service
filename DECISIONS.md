@@ -467,6 +467,10 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 1. Erasing an entry replaces its name and nicknames (3+ letters, as whole words, any case), its quotes, text
    values and summary lines with "[erased]" in every version of every knowledge file; its tombstone keeps only id
    and type. Short nicknames (under 3 letters) and number values are not replaced.
+   **Owner 2026-11-04: kept**, and add a second mode `kb erase --complete`: delete whole every message that
+   mentions the entry, then list possible leftovers (short nicknames, its phone/email/birthday values, nearby text)
+   for the owner to remove all / pick / cancel; record only that an erase happened and when; list places outside
+   the service (offsite backup copies, AI client history) to clear by hand. To build after benchmark session 5.
 2. Erasing deletes every backup of the user (not only those after the message arrived) and takes a fresh one at once.
 3. Operational files outside the history (AI tasks, retrieved material, traces) that contain the erased text or id
    are deleted whole, not edited.

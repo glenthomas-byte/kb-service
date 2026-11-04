@@ -481,6 +481,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    **Owner 2026-11-04: kept as is** (Claude had suggested making it check).
 5. Tokens made before expiry existed have none until rotated (`kb tokens list` says "no expiry (rotate it)"),
    rather than expiring 90 days after they were made, which could lock a client out without warning.
+   **Owner 2026-11-04: kept.**
 6. A token's last use is written at most once an hour, so requests do not write the tokens file every time.
 7. Every setting can come from the environment as `KB__<SECTION>__<KEY>` (values read as YAML); the older
    specific variables (KB_USERS_ROOT, KB_AUTH_MODE, …) still work.

@@ -608,6 +608,7 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
    **Owner 2026-11-04: kept (not built).**
 7. No real provider call was made while building (it spends money); the request shape is checked by a test with a
    stand-in client. A first live run is the owner's choice.
+   **Owner 2026-11-04: kept**; the first live run will be against the local model on the VM.
 
 ## D-043 — Phase 14: schema priors, common world knowledge (choices made while building)
 

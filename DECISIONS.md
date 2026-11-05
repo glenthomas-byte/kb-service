@@ -531,6 +531,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 2. An email becomes one message; the thread is the provider's thread id, else the first References id, else the
    message's own id (an email without either is grouped by its cleaned subject). No timeline entry per email —
    with thousands of emails that would drown the timeline; extraction adds an email_exchange when one matters.
+   **Owner 2026-11-04: kept** (questions like "what did we email Acme last Tuesday" use search_messages with a date range, channel and entity or domain filters).
 3. Attachments are recorded by name, type, size and hash (content pointers), not stored.
 4. A calendar event goes on the timeline at once (structured data, no AI needed): kind meeting unless the client
    says another kind; planned or happened by its start; cancelled shown as cancelled; participants are the owner

@@ -17,7 +17,7 @@ deployment changes comes from the environment (`KB__<SECTION>__<KEY>`, see the m
    ```
    KB_DOMAIN=kb.example.com docker compose -f deployment/compose.yml up -d --build
    ```
-   `docker compose ps` shows the service healthy once `GET /ready` answers (data writable, schema, users' stores).
+   `docker compose ps` shows the service healthy once `GET /ready` answers (data writable, schema; a user's stores not opening shows as "ready, with problems").
 2. **A user and a token** (inside the container):
    ```
    docker compose -f deployment/compose.yml exec kb kb init-user alice

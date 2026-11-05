@@ -82,7 +82,11 @@ def test_ready(api, users_root, monkeypatch):
     (users_root / "u1" / "knowledge" / "manifest.json").write_text("{broken")
     from kb.services import context
     r = api.get("/ready")
-    assert r.status_code == 503 and r.json()["checks"]["users"].startswith("u1:")
+    assert r.status_code == 200 and r.json()["checks"]["users"].startswith("u1:")      # one user: not everyone's
+    assert r.json()["status"] == "ready, with problems"
+    (users_root.parent / "a-file").write_text("")
+    monkeypatch.setattr(config, "users_root", lambda: users_root.parent / "a-file")           # not writable as a folder
+    assert api.get("/ready").status_code == 503
 
 
 def test_encryption_warning(api, monkeypatch):

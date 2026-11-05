@@ -491,6 +491,8 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    **Owner 2026-11-04: kept.**
 8. `/ready` is unready (503) when the data folder is not writable, the base schema does not load or any user's
    manifest or schema does not open; encryption is reported in it but never makes it unready.
+   **Owner 2026-11-04: changed** — a user whose stores do not open is reported ("ready, with problems", 200)
+   but no longer makes the whole service unready; only the data folder and the base schema do (503).
 9. On stop, requests in progress get `server.shutdown_seconds` (30) to finish, and a running sweep finishes first.
 10. (step 5) `/metrics` and `/api/admin/*` need an operator token in token mode; in local mode this computer may
     read them (the owner runs it), and the web app shows the Operators page there too.

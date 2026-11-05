@@ -46,12 +46,13 @@ def create_app() -> FastAPI:
 
     @app.get("/ready", include_in_schema=False)
     def ready():
-        """Can it serve (plan 13.5): data folder writable, base schema loaded, every user's stores open. 503 if not.
-        Encryption is reported, never a reason to be unready (13.6)."""
+        """Can it serve (plan 13.5): data folder writable, base schema loaded. 503 if not. One user's stores not
+        opening is reported ("ready, with problems") but never makes the whole service unready, so an orchestrator
+        does not restart everyone over one user (D-040 item 8); encryption likewise (13.6)."""
         checks = readiness()
-        ok = all(v == "ok" for k, v in checks.items() if k != "encryption")
-        return JSONResponse(status_code=200 if ok else 503, content={"status": "ready" if ok else "not ready",
-                                                                     "checks": checks})
+        ok = all(v == "ok" for k, v in checks.items() if k not in ("encryption", "users"))
+        status = "not ready" if not ok else "ready" if checks["users"] == "ok" else "ready, with problems"
+        return JSONResponse(status_code=200 if ok else 503, content={"status": status, "checks": checks})
 
     @app.get("/metrics", include_in_schema=False)
     def prometheus(_: str = Depends(current_operator)):
@@ -105,7 +106,11 @@ def readiness() -> dict[str, str]:
     except Exception as e:
         out["schema"] = f"failed: {type(e).__name__}"
     bad = []
-    for u in users():
+    try:
+        names = users()
+    except OSError as e:                          # the data folder itself: already reported above
+        names, bad = [], [f"cannot be listed: {type(e).__name__}"]
+    for u in names:
         try:
             c = ctx(u)
             c.manifest, c.schema                  # noqa: B018 — opening them is the check

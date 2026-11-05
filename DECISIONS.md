@@ -500,6 +500,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    **Owner 2026-11-04: kept.**
 11. (step 5) "Errors in the last day" counts failed requests (server errors, not refusals such as 401/403/404/409/
     422/429) seen by this server process since it started; counters start from zero at each start.
+   **Owner 2026-11-04: kept.**
 12. (step 5) Per-user figures are read from the stores when asked and kept for a minute (disk use for ten), so a
     scrape every 15–60 s does not walk the disk each time.
 13. (step 5) The admin routes are not MCP tools: an operator watches the service; an AI client does not.

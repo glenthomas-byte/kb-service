@@ -527,6 +527,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    mail or calendar password or key on the server. File importers do the same from exports (.mbox, .ics,
    .vtt/.srt/.txt, .vcf) dropped in imports/<user>/; direct IMAP / provider APIs with server-held credentials
    wait until there is a secret store.
+   **Owner 2026-11-04: kept.**
 2. An email becomes one message; the thread is the provider's thread id, else the first References id, else the
    message's own id (an email without either is grouped by its cleaned subject). No timeline entry per email —
    with thousands of emails that would drown the timeline; extraction adds an email_exchange when one matters.

@@ -593,6 +593,7 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
 3. Models by each kind's size (`llm.*_model`): Anthropic small = claude-haiku-5-5 at low effort, large =
    claude-opus-5-5 at medium effort; Groq gpt-oss-20b / 120b. Opus and Sonnet calls carry Anthropic's server-side
    refusal fallback; a declined task goes back to the client.
+   **Owner 2026-11-04: kept.**
 4. Structured output with a cleaned copy of each schema (limits removed, objects closed); a schema that cannot be
    expressed strictly (free-form objects) asks for one JSON object in the prompt. Every result is still checked
    against the full schema by the queue; a rejected result is sent back once with the reasons, then the task goes

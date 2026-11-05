@@ -494,6 +494,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    **Owner 2026-11-04: changed** — a user whose stores do not open is reported ("ready, with problems", 200)
    but no longer makes the whole service unready; only the data folder and the base schema do (503).
 9. On stop, requests in progress get `server.shutdown_seconds` (30) to finish, and a running sweep finishes first.
+   **Owner 2026-11-04: kept.**
 10. (step 5) `/metrics` and `/api/admin/*` need an operator token in token mode; in local mode this computer may
     read them (the owner runs it), and the web app shows the Operators page there too.
 11. (step 5) "Errors in the last day" counts failed requests (server errors, not refusals such as 401/403/404/409/

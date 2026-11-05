@@ -605,6 +605,7 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
    **Owner 2026-11-04: kept** as a safety net; it only applies if the server is switched on with a paid provider.
 6. MCP sampling (asking the client's model through its connection) is not built: the clients in use do not offer
    it; the executor interface takes a third provider when one does.
+   **Owner 2026-11-04: kept (not built).**
 7. No real provider call was made while building (it spends money); the request shape is checked by a test with a
    stand-in client. A first live run is the owner's choice.
 

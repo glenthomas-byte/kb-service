@@ -551,6 +551,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    **Owner 2026-11-04: kept.**
 7. Base schema 1.4.0: a person can have email, phone and birthday (text: "1990-04-12" or "04-12" without year —
    typed as a date it refused birthdays written "March 15", which the quality set caught).
+   **Owner 2026-11-04: kept.**
 8. Backfills go 200 records a run with their position saved as "done/total" (shown by ingest_status); the sweep
    continues them on the user's connector schedule.
 

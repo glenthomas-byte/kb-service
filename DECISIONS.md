@@ -584,6 +584,9 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
 1. `llm_tasks.executors` is read as an order of preference: `[server, …]` — the server takes the task at once;
    `[client, server]` — only after it waited `server_after_minutes` (30) for the client; `[client]` — never. The
    default stays client for every kind (D-022), so nothing changes until the owner sets a provider and a kind.
+   **Owner 2026-11-04: kept, client by default.** Later the service will run on a VM with a local model: add a
+   `local` provider (OpenAI-compatible base URL — Ollama / vLLM — no key, priced at 0 so the budget does not stop
+   it, structured output checked against that server) when the VM exists.
 2. Providers: Anthropic through the official SDK (optional extra `server-ai`), Groq over its OpenAI-compatible
    HTTP API as in the prototype. Credentials come from the environment only, never from files.
 3. Models by each kind's size (`llm.*_model`): Anthropic small = claude-haiku-5-5 at low effort, large =

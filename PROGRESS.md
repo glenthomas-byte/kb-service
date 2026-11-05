@@ -432,4 +432,5 @@ passage store (vectors + words), a document entry, "keep this attachment" from e
 To build before real email or contacts are imported: contexts (D-044 — personal and each job apart, decided by
 account; contacts by email domain, else import source; linked, never merged, across contexts).
 To build after the review: `kb erase --complete` and the backup-count warning (D-040 items 1–2).
+When the VM exists: a `local` AI provider (Ollama / vLLM address, no key, cost 0) for the server executor (D-042).
 Deferred: chat channels, voice client.

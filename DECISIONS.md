@@ -544,6 +544,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    **Owner 2026-11-04: kept.**
 5. A call transcript becomes one message per call (split above 45k characters, same thread) with each speaker's
    consecutive lines joined, and a call event; the date of an imported file comes from its name, else its time.
+   **Owner 2026-11-04: kept.**
 6. A contact becomes an import proposal through review by exception: the person matched to a known person only
    by the same email (a same-name person without that email stays a new entry, which review flags as a possible
    duplicate), and works_at their organisation (matched by name when exactly one).

@@ -618,6 +618,7 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
 1. Priors are one shared file (kb/schema/priors.json, version 1.0.0) drawn from schema.org and Wikidata
    properties; each has an id and its source. A user switches one off in knowledge/priors.json (`priors_set`);
    nothing is added per user yet.
+   **Owner 2026-11-04: kept.**
 2. Derived facts are worked out when a question is asked, given in retrieve as facts with status "inferred", the
    rule and the fact ids they came from; never stored. When the question names a relation, only inferred facts
    of that relation are given. At most 30.

@@ -602,6 +602,7 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
 5. Budget: `llm_tasks.daily_budget_usd` (1.00) per user per day, from the tokens each call reports and a price
    table (`llm_tasks.prices` over built-in prices); a model missing from the table is priced as the dearest one.
    Past the budget the tasks wait for the client until the next day. Spend shows on /metrics and Operators.
+   **Owner 2026-11-04: kept** as a safety net; it only applies if the server is switched on with a paid provider.
 6. MCP sampling (asking the client's model through its connection) is not built: the clients in use do not offer
    it; the executor interface takes a third provider when one does.
 7. No real provider call was made while building (it spends money); the request shape is checked by a test with a

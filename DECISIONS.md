@@ -548,6 +548,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 6. A contact becomes an import proposal through review by exception: the person matched to a known person only
    by the same email (a same-name person without that email stays a new entry, which review flags as a possible
    duplicate), and works_at their organisation (matched by name when exactly one).
+   **Owner 2026-11-04: kept.**
 7. Base schema 1.4.0: a person can have email, phone and birthday (text: "1990-04-12" or "04-12" without year —
    typed as a date it refused birthdays written "March 15", which the quality set caught).
 8. Backfills go 200 records a run with their position saved as "done/total" (shown by ingest_status); the sweep

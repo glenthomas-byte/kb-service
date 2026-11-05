@@ -427,5 +427,7 @@ agent (needs the owner's Claude account). Tests: 90.
   quality gate held
 
 ## Later phases
-None planned. Deferred: chat channels, voice client.
+Wanted (owner 2026-11-04, not scheduled): documents kept on purpose — original file kept, text into the existing
+passage store (vectors + words), a document entry, "keep this attachment" from email (D-041 item 3).
+To build after the review: `kb erase --complete` and the backup-count warning (D-040 items 1–2).
 Deferred: chat channels, voice client.

@@ -533,6 +533,9 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    with thousands of emails that would drown the timeline; extraction adds an email_exchange when one matters.
    **Owner 2026-11-04: kept** (questions like "what did we email Acme last Tuesday" use search_messages with a date range, channel and entity or domain filters).
 3. Attachments are recorded by name, type, size and hash (content pointers), not stored.
+   **Owner 2026-11-04: kept** — attachments stay a reference by default. The owner wants, at some point, documents
+   kept on purpose: the original file kept, its text added to the existing passage store (vectors + words) like a
+   message, a document entry linking its facts; "keep this attachment" as one way in; covered by erase and backups.
 4. A calendar event goes on the timeline at once (structured data, no AI needed): kind meeting unless the client
    says another kind; planned or happened by its start; cancelled shown as cancelled; participants are the owner
    and the attendees (not those who declined) who match exactly one known person. A moved event withdraws its

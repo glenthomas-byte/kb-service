@@ -598,6 +598,7 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
    expressed strictly (free-form objects) asks for one JSON object in the prompt. Every result is still checked
    against the full schema by the queue; a rejected result is sent back once with the reasons, then the task goes
    back to waiting with the reason and the server does not take it again.
+   **Owner 2026-11-04: kept.**
 5. Budget: `llm_tasks.daily_budget_usd` (1.00) per user per day, from the tokens each call reports and a price
    table (`llm_tasks.prices` over built-in prices); a model missing from the table is priced as the dearest one.
    Past the budget the tasks wait for the client until the next day. Spend shows on /metrics and Operators.

@@ -589,6 +589,7 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
    it, structured output checked against that server) when the VM exists.
 2. Providers: Anthropic through the official SDK (optional extra `server-ai`), Groq over its OpenAI-compatible
    HTTP API as in the prototype. Credentials come from the environment only, never from files.
+   **Owner 2026-11-04: kept.**
 3. Models by each kind's size (`llm.*_model`): Anthropic small = claude-haiku-5-5 at low effort, large =
    claude-opus-5-5 at medium effort; Groq gpt-oss-20b / 120b. Opus and Sonnet calls carry Anthropic's server-side
    refusal fallback; a declined task goes back to the client.

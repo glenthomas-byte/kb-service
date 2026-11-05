@@ -541,6 +541,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    and the attendees (not those who declined) who match exactly one known person. A moved event withdraws its
    earlier date. Recurring events in an .ics file are expanded two years back to 90 days ahead (at most 400 a
    series); clients send instances.
+   **Owner 2026-11-04: kept.**
 5. A call transcript becomes one message per call (split above 45k characters, same thread) with each speaker's
    consecutive lines joined, and a call event; the date of an imported file comes from its name, else its time.
 6. A contact becomes an import proposal through review by exception: the person matched to a known person only

@@ -515,6 +515,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
     streamed replies (/mcp), and forward the client's address and scheme.
 16. (step 6) `KB_ROOT` sets the deployment root (config.yaml, web/dist) so the image can install the package
     normally.
+    **Owner 2026-11-04: kept.**
 
 ## D-041 — Phase 8: connectors for email, calendar, calls and contacts (choices made while building)
 

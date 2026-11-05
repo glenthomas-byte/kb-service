@@ -503,6 +503,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    **Owner 2026-11-04: kept.**
 12. (step 5) Per-user figures are read from the stores when asked and kept for a minute (disk use for ten), so a
     scrape every 15–60 s does not walk the disk each time.
+   **Owner 2026-11-04: kept.**
 13. (step 5) The admin routes are not MCP tools: an operator watches the service; an AI client does not.
 14. (step 6) The copy of backups elsewhere is a command run after each backup (`backups.copy_command`, e.g.
     `aws s3 sync` or `rclone`) rather than a cloud library in the service; a failed copy fails the backup job.

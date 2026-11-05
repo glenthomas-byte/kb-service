@@ -554,6 +554,27 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    **Owner 2026-11-04: kept.**
 8. Backfills go 200 records a run with their position saved as "done/total" (shown by ingest_status); the sweep
    continues them on the user's connector schedule.
+   **Owner 2026-11-04: kept.**
+
+## D-044 — Contexts: personal and each job kept apart in one memory
+
+**Status:** accepted (design), to build before real email or contacts are imported · **Date:** 2026-11-04 ·
+**Plan:** with A.8
+
+The owner's personal data is permanent, but they have had many jobs; people and mail from different jobs must not be
+merged. Chosen: one memory with **contexts** (option B), not one memory per job (option A, no connection between them).
+
+1. A context is named once (`personal` permanent; one per job with its dates). It is decided by the **account**:
+   each email address, calendar name, connector account or import source belongs to one context; email domains
+   (acme.com) can be listed under a context too. A new account gets its own context and the owner is asked once
+   whether it joins an existing one. Messages are never tagged by hand.
+2. Contacts: (a) the contact's email address decides (its domain listed under a context); (b) else the import's
+   context (iPhone export → personal); (c) a contact with emails in several contexts becomes one entry per
+   context, linked as the same person.
+3. People and organisations belong to the context they first appear in. Matching, merging and duplicate checks
+   stay within one context; across contexts entries are linked as the same person, never merged.
+4. Questions and searches cover every context by default; "at Acme" / "personal only" narrows to one.
+5. A context can be archived (left out of normal questions) or erased whole (complete erase, D-040 item 1).
 
 ## D-042 — Phase 12: the server AI executor (choices made while building)
 

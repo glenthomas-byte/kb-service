@@ -459,7 +459,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    0.6 s a message at 75k. Item 4 is built only if session 5 still shows storing slowing.
    *2026-11-04: not built — at 100k storing facts fell to 765 ms after item 5; get_node (178 / 349 ms) is the one
    measure still growing, and this would be its fix if it starts to matter.*
-5. *Built 2026-11-03, owner to review (found by profiling after session 4):* (a) the knowledge feed is a folder of
+5. *Built 2026-11-03 (found by profiling after session 4):* (a) the knowledge feed is a folder of
    pieces of about 1 MB instead of one file — the single file (47 MB at 75k) was read and stored again by git on
    every commit, which was most of the slowdown and why the history reached 12 GB between compactions; (b) git's
    split index, so its 10 MB list of files is not rewritten whole by every commit; (c) a commit keeps a plain copy
@@ -467,6 +467,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    matched, and names for summaries come from the entries index instead of opening each entry. Storing a message
    at 75k: 1.21 s → 0.6 s. Older data: a feed.jsonl becomes the first piece on the next commit; rebuild sets the
    git options.
+   **Owner 2026-11-05: kept** (100k: storing facts 765 ms; space before compaction 12.2 GB at 75k → 3.3 GB at 100k).
 
 ## D-040 — Phase 13 steps 3–6: erasing, tokens, running elsewhere, watching, deployment (choices made while building)
 

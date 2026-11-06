@@ -630,6 +630,7 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
    one home, one spouse). Symmetric relations (knows, encountered) need no rule: facts are stored on both entries.
    *2026-11-05:* chains need the "is in" / "part of" facts stored; for places messages rarely state them, so a
    reference place directory (and other reference data) is a later enhancement (PROGRESS, Later phases).
+   **Owner 2026-11-05: kept**, with more reasoning enhancements later (PROGRESS, Later phases).
 4. Type hierarchy (school → organization, city → place, pet → animal …) applies to a user's own types, so
    relations allowed for the parent work for them; base types are unchanged.
 5. An answer citing an inferred fact gets the caveat "inferred (worked out, not stated)", and the answer record

@@ -437,4 +437,7 @@ Later enhancement (owner 2026-11-05): reference data to identify and categorise 
 explain — first a place directory (GeoNames, offline: "Boulder is in Colorado", marked as from the directory,
 ambiguous names asked), then any other such data found to be needed. Needed so questions like "who do I know in
 Colorado?" are found by the service, not by sending every entry to the AI (D-043 item 3).
+Later enhancement (owner 2026-11-05): more reasoning (D-043) — family beyond one person (cousins, great-, in-laws
+through a spouse); reporting lines (reports_to chains: "who is in Dev's org"); dates carried through chains
+("lived in Colorado 2019–2021"); rules the owner adds; expectations offered as review questions.
 Deferred: chat channels, voice client.

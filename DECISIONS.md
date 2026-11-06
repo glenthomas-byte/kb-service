@@ -214,7 +214,7 @@ Found while building Phase 1; each keeps the plan's intent.
 
 ## D-026 — Base schema 1.1.0: personal-domain link types
 
-**Status:** pending review · **Date:** 2026-10-16 · **Plan:** 1.2
+**Status:** accepted (owner 2026-11-05) · **Date:** 2026-10-16 · **Plan:** 1.2
 
 The prototype showed the base schema could not express family, residence or location (prototype FINDINGS item 6). Added: `related_to` (person → person, attribute `relation` = what the "to" person is to the "from" person), `lives_in` (person/group → place), `located_in` (organization/place/event/group → place), `replaced_by` (table/column/process/metric/document, for migrations). `attended` remains a synonym of `member_of` as in the plan.
 

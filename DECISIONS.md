@@ -28,7 +28,7 @@ Section 2.6 referenced `git: "defer"` but `CommitSet` had no such field. Added `
 
 ## D-004 — Feed ops are an enum including the full source lifecycle
 
-**Status:** pending review · **Date:** 2026-10-11 · **Plan:** 1.10, 3.6
+**Status:** accepted (owner 2026-11-05) · **Date:** 2026-10-11 · **Plan:** 1.10, 3.6
 
 Section 3.6 emitted `source.moved`, which was not in the op list. Ops are now a `FeedOp` `StrEnum` (typos fail validation) and include `source.created` (inbox write), `source.moved` (inbox → staged), `source.archived` (any move into archive, including noise), and `source.disputed` (Phase 6). This lets a feed consumer follow every source end to end.
 

@@ -8,7 +8,7 @@ Status values: **accepted** (in effect), **pending review** (applied to the plan
 
 ## D-001 — Derived files contain no wall-clock time
 
-**Status:** pending review · **Date:** 2026-10-11 · **Plan:** 1.7, 1.8, 1.13
+**Status:** accepted (owner 2026-11-05: no build time in index files; the file's own date and the job log show when it was made) · **Date:** 2026-10-11 · **Plan:** 1.7, 1.8, 1.13
 
 `index.json` carried `built_at`, which made `rebuild` output differ between runs and contradicted the repeatable-rebuild requirement in core concept 2.6 ("Truth vs. derived"); see also D-012, which relaxes that requirement to content equivalence. It is replaced by `source_max_updated_at` (max `updated_at` of indexed nodes), which is still useful as a staleness marker but is a pure function of the data. General rule for derived files: no wall-clock timestamps, collections sorted by id, JSON with sorted keys. Rebuild run times are recorded only as `JobRecord`s in the manifest, which is truth and excluded from determinism checks. Lance tables may embed version/UUID metadata in their files, so determinism for vectors is defined on row content via `table_digest` (rows sorted by key, values hashed) rather than file bytes.
 

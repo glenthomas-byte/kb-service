@@ -13,8 +13,8 @@ from kb.store.layout import KnowledgePaths
 from tests.conftest import NOW, cs, ent, link
 from tests.e2e.conftest import mcp_session
 
-EXPECTED_TOOLS = {"ask", "ask_structured", "capture", "confirm", "correct", "create_test_task", "delete_node",
-                  "export", "feed_read", "find", "get_node", "get_proposal", "get_source", "get_task", "get_trace", "ingest_batch", "ingest_calendar", "ingest_contacts", "ingest_email", "ingest_slack", "ingest_status", "ingest_transcript", "merge", "priors_get", "priors_set",
+EXPECTED_TOOLS = {"ask", "ask_structured", "capture", "confirm", "context_change", "contexts", "correct", "create_test_task", "delete_node",
+                  "export", "feed_read", "find", "get_node", "get_proposal", "get_source", "get_task", "get_trace", "ingest_batch", "ingest_calendar", "ingest_contacts", "ingest_email", "ingest_slack", "ingest_status", "ingest_transcript", "merge", "priors_get", "priors_set", "same_person",
                   "next_tasks", "pending", "propose_facts", "query_schema", "reextract", "recent_traces", "reject", "reject_merge", "release_task",
                   "retrieve", "run_connector", "schema_get", "claim_groups", "decide_claims", "overview", "list_nodes", "list_answers", "delete_source", "schema_propose", "search", "search_messages", "split", "submit_task", "task_summary", "undo_proposal", "unconfirmed", "record_answer", "get_answer", "correction_schema", "timeline"}
 

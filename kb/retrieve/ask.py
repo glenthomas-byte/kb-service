@@ -74,7 +74,8 @@ def ask(user_id: str, question: str, as_of: str | None = None, search_messages: 
         raise KbError("validation", "the question is empty")
     qs = misc.query_schema(user_id)
     inp = {"question": question, "as_of": as_of, "today": _today(),
-           "vocabulary": {k: qs[k] for k in ("entity_types", "link_types", "synonyms", "domains", "channels")},
+           "vocabulary": {k: qs[k] for k in ("entity_types", "link_types", "synonyms", "domains", "channels",
+                                              "contexts")},
            "examples": qs["examples"]}
     t = queue.create(user_id, DECOMPOSE, inp, parent_ref={"search_messages": search_messages, "as_of": as_of})
     return AskOut(tasks=queue.claim(user_id, task_ids=[t.id], limit=1))

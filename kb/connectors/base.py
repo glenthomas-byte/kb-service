@@ -5,6 +5,8 @@
   stored. A failure keeps the cursor where it was and is recorded as a job.
 - Push: a client that fetched items itself (e.g. Claude Code through its own Slack connection) sends them with
   `push(user, key, items, cursor)` — the same path, with the same cursor rule.
+- Accounts (D-044): pushed items carry the account they came through (email:glen@acme.com); a pull's account is
+  the import source itself ("mbox:acme-takeout.mbox"). The account decides the message's context.
 - Cursors live in content/manifest.json → cursors["<connector>:<scope>"] (truth, not rebuildable); last runs in
   cursors["run:<connector>:<scope>"]. Per-user schedules in content/connectors.json:
   {"<connector>": {"scopes": ["…"], "every_minutes": 60}}. Credentials never live in user folders."""
@@ -110,10 +112,19 @@ def _record(cp: ContentPaths, name: str, started, outcome: str, detail: str) -> 
 
 
 # ---------------------------------------------------------------- push and pull
-def push(user_id: str, key: str, items: list[RawItem], cursor: str | None, *, never_back: bool = True) -> dict:
+def with_account(items: list[RawItem], account: str | None) -> list[RawItem]:
+    """Items stamped with the account they came through (its context, D-044), unless they carry their own."""
+    if not account:
+        return items
+    return [it if it.account or it.context else it.model_copy(update={"account": account}) for it in items]
+
+
+def push(user_id: str, key: str, items: list[RawItem], cursor: str | None, *, never_back: bool = True,
+         account: str | None = None) -> dict:
     """Store items a client fetched itself, then save its cursor (not saved if storing fails)."""
     from kb.services.ingest import ingest
     c = ctx(user_id)
+    items = with_account(items, account)
     out = {"stored": 0, "duplicates": 0, "triage_tasks_waiting": 0, "items": []}
     for i in range(0, len(items), PAGE_MAX):
         o = ingest(user_id, items[i:i + PAGE_MAX], interactive=False, by="import")
@@ -138,6 +149,7 @@ def run(user_id: str, name: str, scope: str, max_pages: int = MAX_PAGES) -> RunO
             while r.pages < max_pages:
                 page = conn.pull(user_id, scope, cursor)
                 items, nxt, then = page if len(page) == 3 else (*page, None)
+                items = with_account(items, key)                  # the import source is the account
                 if items:
                     stored = []
                     for i in range(0, len(items), PAGE_MAX):

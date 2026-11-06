@@ -1,11 +1,13 @@
 """The one ingest path (plan 3.2): capture, ingest_batch and connectors all come through here.
 
-For each item: dedupe (external id, then content hash, also within the batch) → who is involved (name index only)
+For each item: dedupe (external id, then content hash, also within the batch) → its context, from the account it
+came through (D-044; a first-seen account gets a context of its own) → who is involved (name index only, entries of
+the same context)
 → written to content/inbox in one content commit, which also indexes it (3.3) → triage task(s) (3.4): handed back
 to the caller when a person typed it (interactive), otherwise left waiting in the queue."""
 from pydantic import BaseModel, Field
 
-from kb import timeutil, trace
+from kb import contexts, timeutil, trace
 from kb.content import sources as src_mod
 from kb.content.store import ContentCommitSet, commit_content
 from kb.ids import uuid7
@@ -49,6 +51,7 @@ def ingest(user_id: str, items: list[RawItem], interactive: bool = False, by: st
     new: list[Source] = []
     batch_hash: dict[str, str] = {}
     batch_ext: dict[str, str] = {}
+    allow: dict = {}                                        # context → which known entries it may be matched to
     with trace.step("pipeline", f"ingest {len(items)} item(s)", interactive=interactive) as st:
         with trace.step("entity_match", "who is involved (senders, recipients, names in the text)") as ms:
             found_total, notes = 0, []
@@ -63,14 +66,22 @@ def ingest(user_id: str, items: list[RawItem], interactive: bool = False, by: st
                     out.items.append(IngestItemOut(source_id=dup, duplicate=True, tier=tier))
                     out.duplicates += 1
                     continue
-                meta, n = mentions_mod.from_participants(c.kp, it.author, it.participants, split)
+                account = contexts.item_account(it.account, it.context)
+                try:
+                    here = contexts.context_for(c.kp, account) if account else None
+                except ValueError as e:
+                    raise KbError("validation", str(e), "list them with contexts, or leave context out") from None
+                if here not in allow:
+                    allow[here] = contexts.matcher(c.kp, here, split)
+                meta, n = mentions_mod.from_participants(c.kp, it.author, it.participants, split, allow[here])
                 notes += n
-                text = mentions_mod.from_text(c.kp, it.text, split, skip={m.entity_id for m in meta})
+                text = mentions_mod.from_text(c.kp, it.text, split, skip={m.entity_id for m in meta},
+                                              allow=allow[here])
                 s = Source(id=uuid7(), tier="inbox", channel=it.channel, priority=it.priority,
                            received_at=it.received_at or now, ingested_at=now, reference_time=it.reference_time,
                            context_ref=it.context_ref, author=it.author, participants=it.participants, text=it.text,
                            content_pointers=it.content_pointers, hash=h, external_id=it.external_id,
-                           mentions=meta + text)
+                           account=account, mentions=meta + text)
                 new.append(s)
                 batch_hash[h] = s.id
                 if ext:

@@ -18,13 +18,16 @@ def ingest_slack(channel_id: str = Body(..., embed=True, max_length=40, descript
                  threads: list[SlackThread] = Body(..., embed=True, min_length=1,
                                                    description="messages grouped by thread: {thread_ts, messages: "
                                                                "[{ts, user_name, user_id, email, text, bot}]}"),
+                 workspace: str | None = Body(None, embed=True, max_length=200,
+                                              description="the Slack workspace, e.g. acme.slack.com: decides the "
+                                                          "context (personal, a job)"),
                  user: str = Depends(current_user)):
     """How to use: read the channel with your Slack tools — only messages after ingest_status
     cursors['slack:<channel_id>'] if there is one — including thread replies; group them by thread (a message
     outside a thread is its own thread) and send them here, oldest first, at most 200 threads / 2000 messages per
     call. Sending the same messages again is recognised. Each thread becomes a stored message that waits to be
     sorted (next_tasks)."""
-    return connectors.ingest_slack(user, channel_id, channel_name, threads)
+    return connectors.ingest_slack(user, channel_id, channel_name, threads, workspace)
 
 
 @router.post("/connectors/{name}/run", operation_id="run_connector", response_model=RunOut,
@@ -32,9 +35,12 @@ def ingest_slack(channel_id: str = Body(..., embed=True, max_length=40, descript
              summary="Pull new items from a connector now (e.g. file: a JSON-lines file in your import folder)")
 def run_connector(name: str, scope: str = Body(..., embed=True, max_length=500,
                                               description="what to pull, e.g. a file name for the file connector"),
+                  context: str | None = Body(None, embed=True, max_length=40,
+                                             description="file it under this context (see contexts), e.g. an "
+                                                         "export of a past job's mail; default personal"),
                   user: str = Depends(current_user)):
     """Continues from where the last run stopped; new items wait to be sorted (next_tasks)."""
-    return connectors.run_connector(user, name, scope)
+    return connectors.run_connector(user, name, scope, context)
 
 
 @router.post("/connectors/email/ingest", operation_id="ingest_email", response_model=connectors.StructuredIngestOut,
@@ -47,7 +53,8 @@ def ingest_email(account: str = Body(..., embed=True, max_length=200, descriptio
                  user: str = Depends(current_user)):
     """How to use: read messages newer than ingest_status cursors['email:<account>'] (a time) with your email
     tools, oldest first, and send up to 200 per call with their plain-text bodies; attachments by name only.
-    Sending the same message again is recognised (by Message-ID). Each email waits to be sorted (next_tasks)."""
+    Sending the same message again is recognised (by Message-ID). Each email waits to be sorted (next_tasks).
+    The account decides the context (personal, a job): a new account is asked about once (contexts)."""
     return connectors.ingest_email(user, account, messages)
 
 
@@ -72,10 +79,13 @@ def ingest_calendar(calendar: str = Body(..., embed=True, max_length=200, descri
 def ingest_transcript(transcript: CallTranscript = Body(..., embed=True,
                                                         description="{call_id, title, started_at, duration_minutes, "
                                                                     "participants, utterances: [{speaker, text, at}]}"),
+                      account: str | None = Body(None, embed=True, max_length=200,
+                                                 description="the account the call was on (e.g. glen@acme.com): "
+                                                             "decides the context; none → personal"),
                       user: str = Depends(current_user)):
     """One call per request; the speakers become its participants and a call event is added on its date.
     Sending the same call again is recognised (by call_id)."""
-    return connectors.ingest_transcript(user, transcript)
+    return connectors.ingest_transcript(user, transcript, account)
 
 
 @router.post("/connectors/contacts/ingest", operation_id="ingest_contacts",
@@ -84,7 +94,12 @@ def ingest_transcript(transcript: CallTranscript = Body(..., embed=True,
 def ingest_contacts(contacts: list[Contact] = Body(..., embed=True, min_length=1, max_length=500,
                                                    description="{uid, name, nicknames, emails, phones, organization, "
                                                                "title, birthday, note}"),
+                    account: str | None = Body(None, embed=True, max_length=200,
+                                               description="the address book (e.g. iphone, glen@acme.com): its "
+                                                           "context is used for contacts whose email does not decide"),
                     user: str = Depends(current_user)):
     """Each contact is proposed as a person (with email, phone, birthday) who works at their organisation; a
-    known person with the same email is updated, a name that is taken waits for the owner (pending)."""
-    return connectors.ingest_contacts(user, contacts)
+    known person with the same email is updated, a name that is taken waits for the owner (pending). A contact's
+    email domain decides its context (acme.com → the Acme job), else the address book's; a contact with emails in
+    several contexts becomes one entry in each, linked as the same person."""
+    return connectors.ingest_contacts(user, contacts, account)

@@ -23,15 +23,21 @@ def _participant_keys(p: Participant) -> list[str]:
     return keys
 
 
+def _any(e) -> bool:
+    return True
+
+
 def from_participants(kp: KnowledgePaths, author: Participant | None, participants: list[Participant],
-                      split=()) -> tuple[list[SourceMention], list[str]]:
-    """(mentions, notes). A participant counts only when its keys point to exactly one person."""
+                      split=(), allow=_any) -> tuple[list[SourceMention], list[str]]:
+    """(mentions, notes). A participant counts only when its keys point to exactly one person (of those `allow`
+    lets it be matched to: the message's context, D-044)."""
     people = [(author, "author")] if author else []
     people += [(p, "participant") for p in participants]
     found = names.lookup_many(kp, [k for p, _ in people for k in _participant_keys(p)], split)
     out, notes, seen = [], [], set()
     for p, how in people:
-        ids = {e.id for k in _participant_keys(p) for e in found.get(names.name_key(k), []) if e.type in PEOPLE}
+        ids = {e.id for k in _participant_keys(p) for e in found.get(names.name_key(k), [])
+               if e.type in PEOPLE and allow(e)}
         if len(ids) == 1:
             eid = ids.pop()
             if eid not in seen:
@@ -60,12 +66,13 @@ def phrases(text: str) -> list[str]:
     return keys
 
 
-def from_text(kp: KnowledgePaths, text: str, split=(), skip: set[str] = frozenset()) -> list[SourceMention]:
+def from_text(kp: KnowledgePaths, text: str, split=(), skip: set[str] = frozenset(),
+              allow=_any) -> list[SourceMention]:
     found = names.lookup_many(kp, phrases(text), split)
     out, seen = [], set(skip)
     for k in sorted(found, key=len, reverse=True):          # longest phrases first
         for e in found[k]:
-            if e.id not in seen:
+            if e.id not in seen and allow(e):
                 seen.add(e.id)
                 out.append(SourceMention(entity_id=e.id, how="text"))
     return out

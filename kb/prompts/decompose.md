@@ -24,5 +24,7 @@ Fields:
   `constraints.status`: current ("now", "still"), ended ("used to", "previously"), else any. `constraints.sources`:
   channels named (slack, email, zoom, calendar, chat), else []. `constraints.domain`: personal or business when
   clear, else null.
+  `constraints.context`: the id of one of `input.vocabulary.contexts` when the question is limited to it ("at
+  Acme", "in my last job", "personal only"), else null.
 - `answer_shape`: value, list, count, timeline, yes_no or summary.
 - `expansions`: up to 5 other words the answer might be written with ("kid" → child, son, daughter), else [].

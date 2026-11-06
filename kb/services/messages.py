@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from kb import timeutil, trace
+from kb import contexts, timeutil, trace
 from kb.content import mentions as mentions_mod
 from kb.content import sources as src_mod
 from kb.content import store as content_store
@@ -80,7 +80,8 @@ def _years(since: datetime | None, until: datetime | None) -> list[int] | None:
 
 def search_messages(user_id: str, query: str | None = None, entity: str | None = None,
                     since: datetime | None = None, until: datetime | None = None, channels: list[str] | None = None,
-                    domain: str | None = None, tiers: list[Tier] | None = None, limit: int = 10) -> SearchMessagesOut:
+                    domain: str | None = None, tiers: list[Tier] | None = None, limit: int = 10,
+                    context: str | None = None, include_archived: bool = False) -> SearchMessagesOut:
     c = ctx(user_id)
     query = (query or "").strip() or None
     if not query and not entity:
@@ -89,8 +90,12 @@ def search_messages(user_id: str, query: str | None = None, entity: str | None =
         if d is not None and d.tzinfo is None:
             raise KbError("validation", "since / until must include a timezone, e.g. 2026-06-01T00:00:00Z")
     out = SearchMessagesOut()
+    try:
+        scope = contexts.Scope(c.kp, context, include_archived, c.split)
+    except ValueError as e:
+        raise KbError("validation", str(e), "list them with contexts") from None
     filters = dict(since=since, until=until, channels=channels, domain=domain.strip().lower() if domain else None,
-                   tiers=tiers)
+                   tiers=tiers, **scope.filters())
     words = content_store.text_index(c.cp)
 
     source_ids = None

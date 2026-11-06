@@ -10,7 +10,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from kb import timeutil, trace
+from kb import contexts, timeutil, trace
 from kb.ids import uuid7
 from kb.retrieve import query_plan as qp
 from kb.retrieve.gather import Encounter, Fact, Schedule, Thing, gather
@@ -96,11 +96,17 @@ def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool 
                       "put the question in `question` and the things it names in `mentions`")
     with trace.step("pipeline", "retrieve: the material for an answer (no AI)", question=plan.question[:200],
                     wide=wide, search_messages=search_messages) as st:
+        try:
+            scope = contexts.Scope(c.kp, plan.constraints.context, split=c.split)
+        except ValueError as e:
+            warnings.append(f"{e}: every context was searched")
+            plan.constraints.context = None
+            scope = contexts.Scope(c.kp, split=c.split)
         for w in warnings:
             trace.note(w)
-        resolved = resolve(user_id, plan, wide=wide)
+        resolved = resolve(user_id, plan, wide=wide, scope=scope)
         g = gather(user_id, plan, resolved, wide=wide)
-        found = search(user_id, plan, resolved, wide=wide) if search_messages else None
+        found = search(user_id, plan, resolved, wide=wide, scope=scope) if search_messages else None
         m = Material(material_id=uuid7(), question=plan.question, plan=qp.to_dict(plan), warnings=warnings,
                      resolved=resolved, things=g.things, facts=g.facts, encounters=g.encounters, schedules=g.schedules,
                      passages=found.passages if found else [], excluded_facts=g.excluded_facts,

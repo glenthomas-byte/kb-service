@@ -88,10 +88,11 @@ def thread_items(channel_id: str, channel_name: str, t: SlackThread) -> list[Raw
     return out
 
 
-def push(user_id: str, channel_id: str, channel_name: str, threads: list[SlackThread]) -> dict:
+def push(user_id: str, channel_id: str, channel_name: str, threads: list[SlackThread],
+         account: str | None = None) -> dict:
     """Option B: threads the client read itself. The channel cursor (latest ts seen) only moves forward."""
     items = [it for t in threads for it in thread_items(channel_id, channel_name.lstrip("#"), t)]
     latest = max((m.ts for t in threads for m in t.messages), key=float, default=None)
-    out = base.push(user_id, base.cursor_key("slack", channel_id), items, latest, never_back=True)
+    out = base.push(user_id, base.cursor_key("slack", channel_id), items, latest, never_back=True, account=account)
     return {**out, "threads": len(threads), "skipped_bot_or_empty": sum(
         1 for t in threads for m in t.messages if m.bot or not m.text.strip())}

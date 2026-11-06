@@ -20,6 +20,7 @@ class NameEntry(BaseModel):
     id: str
     type: str
     domain: str | None = None
+    context: str | None = None                 # the entry's context (D-044); none → the default
     label: str
     via: str                                   # name | alias | segment
 
@@ -60,7 +61,7 @@ def keys_for(e: Entity) -> list[tuple[str, str]]:
 def entry_for(e: Entity, via: str) -> NameEntry:
     label = (e.summary or e.name).strip().replace("\n", " ")
     domain = e.attributes.get("domain") or e.free_attributes.get("domain")
-    return NameEntry(id=e.id, type=e.type, domain=domain, label=label[:80], via=via)
+    return NameEntry(id=e.id, type=e.type, domain=domain, context=e.context, label=label[:80], via=via)
 
 
 def _read_bucket(p: Path) -> dict[str, list[dict]]:

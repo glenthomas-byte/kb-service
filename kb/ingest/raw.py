@@ -19,3 +19,7 @@ class RawItem(Model):
     participants: list[Participant] = Field(default_factory=list, max_length=200)
     content_pointers: list[ContentPointer] = Field(default_factory=list)
     priority: Literal["high", "normal", "low"] = "normal"
+    account: str | None = Field(None, max_length=300, description="the account it came through, "
+                                "'<channel>:<account>' (email:glen@acme.com): decides its context (D-044)")
+    context: str | None = Field(None, max_length=40, description="file it under this context instead "
+                                "(a note about work typed by the owner)")

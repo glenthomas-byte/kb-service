@@ -199,9 +199,12 @@ def _candidate_ids(c, s: Source) -> list[str]:
 
 
 def build_input(user_id: str, s: Source) -> dict:
+    from kb import contexts
     c = ctx(user_id)
     names_cache: dict[str, str] = {}
     cards, seen = [], set()
+    here = contexts.load(c.kp).of_source(s.account) if s.account else None
+    allow = contexts.matcher(c.kp, here, c.split)                   # D-044: known entries of its context only
     for eid in _candidate_ids(c, s):
         if len(cards) >= CANDIDATES_MAX:
             break
@@ -209,7 +212,7 @@ def build_input(user_id: str, s: Source) -> dict:
             e = nodes.load_node(c.kp, eid)
         except nodes.NodeNotFound:
             continue
-        if e.tombstone or e.id in seen:
+        if e.tombstone or e.id in seen or not allow(e):
             continue
         seen.add(e.id)
         cards.append(_card(c.kp, e, names_cache))

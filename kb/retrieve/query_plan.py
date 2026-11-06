@@ -57,6 +57,8 @@ class Constraints(BaseModel):
     domain: str | None = Field(None, description="personal, business, or a domain from query_schema; null = any")
     event_kinds: list[str] = Field(default_factory=list, description="only these kinds of event (meal, call, "
                                    "meeting …, see query_schema event_kinds); empty = all")
+    context: str | None = Field(None, description="only this context, an id from query_schema contexts ('at Acme' "
+                                "→ acme, 'personal only' → personal); null = every context (archived ones left out)")
 
 
 class QueryPlan(BaseModel):
@@ -87,12 +89,13 @@ DECOMPOSE_SCHEMA = {
                                "attribute": {"type": ["string", "null"]},
                                "target_type": {"type": ["string", "null"], "enum": [*ENTITY_TYPES, None]}}},
         "constraints": {"type": "object", "additionalProperties": False,
-                        "required": ["time", "message_time", "as_of", "status", "sources", "domain"],
+                        "required": ["time", "message_time", "as_of", "status", "sources", "domain", "context"],
                         "properties": {"time": _window, "message_time": _window,
                                        "as_of": {"type": ["string", "null"]},
                                        "status": {"type": "string", "enum": STATUSES},
                                        "sources": {"type": "array", "items": {"type": "string", "enum": CHANNELS}},
-                                       "domain": {"type": ["string", "null"], "enum": ["personal", "business", None]}}},
+                                       "domain": {"type": ["string", "null"], "enum": ["personal", "business", None]},
+                                       "context": {"type": ["string", "null"]}}},
         "answer_shape": {"type": "string", "enum": ANSWER_SHAPES},
         "expansions": {"type": "array", "items": {"type": "string"}},
     },

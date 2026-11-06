@@ -1,0 +1,170 @@
+"""Contexts (D-044): personal and each job kept apart in one memory — decided by the account a message came through;
+matching and duplicate checks stay within a context; contacts split by email domain; questions narrowed or not;
+archived contexts left out; entries in two contexts linked, never merged."""
+import pytest
+from typer.testing import CliRunner
+
+from kb import contexts
+from kb.cli.main import app
+from kb.connectors import structured
+from kb.content import sources as src_mod
+from kb.extract import resolve as resolve_mod
+from kb.extract import review_split
+from kb.ids import uuid7
+from kb.ingest.raw import RawItem
+from kb.retrieve.retrieve import retrieve
+from kb.schema.models import Participant, Proposal, ProposedEntity, ProposedLink, Resolution
+from kb.services import connectors, context, messages, review
+from kb.services import contexts as svc
+from kb.services.errors import KbError
+from kb.services.ingest import ingest
+from kb.store import nodes
+from kb.store.commit import commit
+from kb.store.layout import KnowledgePaths
+from tests.conftest import NOW, cs, ent
+
+ACME = "email:glen@acme.test"
+
+
+@pytest.fixture
+def world(user, emb):
+    context.set_embedder(emb)
+    e = {"dev": ent("person", "Dev Patel", aliases=["Dev"], attributes={"email": "dev@home.test"}),
+         "me": ent("person", "Glen Thomas", aliases=["me"])}
+    commit(cs(user, entities_upsert=list(e.values())), embedder=emb)
+    return e
+
+
+def _src(user, sid):
+    return src_mod.load(context.ctx(user).cp, sid)
+
+
+def test_the_account_decides_the_context(user, world):
+    kp = KnowledgePaths.for_user(user)
+    work = ingest(user, [RawItem(channel="email", text="Budget review moved to Friday.", account=ACME)])
+    home = ingest(user, [RawItem(channel="email", text="Dinner at Mum's on Sunday.", account="email:glen@gmail.com")])
+    note = ingest(user, [RawItem(text="Remember to renew the passport.")])
+    filed = ingest(user, [RawItem(text="Acme pays expenses within 30 days.", context="acme")])
+    cx = contexts.load(kp)
+    assert cx.get("acme").domains == ["acme.test"] and not cx.get("acme").confirmed       # a company address: a job
+    assert cx.of_source(_src(user, work.items[0].source_id).account) == "acme"
+    assert cx.of_source(_src(user, home.items[0].source_id).account) == "personal"        # a public mail service
+    assert _src(user, note.items[0].source_id).account is None
+    assert _src(user, filed.items[0].source_id).account == "context:acme"
+    assert {t.account: t.context for t in svc.list_contexts(user).to_confirm} == \
+        {ACME: "acme", "email:glen@gmail.com": "personal"}
+    ingest(user, [RawItem(channel="email", text="Second address, same job.", account="email:g.thomas@acme.test")])
+    assert contexts.load(kp).of_source("email:g.thomas@acme.test") == "acme"              # its domain is listed
+    with pytest.raises(KbError, match="no context called 'globex'"):
+        ingest(user, [RawItem(text="x", context="globex")])
+    svc.change_context(user, "acme", name="Acme", confirm=True, from_="2019", to="2021")
+    out = svc.list_contexts(user)
+    assert [t.account for t in out.to_confirm] == ["email:glen@gmail.com"]
+    assert next(x for x in out.contexts if x.id == "acme").model_dump(by_alias=True)["from"] == "2019"
+
+
+def test_people_are_matched_within_the_context(user, world):
+    e = world
+    dev = Participant(name="Dev Patel")
+    work = ingest(user, [RawItem(channel="email", text="Dev Patel joins the Monday call.", author=dev,
+                                 participants=[Participant(name="Glen Thomas")], account=ACME)])
+    seen = {m.entity_id for m in _src(user, work.items[0].source_id).mentions}
+    assert e["dev"].id not in seen and e["me"].id in seen         # personal Dev is not the Acme one; the owner is
+    note = ingest(user, [RawItem(text="Dev Patel is coming for dinner.")])
+    assert e["dev"].id in {m.entity_id for m in _src(user, note.items[0].source_id).mentions}   # the owner's note
+
+
+def test_new_entries_join_the_message_context_and_duplicates_stay_inside(user, world, emb):
+    e = world
+    sid = ingest(user, [RawItem(channel="email", text="Dev Patel starts on the data team.", account=ACME)]
+                 ).items[0].source_id
+    p = Proposal(id=uuid7(), kind="extraction", source_ids=[sid], created_at=NOW,
+                 entities=[ProposedEntity(ref="d", type="person", name="Dev Patel",
+                                          resolution=Resolution(decision="match", matched_id=e["dev"].id))])
+    p, pairs = resolve_mod.resolve(user, p)
+    assert p.entities[0].resolution.decision == "new" and not pairs        # personal Dev not offered as a match
+    assert any(n.rule == "other_context" for n in p.notes)
+    review_split.store(user, p)
+    kp = KnowledgePaths.for_user(user)
+    from kb.services import read
+    devs = [nodes.load_node(kp, m.id) for m in read.find(user, "Dev Patel", "person").matches]
+    assert sorted(str(d.context) for d in devs) == ["None", "acme"]
+    acme_dev = next(d for d in devs if d.context == "acme")
+    with pytest.raises(KbError, match="different contexts"):
+        review.merge(user, e["dev"].id, acme_dev.id)
+    out = svc.same_person(user, e["dev"].id, acme_dev.id, "my friend, and at Acme too")
+    assert out.contexts == ["personal", "acme"]
+    assert svc.same_person(user, acme_dev.id, e["dev"].id).identity_link_id == out.identity_link_id
+    sid2 = ingest(user, [RawItem(channel="email", text="Dev Patel sent the deck.", author=Participant(name="Dev Patel"),
+                                 account=ACME)]).items[0].source_id
+    assert acme_dev.id in {m.entity_id for m in _src(user, sid2).mentions}    # now known in Acme
+
+
+def test_contacts_split_by_email_domain(user, world):
+    svc.change_context(user, None, new=True, name="Acme", domains=["acme.test"])
+    connectors.ingest_contacts(user, [structured.Contact(
+        name="Ana Kim", emails=["ana@gmail.com", "ana.kim@acme.test"], phones=["555-0101"], organization="Acme",
+        title="Engineer", birthday="1990-04-12")], account="iphone")
+    kp = KnowledgePaths.for_user(user)
+    from kb.services import read
+    anas = {str(x.context): x for x in (nodes.load_node(kp, m.id) for m in read.find(user, "Ana Kim", "person").matches)}
+    assert set(anas) == {"None", "acme"}
+    home, work = anas["None"], anas["acme"]
+    assert home.attributes == {"email": "ana@gmail.com", "phone": "555-0101", "birthday": "1990-04-12"}
+    assert work.attributes == {"email": "ana.kim@acme.test", "job": "Engineer"}
+    assert any(l.type == "works_at" for l in work.links) and not any(l.type == "works_at" for l in home.links)
+    links = review._identity_links(context.ctx(user))
+    assert any({x.a_id, x.b_id} == {home.id, work.id} and x.relation == "same_as" and x.status == "confirmed"
+               for x in links)
+
+
+def _plan(q, ctx_=None):
+    return {"question": q, "mentions": [], "ask": {"what": q}, "answer_shape": "list",
+            "constraints": {"context": ctx_} if ctx_ else {}}
+
+
+def test_questions_narrow_to_a_context_and_leave_archived_out(user, world):
+    ingest(user, [RawItem(channel="email", text="The Lisbon offsite is in March.", account=ACME),
+                  RawItem(channel="email", text="Our Lisbon holiday is in June.", account="email:glen@gmail.com")])
+    found = lambda **kw: {r.snippet.replace("<b>", "").replace("</b>", "")[:10]
+                          for r in messages.search_messages(user, "Lisbon", **kw).results}
+    assert found() == {"The Lisbon", "Our Lisbon"}
+    assert found(context="acme") == {"The Lisbon"} and found(context="personal") == {"Our Lisbon"}
+    with pytest.raises(KbError):
+        messages.search_messages(user, "Lisbon", context="globex")
+    m = retrieve(user, _plan("Lisbon", "acme"))
+    assert [p.text[:10] for p in m.passages] == ["The Lisbon"]
+    assert "every context was searched" in " ".join(retrieve(user, _plan("Lisbon", "globex")).warnings)
+
+    svc.change_context(user, "acme", archived=True)
+    assert found() == {"Our Lisbon"}                                        # a past job: out of normal questions
+    assert found(include_archived=True) == {"The Lisbon", "Our Lisbon"}
+    assert found(context="acme") == {"The Lisbon"}                          # unless asked about
+    svc.change_context(user, "acme", archived=False)
+
+    ingest(user, [RawItem(channel="email", text="Lisbon flights are booked.", account="email:glen@acme-corp.test")])
+    assert found(context="acme") == {"The Lisbon"}
+    svc.change_context(user, "acme-corp", join="acme")                     # the same job, another address
+    assert found(context="acme") == {"The Lisbon", "Lisbon fli"}
+
+
+def test_contexts_command(user, world):
+    r = CliRunner().invoke(app, ["contexts", "set", user, "--new", "--name", "Globex", "--domain", "globex.test",
+                                 "--from", "2022"])
+    assert r.exit_code == 0, r.output
+    r = CliRunner().invoke(app, ["contexts", "list", user])
+    assert '"globex"' in r.output and '"from": "2022"' in r.output
+    r = CliRunner().invoke(app, ["contexts", "set", user, "personal", "--archive"])
+    assert r.exit_code == 1 and "cannot be archived" in r.output
+
+
+def test_an_import_file_filed_under_a_context(user, world):
+    from kb.connectors.file import folder
+    svc.change_context(user, None, new=True, name="Acme")
+    folder(user).mkdir(parents=True, exist_ok=True)
+    (folder(user) / "acme.vcf").write_text("BEGIN:VCARD\nVERSION:3.0\nFN:Ana Kim\nEND:VCARD\n")
+    r = CliRunner().invoke(app, ["connectors", "run", user, "vcard", "--scope", "acme.vcf", "--context", "acme"])
+    assert r.exit_code == 0, r.output
+    kp = KnowledgePaths.for_user(user)
+    from kb.services import read
+    assert [nodes.load_node(kp, m.id).context for m in read.find(user, "Ana Kim", "person").matches] == ["acme"]

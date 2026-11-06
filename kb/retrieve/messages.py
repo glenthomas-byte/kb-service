@@ -72,12 +72,13 @@ def _search(c, query_words: str, query_meaning: str, source_ids, filters: dict, 
     return sorted((tuple(v) for v in fused.values()), key=lambda v: (-v[1], v[0].chunk_id))
 
 
-def search(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: bool = False) -> Found:
+def search(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: bool = False, scope=None) -> Found:
     c = ctx(user_id)
     out = Found()
     cst = plan.constraints
     since, until = _bounds(cst.message_time)
-    filters = {"since": since, "until": until, "channels": cst.sources or None, "domain": cst.domain}
+    filters = {"since": since, "until": until, "channels": cst.sources or None, "domain": cst.domain,
+               **(scope.filters() if scope is not None else {})}
     names = [m.name for r in resolved for m in r.matches if m.method != "me" and m.clear]
     query_words = " ".join([plan.question, *plan.expansions, *names, *(r.text for r in resolved if r.text != "me")])
     query_meaning = " ".join([plan.question, *plan.expansions])

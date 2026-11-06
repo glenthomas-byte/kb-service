@@ -58,8 +58,16 @@ def _suspected(c) -> list[IdentityLink]:
             if x.relation == "same_as" and x.status == "suspected"]
 
 
-def resolve(user_id: str, plan: QueryPlan, wide: bool = False) -> list[Resolved]:
-    """wide: keep vague matches even when a clear one exists (the second pass)."""
+def _in_scope(c, scope, eid: str) -> bool:
+    try:
+        return scope.entity_ok(nodes.load_node(c.kp, eid))
+    except nodes.NodeNotFound:
+        return False
+
+
+def resolve(user_id: str, plan: QueryPlan, wide: bool = False, scope=None) -> list[Resolved]:
+    """wide: keep vague matches even when a clear one exists (the second pass). scope (kb.contexts.Scope): only
+    entries of the context asked about, none of an archived one (D-044)."""
     c = ctx(user_id)
     out: list[Resolved] = []
     with trace.step("entity_match", "who or what the question means", mentions=len(plan.mentions)) as st:
@@ -73,6 +81,8 @@ def resolve(user_id: str, plan: QueryPlan, wide: bool = False) -> list[Resolved]
                 out.append(r)
                 continue
             found = read.find(user_id, m.text, m.type, limit=10, use_vectors=True).matches
+            if scope is not None and scope.narrows:
+                found = [x for x in found if _in_scope(c, scope, x.id)]
             first = names.name_key(m.text) + " "
             clear = [x for x in found if x.score >= CLEAR
                      or (m.type is None and x.method in ("exact", "alias", "segment"))
@@ -106,7 +116,7 @@ def resolve(user_id: str, plan: QueryPlan, wide: bool = False) -> list[Resolved]
                             e = nodes.load_node(c.kp, b, follow_merges=False)
                         except nodes.NodeNotFound:
                             continue
-                        if not e.tombstone:
+                        if not e.tombstone and (scope is None or scope.entity_ok(e)):
                             r.matches.append(Match(id=e.id, type=e.type, name=e.name, score=0, method="possibly_same",
                                                    label=(e.summary or e.name)[:80], possibly_same_as=a,
                                                    clear=False))

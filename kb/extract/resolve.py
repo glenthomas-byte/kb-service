@@ -7,8 +7,12 @@ For each entity the AI proposed as new (or only possibly the same as a candidate
     starts the same (Dev / Devin), a first name (Arjun / Arjun Patel), near-spellings, meaning search ≥ 0.80
   4 a new business rule ≥ 0.92 similar in meaning to an existing rule → dedupe as in 3 (prototype finding 7)
 Dedupe verdicts: same with confidence ≥ resolution.auto_merge_ceiling → match; same below it, or unsure → stored as
-new with a suspected identity link (the merge waits for the owner); different → new + not_same_as."""
-from kb import config, trace
+new with a suspected identity link (the merge waits for the owner); different → new + not_same_as.
+
+Contexts (D-044 item 3): only entries of the message's context (and the owner's own entry) are candidates; a
+match the AI made to an entry of another context is undone (stored as new there). The owner's own notes (no
+account) are matched against every context."""
+from kb import config, contexts, trace
 from kb.schema.models import CheckNote, Proposal
 from kb.services.context import ctx, embedder
 from kb.store import names, nodes
@@ -57,12 +61,21 @@ def resolve(user_id: str, p: Proposal) -> tuple[Proposal, list[dict]]:
     pairs: list[dict] = []
     alias_min, vec_min = _cfg("alias_match_min", 0.92), _cfg("vector_candidate_min", 0.80)
     emb = None
+    here = contexts.message_context(c.cp, contexts.load(c.kp), p.source_ids)
+    allow = contexts.matcher(c.kp, here, c.split)
     for pe in p.entities:
+        if pe.resolution.decision == "match" and pe.resolution.matched_id and here is not None:
+            m = _live(c.kp, pe.resolution.matched_id)
+            if m is not None and not allow(m):
+                pe.resolution.decision, pe.resolution.matched_id = "new", None
+                notes.append(CheckNote(item=f"entity {pe.ref}", rule="other_context", action="fixed",
+                                       detail=f"{pe.name!r} matched an entry of another context: kept apart"))
         if pe.resolution.decision == "match" or pe.type == "unclassified":
             continue
         keys = _keys(pe.name, pe.aliases)
         hits = names.lookup_many(c.kp, keys, c.split)
-        exact = list(dict.fromkeys(h.id for k in keys for h in hits.get(names.name_key(k), []) if h.type == pe.type))
+        exact = list(dict.fromkeys(h.id for k in keys for h in hits.get(names.name_key(k), [])
+                                   if h.type == pe.type and allow(h)))
         exact = [i for i in exact if _live(c.kp, i)]
         dotted = len(exact) == 1 and _dotted_same(pe.name, nodes.load_node(c.kp, exact[0]).name)
         if len(exact) == 1 and (dotted or not pe.resolution.candidates):
@@ -99,7 +112,7 @@ def resolve(user_id: str, p: Proposal) -> tuple[Proposal, list[dict]]:
         cands = []
         for i, why in close.items():
             e = _live(c.kp, i)
-            if e is None or e.type != pe.type:
+            if e is None or e.type != pe.type or not allow(e):
                 continue
             cands.append(i)
             pairs.append({"pair_id": f"{pe.ref}|{i}", "ref": pe.ref, "candidate_id": i, "why": why})

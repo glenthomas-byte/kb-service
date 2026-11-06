@@ -101,8 +101,8 @@ def _decided_pairs(kp: KnowledgePaths) -> dict:
     out = {}
     for f in (d.glob("*.json") if d.exists() else []):
         il = files.read_json(f, IdentityLink)
-        if il.relation == "not_same_as" or il.status == "suspected":
-            out[frozenset((il.a_id, il.b_id))] = il.relation
+        if il.relation == "not_same_as" or il.status in ("suspected", "confirmed"):
+            out[frozenset((il.a_id, il.b_id))] = il.relation if il.status != "suspected" else "suspected"
     return out
 
 
@@ -165,9 +165,13 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
     idents: list[IdentityLink] = []
     conflicts = False
     out = Applied(cs=CommitSet(user_id=user_id, reason=p.id, by=by), source_ids=list(p.source_ids))
+    from kb import contexts
     from kb.services.context import ctx
-    split = ctx(user_id).split
+    c = ctx(user_id)
+    split = c.split
     decided = _decided_pairs(kp)
+    cx = contexts.load(kp)
+    here = contexts.message_context(c.cp, cx, p.source_ids)          # D-044: new entries join this context
     for pe in p.entities:
         d = pe.resolution.decision
         if d == "merge_candidate":
@@ -180,6 +184,7 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
                               "approve the type with schema_propose first, or edit the type")
             sure = {k: v for k, v in pe.attributes.items() if k not in pe.claim_attributes}
             e = Entity(id=uuid7(), type=t, name=pe.name, aliases=[], attributes=sure,
+                       context=contexts.stored(cx, pe.context or here),
                        schema_version=schema.schema_version, created_at=now, updated_at=now, provenance=[prov()])
             e.aliases = _check_aliases(kp, split, e, [a for a in dict.fromkeys(pe.aliases) if a != pe.name], idents,
                                        decided, out, now)
@@ -264,6 +269,14 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
         out.ref_ids[pe.ref] = e.id
         if d == "new" or e.updated_at == now:
             upserts[e.id] = e
+
+    for pe in p.entities:                             # the same person in another context: linked, not merged
+        if pe.same_as_ref and pe.same_as_ref in refmap and refmap[pe.same_as_ref].id != refmap[pe.ref].id:
+            pair = (refmap[pe.same_as_ref].id, refmap[pe.ref].id)
+            if decided.get(frozenset(pair)) != "not_same_as":
+                idents.append(IdentityLink(id=uuid7(), a_id=pair[0], b_id=pair[1], relation="same_as", confidence=1.0,
+                                           status="confirmed", reason="one contact, emails in two contexts",
+                                           created_at=now, decided_at=now))
 
     def resolve(ref: str) -> Entity:
         if ref in refmap:

@@ -143,6 +143,7 @@ class Entity(Model):
     encounter_summary: list[EncounterSummary] = []
     tombstone: bool = False
     merged_into: Id | None = None
+    context: str | None = None                # the context it first appeared in (D-044); none → the default
     schema_version: str
     created_at: Timestamp
     updated_at: Timestamp
@@ -224,6 +225,8 @@ class Source(Model):
     author_weight: float = 1.0
     participants: list[Participant] = []      # people on the message (headers, attendees, thread members)
     external_id: str | None = None            # id in the origin system (Slack ts, email Message-ID) for dedupe
+    account: str | None = None                # "<channel>:<account>" it came through, or "context:<id>"; its
+                                              # context is looked up from this (D-044), none → the default
     ingested_at: Timestamp | None = None      # when it reached the inbox (received_at can be years earlier)
     mentions: list[SourceMention] = []        # known entities involved; truth for the mentions index (D-020)
     text: str
@@ -273,6 +276,8 @@ class ProposedEntity(Model):
     resolution: Resolution
     attribute_evidence: dict[str, str] = {}    # detail → the quote that states it
     claim_attributes: list[str] = []           # details without a verifiable quote: stored as claims (Phase 4.4)
+    context: str | None = None                 # a new entry's context, if not the message's (contacts, D-044 2)
+    same_as_ref: str | None = None             # the same person as this ref, in another context: linked, not merged
 
 
 class ProposedLink(Model):

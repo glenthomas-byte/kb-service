@@ -566,7 +566,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 
 ## D-044 — Contexts: personal and each job kept apart in one memory
 
-**Status:** accepted (design), to build before real email or contacts are imported · **Date:** 2026-11-04 ·
+**Status:** accepted (design); built 2026-11-06 (choices made while building: D-046) · **Date:** 2026-11-04 ·
 **Plan:** with A.8
 
 The owner's personal data is permanent, but they have had many jobs; people and mail from different jobs must not be
@@ -662,3 +662,33 @@ costs more than it narrows. When they are in more than `retrieval.restrict_max` 
 searched instead (with a note); the question words and names still find the right passages. 6.4 s → 0.38 s. The
 benchmark's question test asked about random people only, which is why it did not show.
 
+## D-046 — Contexts (D-044): choices made while building
+
+**Status:** built 2026-11-06, owner to review (each item) · **Date:** 2026-11-06 · **Plan:** with A.8
+
+1. **Where a new account goes until the owner answers.** A company email address (glen@acme.com) gets a context
+   of its own, its domain listed under it; a Slack workspace too. A public mail address (gmail, iCloud …), a
+   calendar, an import file and a Zoom account go to personal. Every new account is listed once under
+   `to_confirm` (contexts tool, `kb contexts list`). First built as "every new account gets a context of its own";
+   changed because an iPhone contacts file or a gmail address would then have matched none of the personal
+   people until the owner answered.
+2. **The owner's own notes match in every context.** A note typed by the owner (no account) may name anyone, from
+   any job; new entries it makes go to personal. A note can be filed under a context (`context: acme`), and an
+   import run can be too (`run_connector … context`), which also files later runs of the same file there.
+3. **The owner's own entry ("me") is in every context.**
+4. **Entries keep the context they were made in.** Moving an account moves its messages (the context is looked
+   up from the account, nothing rewritten); entries already made stay where they are. Joining a context into
+   another moves everything (its id then stands for the other).
+5. **Two entries in different contexts are linked with `same_person`**, never merged (`merge` refuses and says
+   so). Each keeps its own facts; a question about one also brings the other's meetings and calls.
+6. **Contacts:** each email's domain decides its context, else the address book's (`account`, e.g. iphone → its
+   context, personal by default). One entry per context, linked as the same person; the phone, birthday and note
+   go on the entry in the address book's context, the organisation and title on the work one.
+7. **Archived contexts** are left out of questions and searches unless asked about by name or
+   `include_archived`. The default (personal) cannot be archived.
+8. **Questions:** `constraints.context` in the breakdown ("at Acme", "personal only"); the contexts are listed in
+   query_schema. An unknown one is ignored with a warning (every context searched).
+9. **The word index now records each message's account**; the index layout changed (version 3), so each user's
+   indexes are rebuilt once (`kb rebuild <user>`).
+10. Not built yet: erasing a whole context at once (each entry can be erased, D-040 item 1); contexts on the web
+    pages (the overview counts accounts to confirm; the tools and `kb contexts` work).

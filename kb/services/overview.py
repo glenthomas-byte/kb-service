@@ -105,8 +105,17 @@ class OverviewOut(BaseModel):
     jobs: dict[str, dict]
     backups: dict[str, Any]
     connectors: dict[str, Any]               # available, configured {name: {scopes, every_minutes}}, last_runs
+    contexts: dict[str, Any] = {}            # live, archived, new accounts to confirm (D-044)
     schema_version: str
     encryption_warning: str | None = None     # the data folder not on an encrypted volume (plan 13.6)
+
+
+def _contexts(c) -> dict[str, Any]:
+    from kb import contexts
+    cx = contexts.load(c.kp)
+    live = cx.live()
+    return {"live": [x.id for x in live if not x.archived], "archived": [x.id for x in live if x.archived],
+            "to_confirm": len(cx.to_confirm)}
 
 
 def overview(user_id: str) -> OverviewOut:
@@ -138,5 +147,6 @@ def overview(user_id: str) -> OverviewOut:
         backups={"count": len(bks), "latest": bks[-1].name if bks else None},
         connectors={"available": connectors_mod.names(), "configured": connectors_mod.settings(c.cp),
                     "last_runs": last_runs},
+        contexts=_contexts(c),
         schema_version=c.schema.schema_version,
         encryption_warning=encryption.warning(str(config.users_root())))

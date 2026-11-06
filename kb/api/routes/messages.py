@@ -29,10 +29,15 @@ def search_messages(query: str | None = Query(None, max_length=1000, description
                     domain: str | None = Query(None, description="e.g. personal, business, family"),
                     tiers: list[messages.Tier] | None = Query(None, description="inbox (new), staged (sorted, kept), "
                                                                                 "archive (processed); default all"),
-                    limit: int = Query(10, ge=1, le=50), user: str = Depends(current_user)):
+                    limit: int = Query(10, ge=1, le=50),
+                    context: str | None = Query(None, max_length=40,
+                                                description="only this context (personal, a job: see contexts)"),
+                    include_archived: bool = Query(False, description="also archived contexts (left out by default)"),
+                    user: str = Depends(current_user)):
     """Give a query, an entity, or both. Keyword and meaning matches are combined; each result says how it matched
     and has a snippet. With only an entity, its messages come newest first. Use get_source for the whole message."""
-    return messages.search_messages(user, query, entity, since, until, channels, domain, tiers, limit)
+    return messages.search_messages(user, query, entity, since, until, channels, domain, tiers, limit, context,
+                                    include_archived)
 
 
 @router.get("/messages/{id}", operation_id="get_source", response_model=messages.SourceOut, openapi_extra=RO,

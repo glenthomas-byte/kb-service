@@ -2,7 +2,7 @@
 and pull runs."""
 from pydantic import BaseModel, Field
 
-from kb import timeutil
+from kb import contexts, timeutil
 from kb.connectors import base
 from kb.connectors import slack as slack_mod
 from kb.services.context import ctx
@@ -21,7 +21,7 @@ class SlackIngestOut(BaseModel):
 
 
 def ingest_slack(user_id: str, channel_id: str, channel_name: str,
-                 threads: list[slack_mod.SlackThread]) -> SlackIngestOut:
+                 threads: list[slack_mod.SlackThread], workspace: str | None = None) -> SlackIngestOut:
     ctx(user_id)
     if len(threads) > slack_mod.THREADS_MAX:
         raise KbError("validation", f"at most {slack_mod.THREADS_MAX} threads per call", "send several calls")
@@ -29,11 +29,19 @@ def ingest_slack(user_id: str, channel_id: str, channel_name: str,
     if n > slack_mod.MESSAGES_MAX:
         raise KbError("validation", f"at most {slack_mod.MESSAGES_MAX} messages per call ({n} sent)",
                       "send several calls, oldest first")
-    return SlackIngestOut(**slack_mod.push(user_id, channel_id, channel_name, threads))
+    return SlackIngestOut(**slack_mod.push(user_id, channel_id, channel_name, threads,
+                                           account=contexts.account_key("slack", workspace)))
 
 
-def run_connector(user_id: str, name: str, scope: str) -> base.RunOut:
-    ctx(user_id)
+def run_connector(user_id: str, name: str, scope: str, context: str | None = None) -> base.RunOut:
+    """context: file what this source brings under that context (D-044; e.g. an export from a past job's mail);
+    later runs of the same source follow it. Without it, a source not seen before goes to the default."""
+    c = ctx(user_id)
+    if context:
+        try:
+            contexts.change(c.kp, context.strip().lower(), accounts=[base.cursor_key(name, scope)])
+        except ValueError as e:
+            raise KbError("validation", str(e), "ids are in contexts") from None
     return base.run(user_id, name, scope)
 
 
@@ -52,25 +60,29 @@ def ingest_email(user_id: str, account: str, messages: list) -> StructuredIngest
     from kb.connectors import structured
     ctx(user_id)
     latest = max(timeutil.iso(m.date) for m in messages)
-    return StructuredIngestOut(**structured.store(user_id, "email", messages, f"email:{account}", latest))
+    key = contexts.account_key("email", account)
+    return StructuredIngestOut(**structured.store(user_id, "email", messages, key, latest, account=key))
 
 
 def ingest_calendar(user_id: str, calendar: str, events: list) -> StructuredIngestOut:
     from kb.connectors import structured
     ctx(user_id)
-    return StructuredIngestOut(**structured.store(user_id, "calendar", events, f"calendar:{calendar}",
-                                                  timeutil.iso(timeutil.now_utc())))
+    key = contexts.account_key("calendar", calendar)
+    return StructuredIngestOut(**structured.store(user_id, "calendar", events, key,
+                                                  timeutil.iso(timeutil.now_utc()), account=key))
 
 
-def ingest_transcript(user_id: str, transcript) -> StructuredIngestOut:
+def ingest_transcript(user_id: str, transcript, account: str | None = None) -> StructuredIngestOut:
     from kb.connectors import structured
     ctx(user_id)
     return StructuredIngestOut(**structured.store(user_id, "transcript", [transcript], "zoom",
-                                                  timeutil.iso(transcript.started_at)))
+                                                  timeutil.iso(transcript.started_at),
+                                                  account=contexts.account_key("zoom", account)))
 
 
-def ingest_contacts(user_id: str, contacts: list) -> StructuredIngestOut:
+def ingest_contacts(user_id: str, contacts: list, account: str | None = None) -> StructuredIngestOut:
     from kb.connectors import structured
     ctx(user_id)
     return StructuredIngestOut(**structured.store(user_id, "contacts", contacts, "contacts",
-                                                  timeutil.iso(timeutil.now_utc())))
+                                                  timeutil.iso(timeutil.now_utc()),
+                                                  account=contexts.account_key("contacts", account)))

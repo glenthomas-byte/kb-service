@@ -147,6 +147,21 @@ kb connectors run <user> vcard --scope contacts.vcf      # contacts: import prop
 ```
 (or the `run_connector` tool; a schedule in `content/connectors.json` lets the sweep continue a long backfill).
 
+## Contexts: personal and each job apart (D-044, D-046)
+Each message's context comes from the account it came through. A company address (glen@acme.com) or a Slack
+workspace seen for the first time gets a context of its own; anything else (gmail, a calendar, an import file)
+goes to personal. New accounts wait in `kb contexts list <user>` (or the `contexts` tool) for your word once.
+People are matched and checked for duplicates only within their context; the same person in two contexts is
+linked (`same_person`), never merged. Questions cover every context unless narrowed ("at Acme").
+```
+kb contexts set <user> acme --name Acme --from 2019 --to 2021 --confirm   # name and dates
+kb contexts set <user> acme-corp --join acme              # a second address of the same job
+kb contexts set <user> personal --account email:glen@icloud.com           # an account belongs elsewhere
+kb contexts set <user> --new --name Globex --domain globex.com            # before importing its mail
+kb contexts set <user> acme --archive                     # a past job: out of normal questions
+kb connectors run <user> mbox --scope acme.mbox --context acme            # an export filed under a job
+```
+
 ## Server AI (Phase 12, optional)
 By default your own AI does the thinking steps (next_tasks). To let the server do some of them, install
 `pip install -e .[server-ai]` (Anthropic) or set `GROQ_API_KEY` (Groq), then in `config.yaml`:

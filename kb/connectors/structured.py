@@ -184,12 +184,13 @@ def build_calendar_index(kp, events) -> None:
     files.write_json(kp.indexes / "calendar.json", dict(sorted(out.items())))
 
 
-def _people(c, author: Participant | None, participants: list[Participant]) -> list[str]:
-    from kb.ingest.mentions import from_participants
+def _people(c, sid: str) -> list[str]:
+    """The owner and the known people on the stored message (matched at ingest within its context, D-044)."""
+    from kb.content import sources as src_mod
     from kb.retrieve.resolve import _me
-    found, _ = from_participants(c.kp, author, participants, c.split)
     me = _me(c)
-    return list(dict.fromkeys([*([me.id] if me else []), *(m.entity_id for m in found)]))
+    found = [m.entity_id for m in src_mod.load(c.cp, sid).mentions if m.how in ("author", "participant")]
+    return list(dict.fromkeys([*([me.id] if me else []), *found]))
 
 
 def calendar_events(user_id: str, pairs: list[tuple[CalendarEvent, str]]) -> list[str]:
@@ -220,7 +221,7 @@ def calendar_events(user_id: str, pairs: list[tuple[CalendarEvent, str]]) -> lis
                   .astimezone(timezone.utc) > now else "happened")
         ev = Event(id=eid, kind=kind, occurred_on=day, title=(e.title or None) and e.title[:200], at=None if e.all_day
                    else _time(e.start), ends_on=_day(e.end) if e.end is not None and _day(e.end) != day else None,
-                   participants=_people(c, e.organizer, e.attendees), status=status,
+                   participants=_people(c, sid), status=status,
                    attributes={"calendar_uid": e.uid, **({"location": e.location} if e.location else {})},
                    provenance=Provenance(source_id=sid, recorded_at=now, recorded_by="import",
                                          evidence=(e.title or "calendar event")[:300]))
@@ -272,7 +273,7 @@ def call_event(user_id: str, t: CallTranscript, sid: str) -> str:
     eid = str(uuid.uuid5(_NS, f"{user_id}/call/{t.call_id}"))
     ev = Event(id=eid, kind="call", occurred_on=timeutil.local_date(t.started_at).isoformat(),
                at=_time(t.started_at), title=(t.title or None) and t.title[:200],
-               participants=_people(c, None, transcript_items(t)[0].participants), status="happened",
+               participants=_people(c, sid), status="happened",
                attributes={"call_id": t.call_id, **({"minutes": round(t.duration_minutes)} if t.duration_minutes
                                                     else {})},
                provenance=Provenance(source_id=sid, recorded_at=timeutil.now_utc(), recorded_by="import",
@@ -296,15 +297,29 @@ def contact_items(k: Contact) -> list[RawItem]:
 
 def contact_proposal(user_id: str, k: Contact, sid: str):
     """An import proposal: the person (matched when a known person has the same email, else new — review flags a
-    name that is taken) and works_at their organisation (matched by name, else new)."""
+    name that is taken) and works_at their organisation (matched by name, else new).
+
+    Contexts (D-044 item 2): each email's domain decides its context (acme.com → the Acme job), else the address
+    book's; a contact with emails in several contexts becomes one entry in each, linked as the same person. The
+    phone, birthday and note go on the entry in the address book's context (or the first); the organisation and
+    title on the entry of the first email outside it (a work address), else the same one. Matching stays within
+    each context."""
+    from kb import contexts
+    from kb.content import sources as src_mod
     from kb.ids import uuid7
     from kb.schema.models import Proposal, ProposedEntity, ProposedLink, Resolution
     from kb.store import names as names_mod
     from kb.store import nodes
     c = ctx(user_id)
+    cx = contexts.load(c.kp)
+    try:
+        home = cx.of_source(src_mod.load(c.cp, sid).account)
+    except KeyError:
+        home = cx.default
 
-    def match(text: str, types: set[str], email: str | None = None) -> str | None:
-        hits = {h.id for h in names_mod.lookup(c.kp, text, types, c.split)}
+    def match(text: str, types: set[str], here: str, email: str | None = None) -> str | None:
+        allow = contexts.matcher(c.kp, here, c.split)
+        hits = {h.id for h in names_mod.lookup(c.kp, text, types, c.split) if allow(h)}
         if email:
             for h in list(hits):
                 try:
@@ -314,21 +329,37 @@ def contact_proposal(user_id: str, k: Contact, sid: str):
                     pass
             return None
         return hits.pop() if len(hits) == 1 else None
-    attrs = {k2: v for k2, v in (("email", k.emails[0] if k.emails else None),
-                                 ("phone", k.phones[0] if k.phones else None), ("birthday", k.birthday),
-                                 ("job", k.title), ("notes", k.note)) if v}
-    pid = match(k.name, {"person"}, k.emails[0] if k.emails else None)
-    quotes = {"email": f"email: {', '.join(k.emails)}", "phone": f"phone: {', '.join(k.phones)}",
-              "birthday": f"birthday: {k.birthday}", "job": f"title: {k.title}", "notes": f"note: {k.note}"}
-    person = ProposedEntity(ref="p", type="person", name=k.name, aliases=k.nicknames, attributes=attrs,
-                            attribute_evidence={a: quotes[a] for a in attrs}, resolution=Resolution(decision="match", matched_id=pid) if pid else Resolution(decision="new"))
-    ents, links = [person], []
+
+    groups: dict[str, list[str]] = {}
+    for em in k.emails:
+        groups.setdefault(cx.for_email(em) or home, []).append(em)
+    order = list(groups) or [home]
+    personal = home if home in order else order[0]
+    work = next((x for x in order if x != home), personal)
+    ents, links = [], []
+    for i, here in enumerate(order):
+        mine = groups.get(here, [])
+        attrs = {k2: v for k2, v in (("email", mine[0] if mine else None),
+                                     ("phone", k.phones[0] if k.phones and here == personal else None),
+                                     ("birthday", k.birthday if here == personal else None),
+                                     ("job", k.title if here == work else None),
+                                     ("notes", k.note if here == personal else None)) if v}
+        quotes = {"email": f"email: {', '.join(k.emails)}", "phone": f"phone: {', '.join(k.phones)}",
+                  "birthday": f"birthday: {k.birthday}", "job": f"title: {k.title}", "notes": f"note: {k.note}"}
+        ref = "p" if i == 0 else f"p{i + 1}"
+        pid = match(k.name, {"person"}, here, mine[0] if mine else None)
+        ents.append(ProposedEntity(
+            ref=ref, type="person", name=k.name, aliases=k.nicknames, attributes=attrs,
+            attribute_evidence={a: quotes[a] for a in attrs}, context=here,
+            same_as_ref="p" if i else None,
+            resolution=Resolution(decision="match", matched_id=pid) if pid else Resolution(decision="new")))
     if k.organization:
-        oid = match(k.organization, {"organization"})
-        ents.append(ProposedEntity(ref="o", type="organization", name=k.organization,
+        pref = ents[order.index(work)].ref
+        oid = match(k.organization, {"organization"}, work)
+        ents.append(ProposedEntity(ref="o", type="organization", name=k.organization, context=work,
                                    resolution=Resolution(decision="match", matched_id=oid) if oid
                                    else Resolution(decision="new")))
-        links.append(ProposedLink(from_ref="p", type="works_at", to_ref="o", confidence=0.9,
+        links.append(ProposedLink(from_ref=pref, type="works_at", to_ref="o", confidence=0.9,
                                   attributes={"title": k.title} if k.title else {},
                                   evidence=f"organization: {k.organization}"[:300]))
     return Proposal(id=uuid7(), kind="import", origin="import", source_ids=[sid], created_at=timeutil.now_utc(),
@@ -336,7 +367,8 @@ def contact_proposal(user_id: str, k: Contact, sid: str):
 
 
 # ---------------------------------------------------------------- the push tools and the importers' second step
-def store(user_id: str, kind: str, objs: list, key: str, cursor: str | None = None) -> dict:
+def store(user_id: str, kind: str, objs: list, key: str, cursor: str | None = None,
+          account: str | None = None) -> dict:
     """Store `objs` (EmailMessage | CalendarEvent | CallTranscript | Contact), do what follows from each, and save
     the client's cursor (never moved backwards: ISO times compare as text)."""
     from kb.connectors import base
@@ -344,7 +376,7 @@ def store(user_id: str, kind: str, objs: list, key: str, cursor: str | None = No
                 "contacts": contact_items}[kind]
     groups = [to_items(o) for o in objs]
     flat = [it for g in groups for it in g]
-    out = base.push(user_id, key, flat, cursor, never_back=True)
+    out = base.push(user_id, key, flat, cursor, never_back=True, account=account)
     out.update(after(user_id, kind, objs, groups, out["items"]))
     return out
 

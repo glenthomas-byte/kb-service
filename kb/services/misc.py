@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from kb import config, timeutil
+from kb import config, contexts, timeutil
 from kb.content import sources as src_mod
 from kb.content.store import ContentCommitSet, commit_content
 from kb.ids import uuid7
@@ -78,7 +78,8 @@ def query_schema(user_id: str) -> dict[str, Any]:
             "have been true in the period); message_time = only when asking what was SAID or WRITTEN at a time; "
             "as_of = what was true and known on that date; status current / ended / any. Dates ISO, partial allowed "
             "(2026, 2026-06). expansions: other words for the key terms (kid → child, son, daughter) — they help "
-            "the message search."),
+            "the message search. constraints.context: one of contexts when the question is limited to it ('at "
+            "Acme', 'personal only'), else null (every context)."),
         "json_schema": qp.QueryPlan.model_json_schema(by_alias=True),
         "entity_types": {n: d.get("attributes", {}) for n, d in c.schema.entity_types.items() if not d.get("reserved")},
         "link_types": {n: {"from": d["from"], "to": d["to"], "attributes": d.get("attributes", {})}
@@ -86,6 +87,9 @@ def query_schema(user_id: str) -> dict[str, Any]:
         "synonyms": c.schema.synonyms,
         "event_kinds": {n: d.get("description", "") for n, d in c.schema.event_kinds.items() if not d.get("reserved")},
         "domains": list(dict.fromkeys(domains)),
+        "contexts": [{"id": x.id, "name": x.name, **({"from": str(x.from_)} if x.from_ else {}),
+                      **({"to": str(x.to)} if x.to else {}), **({"archived": True} if x.archived else {})}
+                     for x in contexts.load(c.kp).live()],
         "channels": qp.CHANNELS,
         "answer_shapes": qp.ANSWER_SHAPES, "statuses": qp.STATUSES,
         "examples": qp.EXAMPLES,

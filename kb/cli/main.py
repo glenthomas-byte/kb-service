@@ -231,6 +231,42 @@ def jobs_status_cmd(user_id: str):
     print(json.dumps(registry.status(user_id), indent=2))
 
 
+contexts_app = typer.Typer(no_args_is_help=True, help="Contexts: personal and each job kept apart (D-044)")
+app.add_typer(contexts_app, name="contexts")
+
+
+@contexts_app.command("list")
+def contexts_list_cmd(user_id: str):
+    """Every context with its accounts and domains, and the new accounts waiting for your word."""
+    from kb.services.contexts import list_contexts
+    print(list_contexts(user_id).model_dump_json(indent=2, by_alias=True))
+
+
+@contexts_app.command("set")
+def contexts_set_cmd(user_id: str, context: str = typer.Argument(None, help="its id (leave out with --new)"),
+                     new: bool = typer.Option(False, "--new", help="add a context"),
+                     name: str = typer.Option(None, "--name"),
+                     confirm: bool = typer.Option(False, "--confirm", help="it is right as it is"),
+                     join: str = typer.Option(None, "--join", help="it is part of this other context"),
+                     account: list[str] = typer.Option([], "--account", help="move this account to it, "
+                                                                            "e.g. email:glen@acme.com"),
+                     domain: list[str] = typer.Option([], "--domain", help="an email domain of it, e.g. acme.com"),
+                     from_: str = typer.Option(None, "--from", help="when it began, e.g. 2019"),
+                     to: str = typer.Option(None, "--to", help="when it ended"),
+                     archive: bool = typer.Option(None, "--archive/--unarchive",
+                                                  help="leave it out of normal questions, or bring it back")):
+    """Add or change a context."""
+    from kb.services.contexts import change_context
+    from kb.services.errors import KbError
+    try:
+        out = change_context(user_id, context, new=new, name=name, confirm=confirm or None, archived=archive,
+                             accounts=account, domains=domain, from_=from_, to=to, join=join)
+    except KbError as e:
+        print(f"error: {e}", file=sys.stderr)
+        raise typer.Exit(1)
+    print(out.model_dump_json(indent=2, by_alias=True))
+
+
 @app.command("erase")
 def erase_cmd(user_id: str, entry: str = typer.Option(None, "--entry", help="an entry id"),
               message: str = typer.Option(None, "--message", help="a message (source) id"),
@@ -419,13 +455,14 @@ app.add_typer(connectors_app, name="connectors")
 
 
 @connectors_app.command("run")
-def connectors_run_cmd(user_id: str, name: str, scope: str = typer.Option(..., "--scope"), embedder: str = EmbedOpt):
+def connectors_run_cmd(user_id: str, name: str, scope: str = typer.Option(..., "--scope"),
+                       context_: str = typer.Option(None, "--context", help="file it under this context (D-044)"),
+                       embedder: str = EmbedOpt):
     """Pull now, continuing from the saved position."""
-    from kb.connectors import base
-    from kb.services import context
+    from kb.services import connectors, context
     if embedder:
         context.set_embedder(_emb(embedder))
-    print(base.run(user_id, name, scope).model_dump_json(indent=2))
+    print(connectors.run_connector(user_id, name, scope, context_).model_dump_json(indent=2))
 
 
 tasks_app = typer.Typer(no_args_is_help=True, help="AI tasks")

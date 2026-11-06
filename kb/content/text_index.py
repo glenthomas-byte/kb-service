@@ -17,10 +17,11 @@ import tantivy
 from kb import timeutil
 from kb.logging import get_logger
 from kb.content.chunks import passages
+from kb.contexts import NO_ACCOUNT
 from kb.schema.models import Source
 
 log = get_logger(__name__)
-LAYOUT_VERSION = "2"               # bump when the schema or the analyser changes
+LAYOUT_VERSION = "3"               # bump when the schema or the analyser changes
 ANALYZER = "kb_en"
 QUESTION_WORDS = ["what", "who", "whom", "whose", "when", "where", "which", "why", "how", "s", "did", "does", "do",
                   "done", "can", "could", "would", "should", "tell", "know", "anything", "something", "about", "me",
@@ -47,7 +48,7 @@ class TextHit:
 
 def _schema() -> tantivy.Schema:
     sb = tantivy.SchemaBuilder()
-    for f in ("chunk_id", "source_id", "channel", "domain", "tier", "entity_ids"):
+    for f in ("chunk_id", "source_id", "channel", "domain", "tier", "entity_ids", "account"):
         sb.add_text_field(f, stored=True, tokenizer_name="raw")
     sb.add_text_field("text", stored=True, tokenizer_name=ANALYZER)          # BM25 over analysed words
     sb.add_date_field("received_at", stored=True, indexed=True, fast=True)
@@ -88,6 +89,7 @@ def documents(s: Source) -> list[dict]:
     for c in passages(s):
         out.append({"chunk_id": c.chunk_id, "source_id": s.id, "text": c.text, "channel": s.channel.lower(),
                     "domain": domain_of(s), "tier": s.tier, "entity_ids": sorted({*ents, *c.node_ids}),
+                    "account": s.account or NO_ACCOUNT,
                     "received_at": timeutil.to_utc(s.received_at)})
     return out
 
@@ -126,7 +128,8 @@ class TextIndex:
         return n
 
     # ------------------------------------------------------------ reads
-    def _filters(self, since, until, channels, domain, source_ids, entity_ids, tiers, chunk_ids=None) -> list:
+    def _filters(self, since, until, channels, domain, source_ids, entity_ids, tiers, chunk_ids=None,
+                 accounts=None) -> list:
         T = tantivy.Query
         out = []
         if since or until:
@@ -135,8 +138,8 @@ class TextIndex:
                                      timeutil.to_utc(until) if until else None))
         for field, values in (("channel", [c.lower() for c in channels or []]), ("source_id", source_ids),
                               ("entity_ids", entity_ids), ("tier", tiers), ("domain", [domain] if domain else []),
-                              ("chunk_id", chunk_ids)):
-            if values is not None and field in ("source_id", "chunk_id", "entity_ids") and len(values) == 0:
+                              ("chunk_id", chunk_ids), ("account", accounts)):
+            if values is not None and field in ("source_id", "chunk_id", "entity_ids", "account") and len(values) == 0:
                 out.append(T.empty_query())                       # an explicit empty list matches nothing
             elif values:
                 out.append(T.term_set_query(self.schema, field, list(values)))
@@ -151,11 +154,13 @@ class TextIndex:
     def search(self, query: str | None, since: datetime | None = None, until: datetime | None = None,
                channels: list[str] | None = None, domain: str | None = None, source_ids: list[str] | None = None,
                entity_ids: list[str] | None = None, tiers: list[str] | None = None, limit: int = 20,
-               chunk_ids: list[str] | None = None) -> list[TextHit]:
+               chunk_ids: list[str] | None = None, accounts: list[str] | None = None,
+               not_accounts: list[str] | None = None) -> list[TextHit]:
         """Best-matching passages for the words in `query` (BM25), filters applied before ranking. With no query,
-        every passage passing the filters, newest first."""
+        every passage passing the filters, newest first. accounts / not_accounts: messages that came through (or
+        not through) these accounts — a context's, D-044."""
         self.ix.reload()
-        filters = self._filters(since, until, channels, domain, source_ids, entity_ids, tiers, chunk_ids)
+        filters = self._filters(since, until, channels, domain, source_ids, entity_ids, tiers, chunk_ids, accounts)
         text_q = self.ix.parse_query_lenient(query, ["text"])[0] if query and query.strip() else None
         must = ([text_q] if text_q else []) + filters
         T = tantivy.Query
@@ -165,6 +170,9 @@ class TextIndex:
             q = must[0]
         else:
             q = T.boolean_query([(tantivy.Occur.Must, x) for x in must])
+        if not_accounts:
+            q = T.boolean_query([(tantivy.Occur.Must, q), (tantivy.Occur.MustNot,
+                                                            T.term_set_query(self.schema, "account", not_accounts))])
         searcher = self.ix.searcher()
         if text_q is None:
             res = searcher.search(q, limit, order_by_field="received_at")

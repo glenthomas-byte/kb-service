@@ -757,6 +757,12 @@ def merge(user_id: str, keep_id: str, drop_id: str, reason: str | None = None, b
                           f"it points to {e.merged_into}" if e.merged_into else None)
     if keep.type != drop.type:
         raise KbError("conflict", f"cannot merge a {drop.type} into a {keep.type}", "change the type first (Phase 9)")
+    from kb import contexts
+    cx = contexts.load(c.kp)
+    if contexts.entity_context(cx, keep) != contexts.entity_context(cx, drop):         # D-044 item 3
+        raise KbError("conflict", f"{keep.name} and {drop.name} are in different contexts "
+                      f"({contexts.entity_context(cx, keep)}, {contexts.entity_context(cx, drop)})",
+                      "entries in two contexts are linked, not merged: use same_person")
     now = timeutil.now_utc()
     pid = uuid7()
     detach, upsert = [], []

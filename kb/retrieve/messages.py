@@ -2,7 +2,8 @@
 
 Words + meaning over the Phase 3 indexes for the question, its expansions and the names of the things found,
 inside message_time / sources / domain. First only the messages involving the things asked about (mentions index);
-all messages when that gives fewer than `retrieval.widen_below` passages. The fused top `rerank_pool` are re-ranked
+all messages when that gives fewer than `retrieval.widen_below` passages, or when they are in more than
+`retrieval.restrict_max` messages (a busy entry such as the owner: the filter would cost more than it narrows). The fused top `rerank_pool` are re-ranked
 by the local cross-encoder → top `passages`. Passages from messages not processed yet (inbox / staged) are marked."""
 from pydantic import BaseModel, Field
 
@@ -87,11 +88,14 @@ def search(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
             m.method == "possibly_same" and m.possibly_same_as in clear))]   # a loose match's twin never narrows
         restricted = None
         if ids and not wide:
-            restricted = []
+            seen_ids: dict[str, None] = {}
             for i in dict.fromkeys(ids):
                 for row in mentions_mod.sources(c.cp, i, since, until, cst.sources or None):
-                    if row["source_id"] not in restricted:
-                        restricted.append(row["source_id"])
+                    seen_ids.setdefault(row["source_id"])
+            restricted = list(seen_ids)
+            if len(restricted) > _cfg("restrict_max", 2000):     # a busy entry (the owner): the filter would cost
+                out.notes.append(f"the things asked about are in {len(restricted)} messages: searched all messages")
+                restricted = None                                  # more than it narrows
         cands = _search(c, query_words, query_meaning, restricted, filters, CANDIDATES) if restricted != [] else []
         if restricted is not None and len(cands) < _cfg("widen_below", 3):
             out.widened = True

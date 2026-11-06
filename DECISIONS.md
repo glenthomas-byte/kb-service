@@ -632,6 +632,8 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
    of that relation are given. At most 30.
    **Owner 2026-11-04: kept** — reasoning always on; results not stored (they can depend on other entries' facts
    that change independently). Measure the cost on the 100k copy; limit it if over ~50 ms a question.
+   *Measured 2026-11-05 on the 100k copy (family and place chains added):* + 9 ms for place chains, nothing
+   measurable for family or for the busiest entry — no limit needed. The measurement found D-045.
 3. Built rules: chains (lives_in + located_in…, located_in…, part_of…, works_at + part_of, member_of + part_of;
    up to 4 steps); family both ways and through one person (sister's son → nephew; Raj's son → Raj is a parent),
    gendered only when the words used say so (else "aunt or uncle"); expectations as notes (one current employer,
@@ -649,3 +651,14 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
    would change review by exception (D-015) and can be decided after use.
    **Owner 2026-11-05: kept** — the owner will talk to the memory, ask clarifying questions and correct wrong
    facts (correct / answer feedback, Phase 6); revisit expectation questions after use.
+
+## D-045 — A question about a very busy entry searches all messages
+
+**Status:** built 2026-11-05, owner to see · **Date:** 2026-11-05 · **Plan:** 5.5
+
+Found while measuring D-043 on the 100k copy: a question about the owner ("Me", in ~40,000 messages) took 6.4 s,
+because message search first narrows to the messages involving the things asked about, and a filter of 40,000 ids
+costs more than it narrows. When they are in more than `retrieval.restrict_max` (2,000) messages, the whole store is
+searched instead (with a note); the question words and names still find the right passages. 6.4 s → 0.38 s. The
+benchmark's question test asked about random people only, which is why it did not show.
+

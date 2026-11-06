@@ -91,3 +91,13 @@ def test_a_loose_matchs_possible_twin_does_not_narrow_the_search(user, world):
     clear = loose.model_copy(update={"clear": True, "method": "exact"})
     g = search(user, p, [Resolved(text="Ana", matches=[clear, twin])])    # a clear match's twin still counts
     assert ids[3] in {x.source_id for x in g.passages} and not g.widened
+
+
+def test_a_busy_entry_searches_all_messages(user, world, monkeypatch):
+    from kb.retrieve import messages as msg_mod
+    e, ids = world
+    real = msg_mod._cfg
+    monkeypatch.setattr(msg_mod, "_cfg", lambda k, d: 2 if k == "restrict_max" else real(k, d))
+    f = run(user, question="Who has twin daughters?", mentions=[{"text": "Dev", "type": "person"}])
+    assert "the things asked about are in 3 messages: searched all messages" in f.notes
+    assert ids[3] in {p.source_id for p in f.passages}                              # Ana's message is found too

@@ -480,11 +480,11 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
    **Owner 2026-11-04: kept**, and add a second mode `kb erase --complete`: delete whole every message that
    mentions the entry, then list possible leftovers (short nicknames, its phone/email/birthday values, nearby text)
    for the owner to remove all / pick / cancel; record only that an erase happened and when; list places outside
-   the service (offsite backup copies, AI client history) to clear by hand. To build after benchmark session 5.
+   the service (offsite backup copies, AI client history) to clear by hand. **Built 2026-11-05.**
 2. Erasing deletes every backup of the user (not only those after the message arrived) and takes a fresh one at once.
    **Owner 2026-11-04: kept** (the knowledge bundle holds full history and content only grows, so the fresh
    backup loses nothing but the erased entry). Add: show how many backups will be removed (and the oldest date)
-   before going ahead, and both erase modes remind the owner of copies sent elsewhere by `copy_command`.
+   before going ahead, and both erase modes remind the owner of copies sent elsewhere by `copy_command`. **Built 2026-11-05.**
 3. Operational files outside the history (AI tasks, retrieved material, traces) that contain the erased text or id
    are deleted whole, not edited. **Owner 2026-11-04: kept.**
 4. `kb erase` needs `kb serve` stopped (old index versions are cleaned); it says so rather than checking.

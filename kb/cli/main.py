@@ -1,5 +1,6 @@
 """kb command line (plan 1.14). Every capability is reachable here before any UI (convention 11)."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -232,20 +233,52 @@ def jobs_status_cmd(user_id: str):
 
 @app.command("erase")
 def erase_cmd(user_id: str, entry: str = typer.Option(None, "--entry", help="an entry id"),
-              message: str = typer.Option(None, "--message", help="a message (source) id"), embedder: str = EmbedOpt):
+              message: str = typer.Option(None, "--message", help="a message (source) id"),
+              complete: bool = typer.Option(False, "--complete", help="also erase every message that mentions the "
+                                            "entry, and pick what else may point to it"),
+              embedder: str = EmbedOpt):
     """Erase an entry or a message for good (an erasure request): out of memory, the history and the backups.
     Cannot be undone; asks you to type the user id. Stop kb serve first (old index versions are cleaned)."""
     from kb.services import context
-    from kb.services.erase import erase
+    from kb.services.erase import erase, preview
     from kb.services.errors import KbError
     context.set_embedder(_emb(embedder))
-    typer.echo(f"This erases {'entry ' + entry if entry else 'message ' + str(message)} from {user_id}'s memory, its "
-               "whole history and every backup. It cannot be undone.")
+    try:
+        p = preview(user_id, entry=entry, message=message, complete=complete)
+    except KbError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1)
+    what = f'entry "{p.target}"' if entry else f"message {message}"
+    picked = []
+    if complete:
+        typer.echo(f"{len(p.messages)} message(s) mention {what} and will be erased whole:")
+        for m in p.messages[:10]:
+            typer.echo(f"  {(m['received_at'] or '')[:10]} {m['channel']:7s} {m['first_line'][:80]}")
+        if len(p.messages) > 10:
+            typer.echo(f"  … and {len(p.messages) - 10} more")
+        if p.leftovers:
+            typer.echo(f"\n{len(p.leftovers)} possible leftover(s) (short nicknames, its values, text near them):")
+            for x in p.leftovers:
+                typer.echo(f"  {x.n:3d}. {x.label:32s} {x.excerpt[:110]}")
+            ans = typer.prompt("Erase which? all / none / numbers like 1,3", default="all").strip().lower()
+            if ans == "all":
+                picked = p.leftovers
+            elif ans not in ("none", ""):
+                want = {int(n) for n in re.findall(r"\d+", ans)}
+                picked = [x for x in p.leftovers if x.n in want]
+        else:
+            typer.echo("No other leftovers found.")
+    typer.echo(f"\nThis erases {what}{' and everything above' if complete else ''} from {user_id}'s memory and its "
+               "whole history. It cannot be undone.")
+    if p.backups:
+        typer.echo(f"It removes all {p.backups} backup(s) (the oldest from {p.oldest_backup}) and takes a fresh one.")
+    for o in p.outside:
+        typer.echo(f"Not reachable from here — clear it yourself: {o}")
     if typer.prompt("Type the user id to go ahead") != user_id:
         typer.echo("not erased", err=True)
         raise typer.Exit(1)
     try:
-        out = erase(user_id, entry=entry, message=message)
+        out = erase(user_id, entry=entry, message=message, complete=complete, leftovers=picked)
     except KbError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1)

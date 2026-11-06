@@ -2455,6 +2455,13 @@ fix if it matters); restore time.
 - **Erase** (`kb erase <user> --entry|--message <id>`, command line only, owner's confirmation typed): remove as
   above, then rewrite the knowledge history without the erased text (`git filter-repo`, installed from pip) and
   delete the backups that hold it; recorded in an erasure log (what, when, by — not the content).
+- **Complete erase** (`--complete`, an entry; D-040 item 1): every message that mentions it (mentions index, and its
+  full names in the word index) is erased whole too; what may still point to it — short nicknames, its phone, email,
+  birthday and other values — is looked for in the other entries, the timeline, saved answers and the remaining
+  messages and shown with the text around it; the owner picks (all / none / numbers): a message goes whole, a value
+  or quote becomes "[erased]". Its log line keeps no id. Both modes first say how many backups go (and the oldest)
+  and list copies the service cannot reach (backups.copy_command; for complete, the AI clients' history and the
+  original accounts).
 
 ## 13.3 Running several users on one server
 

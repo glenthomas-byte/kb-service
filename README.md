@@ -110,6 +110,7 @@ A laptop on battery with the lid closed sleeps even under `caffeinate`: run it p
 back for 14 days. An erasure request goes further and cannot be undone:
 ```
 kb erase <user> --entry <id>      # or --message <id>; asks you to type the user id
+kb erase <user> --entry <id> --complete   # also every message about it; pick leftovers from a list
 ```
 It removes it, cuts what is left, rewrites the knowledge history with `git filter-repo` (its names, quotes and
 values become "[erased]" in every version), deletes operational files that hold it (AI tasks, material, traces),

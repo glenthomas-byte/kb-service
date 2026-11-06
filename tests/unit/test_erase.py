@@ -12,7 +12,7 @@ from kb.ingest.raw import RawItem
 from kb.jobs import backup as backup_mod
 from kb.schema.models import Proposal, ProposedEntity, ProposedLink, Resolution
 from kb.services import context, messages, review
-from kb.services.erase import erase, erasure_log
+from kb.services.erase import erase, erasure_log, preview
 from kb.services.errors import KbError
 from kb.services.ingest import ingest
 from kb.store import nodes
@@ -109,3 +109,58 @@ def test_erase_command_asks_for_the_user_id(user, world):
     r = CliRunner().invoke(app, ["erase", user, "--entry", e["dev"].id, "--embedder", "fake"], input="nope\n")
     assert r.exit_code == 1 and "not erased" in r.output
     assert nodes.load_node(KnowledgePaths.for_user(user), e["dev"].id).name == "Dev Patel"
+
+
+@pytest.fixture
+def complete_world(user, emb):
+    context.set_embedder(emb)
+    dev = ent("person", "Dev Patel", aliases=["Dev", "D"], attributes={"email": "dev.patel@acme.test", "phone": "555-0100"})
+    acme = ent("organization", "Acme Labs", attributes={"note": "D runs the data team there"})
+    commit(cs(user, entities_upsert=[dev, acme]), embedder=emb)
+    ids = {}
+    for key, text in (("lunch", "Lunch with Dev Patel on Friday, he is moving teams."),
+                      ("offsite", "Dev Patel will run the Lisbon offsite."),
+                      ("call", "D said the budget is fine, call him on 555-0100 tomorrow."),
+                      ("trip", "Plan D for the trip: take the train to Porto.")):
+        ids[key] = ingest(user, [RawItem(text=text)]).items[0].source_id
+    backup_mod.backup(user)
+    return dev, acme, ids
+
+
+def test_complete_erase_previews_and_takes_what_is_picked(user, complete_world, tmp_path):
+    dev, acme, ids = complete_world
+    kp = KnowledgePaths.for_user(user)
+    p = preview(user, entry=dev.id, complete=True)
+    assert {m["id"] for m in p.messages} == {ids["lunch"], ids["offsite"]}      # full name: erased whole
+    by_ref = {x.ref: x for x in p.leftovers}
+    assert ids["call"] in by_ref and ids["trip"] in by_ref                      # "D" / the phone: for the owner
+    assert by_ref[acme.id].value == "D runs the data team there"
+    assert p.backups == 1 and any("chat history" in o for o in p.outside)
+    keep_trip = [x for x in p.leftovers if x.ref != ids["trip"]]                # "Plan D" is not about Dev
+    out = erase(user, entry=dev.id, complete=True, leftovers=keep_trip)
+    assert out.messages_erased == 3 and out.leftovers_erased == len(keep_trip)
+    hist = _everything(kp.root)
+    for secret in ("Dev Patel", "555-0100", "D runs the data team there", "dev.patel@acme.test"):
+        assert secret not in hist
+    found = {r.source_id for q in ("Lisbon offsite", "budget", "Porto")
+             for r in messages.search_messages(user, q, None, None, None, None, None, None, 10).results}
+    assert ids["trip"] in found and not found & {ids["lunch"], ids["offsite"], ids["call"]}
+    assert nodes.load_node(kp, acme.id).name == "Acme Labs"                     # the organisation stays
+    line = erasure_log(user)[-1]
+    assert line["kind"] == "entry (complete)" and "id" not in line              # only that it happened, and when
+    assert len(backup_mod.list_backups(user)) == 1
+
+
+def test_complete_is_for_an_entry(user, complete_world):
+    _, _, ids = complete_world
+    with pytest.raises(KbError):
+        preview(user, message=ids["call"], complete=True)
+
+
+def test_complete_command_shows_the_preview_and_backups(user, complete_world):
+    dev, _, _ = complete_world
+    r = CliRunner().invoke(app, ["erase", user, "--entry", dev.id, "--complete", "--embedder", "fake"],
+                           input="none\nnope\n")
+    assert r.exit_code == 1 and "2 message(s) mention" in r.output and "possible leftover" in r.output
+    assert "removes all 1 backup(s)" in r.output and "chat history" in r.output
+    assert nodes.load_node(KnowledgePaths.for_user(user), dev.id).name == "Dev Patel"

@@ -388,6 +388,8 @@ agent (needs the owner's Claude account). Tests: 90.
   pruned); operational files holding it deleted (tasks, material, traces); every backup deleted and a fresh one
   taken; rebuild + compaction; erasure log knowledge/erasures.jsonl (kind, id, when, by). Undo refuses an erased
   entry. Tests: tests/unit/test_erase.py (3) — every object in the history, the backup bundle, searches
+  Complete erase built 2026-11-05 (D-040 item 1): `--complete` erases every message about the entry and the
+  leftovers the owner picks from a preview; backup count and copies out of reach shown first (item 2).
 - ☑ 4. Tokens expire (auth.token_days 90), note their last use (hourly), rotate (`kb tokens rotate`, old one a
   grace day) and have a role (operator for step 5); every setting from KB__SECTION__KEY; server.host / port /
   cors_origins / shutdown_seconds; `GET /ready` (data folder, schema, users' stores; encryption reported);
@@ -431,7 +433,6 @@ Wanted (owner 2026-11-04, not scheduled): documents kept on purpose — original
 passage store (vectors + words), a document entry, "keep this attachment" from email (D-041 item 3).
 To build before real email or contacts are imported: contexts (D-044 — personal and each job apart, decided by
 account; contacts by email domain, else import source; linked, never merged, across contexts).
-To build after the review: `kb erase --complete` and the backup-count warning (D-040 items 1–2).
 When the VM exists: a `local` AI provider (Ollama / vLLM address, no key, cost 0) for the server executor (D-042).
 Later enhancement (owner 2026-11-05): reference data to identify and categorise entries the messages do not
 explain — first a place directory (GeoNames, offline: "Boulder is in Colorado", marked as from the directory,

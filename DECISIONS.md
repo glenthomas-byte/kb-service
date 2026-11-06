@@ -199,7 +199,7 @@ Chosen so building can start; each can be changed later behind its interface.
 
 ## D-025 — Phase 1 implementation deviations
 
-**Status:** pending review · **Date:** 2026-10-16 · **Plan:** 1.1, 1.3, 1.5, 1.7, 1.11, 1.12
+**Status:** accepted (owner 2026-11-05) · **Date:** 2026-10-16 · **Plan:** 1.1, 1.3, 1.5, 1.7, 1.11, 1.12
 
 Found while building Phase 1; each keeps the plan's intent.
 1. **One write path per area** (follows D-019). Knowledge: `kb.store.commit(CommitSet)` — git-versioned. Content: `kb.content.store.commit_content(ContentCommitSet)` — no git. `CommitSet` therefore has no `sources_update`, `chunks_*`, `hot_delete` or `git` fields, and the "deferred git" mechanism (plan 2.6) is removed: it existed only for inbox/staged writes, which are now outside git. Each area has its own lock, feed (own sequence) and manifest (`KnowledgeManifest`, `ContentManifest`).

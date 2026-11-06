@@ -622,6 +622,8 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
 2. Derived facts are worked out when a question is asked, given in retrieve as facts with status "inferred", the
    rule and the fact ids they came from; never stored. When the question names a relation, only inferred facts
    of that relation are given. At most 30.
+   **Owner 2026-11-04: kept** — reasoning always on; results not stored (they can depend on other entries' facts
+   that change independently). Measure the cost on the 100k copy; limit it if over ~50 ms a question.
 3. Built rules: chains (lives_in + located_in…, located_in…, part_of…, works_at + part_of, member_of + part_of;
    up to 4 steps); family both ways and through one person (sister's son → nephew; Raj's son → Raj is a parent),
    gendered only when the words used say so (else "aunt or uncle"); expectations as notes (one current employer,

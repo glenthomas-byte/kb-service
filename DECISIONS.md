@@ -636,5 +636,6 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
    **Owner 2026-11-05: kept.**
 5. An answer citing an inferred fact gets the caveat "inferred (worked out, not stated)", and the answer record
    keeps the stored facts it came from.
+   **Owner 2026-11-05: kept.** (Past answers are not flagged when a fact behind them changes — later enhancement.)
 6. Expectations only point things out (a note in the material); they do not hold new facts for review — that
    would change review by exception (D-015) and can be decided after use.

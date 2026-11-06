@@ -1,6 +1,7 @@
 # Deployment defaults (KB_IMPLEMENTATION_PLAN.md section 6). Per-user threshold overrides: users/<id>/knowledge/config.yaml
 storage:
   users_root: ./users
+  content_root: null               # messages elsewhere (a larger or mounted remote disk): <content_root>/<user>; null = users/<id>/content (D-024 item 3)
   exports_root: ./exports           # kb export / export tool output (git-ignored)
   imports_root: ./imports           # the file connector reads only imports/<user>/ (git-ignored)
   shard_nodes_after: 3000          # files per <type>/nodes before prefix sharding

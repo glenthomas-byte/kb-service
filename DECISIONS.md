@@ -187,6 +187,10 @@ Chosen so building can start; each can be changed later behind its interface.
    model only if the quality set shows meaning search falls short; no outside embedding service.
 2. **Server LLM:** none required (D-022); Groq and Anthropic executors in Phase 4. *Settled by D-042 (reviewed).*
 3. **Content store:** local path under `users/<id>/content/` for v1.
+   **Owner 2026-11-05: kept**, plus `storage.content_root` (built 2026-11-05): every user's messages at
+   <content_root>/<user> on another disk or a mounted remote one, knowledge and its indexes where they were; backups
+   store content the same way either layout, restore puts it where the setting says. Later: an S3 storage driver
+   for archived messages (`content_store: local | s3`) with a move command (PROGRESS, Later phases).
 4. **Slack access:** decided in Phase 3. *Settled by D-028.*
 5. **Word index:** tantivy (file-based, rebuildable).
 6. **UUIDv7:** a small in-house function (RFC 9562 layout), no dependency.

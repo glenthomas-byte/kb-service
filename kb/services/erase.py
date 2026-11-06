@@ -136,7 +136,7 @@ def _sweep_operational(user_id: str, needles: list[str]) -> list[str]:
     traces)."""
     root = user_root(user_id)
     gone = []
-    keep = {root / "knowledge", root / "content"}
+    keep = {root / "knowledge", root / "content"}          # content_dir elsewhere is never under root
     for p in sorted(root.rglob("*")):
         if not p.is_file() or any(k in p.parents for k in keep):
             continue

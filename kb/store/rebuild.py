@@ -43,7 +43,7 @@ class RebuildReport(BaseModel):
 def rebuild(user_id: str, *, embedder: Embedder, verify_only: bool = False) -> RebuildReport:
     report = RebuildReport()
     kp = KnowledgePaths(user_root(user_id) / "knowledge")
-    cp = ContentPaths(user_root(user_id) / "content")
+    cp = ContentPaths.for_user(user_id)
     with files.UserLock(kp.root):
         _knowledge(kp, embedder, verify_only, report)
     with files.UserLock(cp.root):

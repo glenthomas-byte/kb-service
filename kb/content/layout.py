@@ -4,16 +4,16 @@ from pathlib import Path
 
 from kb import timeutil
 from kb.schema.models import Source
-from kb.store.layout import user_root
+from kb.store.layout import content_dir
 
 
 @dataclass(frozen=True)
 class ContentPaths:
-    root: Path                                  # users/<id>/content
+    root: Path                                  # users/<id>/content, or <storage.content_root>/<id>
 
     @classmethod
     def for_user(cls, user_id: str) -> "ContentPaths":
-        return cls(user_root(user_id) / "content")
+        return cls(content_dir(user_id))
 
     @property
     def manifest(self) -> Path: return self.root / "manifest.json"

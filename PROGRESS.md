@@ -441,4 +441,7 @@ Later enhancement (owner 2026-11-05): more reasoning (D-043) — family beyond o
 through a spouse); reporting lines (reports_to chains: "who is in Dev's org"); dates carried through chains
 ("lived in Colorado 2019–2021"); rules the owner adds; expectations offered as review questions; past answers flagged when a fact
 behind them is corrected or ended.
+Later enhancement (owner 2026-11-05): archived messages on S3 / object storage — a storage driver chosen by a
+setting (`content_store: local | s3`), inbox and indexes stay on local disk, `kb content move --to s3://…` with a
+check (D-024 item 3). Built now: `storage.content_root` for another or mounted disk.
 Deferred: chat channels, voice client.

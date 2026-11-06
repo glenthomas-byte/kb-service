@@ -140,10 +140,11 @@ def user_snapshot(user_id: str) -> dict:
                 "backups": len(bks), "last_backup": bks[-1].name if bks else None,
                 "feed_seq": last, "last_activity": last_ts}
     snap = dict(_cached(f"snap:{user_id}", SNAPSHOT_SECONDS, build))
-    from kb.store.layout import user_root
+    from kb.store.layout import content_dir, user_root
     root = user_root(user_id)
+    areas = {"knowledge": root / "knowledge", "content": content_dir(user_id), "tasks": root / "tasks"}
     snap["disk_bytes"] = _cached(f"disk:{user_id}", DISK_SECONDS, lambda: {
-        a: _du(root / a) for a in ("knowledge", "content", "tasks") if (root / a).exists()})
+        a: _du(p) for a, p in areas.items() if p.exists()})
     snap["errors_last_day"] = errors_last_day(user_id)
     from kb.tasks import server
     snap["server_ai_spent_today_usd"] = round(server.spent(user_id), 4)

@@ -25,7 +25,7 @@ from kb.content.layout import ContentPaths
 from kb.logging import get_logger
 from kb.store import files, git, nodes
 from kb.store import manifest as manifest_mod
-from kb.store.layout import KnowledgePaths, user_root
+from kb.store.layout import KnowledgePaths, content_dir, remove_user, user_root
 
 KEEP = 14
 SCRATCH_PREFIX = "restore-check-"
@@ -56,19 +56,19 @@ def _sources_digest(cp: ContentPaths) -> tuple[int, str]:
     return len(rows), hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:16]
 
 
-def _tar(user_dir: Path, out: Path) -> int:
+def _tar(user_dir: Path, content: Path, out: Path) -> int:
     """content/ (without its indexes) and tasks/ as a zstd-compressed tar, streamed to disk (Phase 13 finding: built
-    in memory, the archive and its compressed copy were held at once)."""
+    in memory, the archive and its compressed copy were held at once). The content area is stored as content/
+    wherever it lives (storage.content_root), so a backup restores into either layout."""
     n = 0
     part = out.with_name(out.name + ".part")
     with open(part, "wb") as f, zstandard.ZstdCompressor(level=9).stream_writer(f) as z, \
             tarfile.open(fileobj=z, mode="w|") as t:
-        for area in ("content", "tasks"):
-            base = user_dir / area
+        for area, base in (("content", content), ("tasks", user_dir / "tasks")):
             if not base.exists():
                 continue
             for p in sorted(base.rglob("*")):
-                rel = p.relative_to(user_dir)
+                rel = Path(area) / p.relative_to(base)
                 if (area == "content" and rel.parts[1:2] == ("indexes",)) or p.name in _SKIP or ".tmp." in p.name:
                     continue
                 t.add(p, arcname=str(rel), recursive=False)
@@ -80,7 +80,7 @@ def _tar(user_dir: Path, out: Path) -> int:
 def backup(user_id: str, now: datetime | None = None) -> dict:
     now = now or timeutil.now_utc()
     root = user_root(user_id)
-    kp, cp = KnowledgePaths(root / "knowledge"), ContentPaths(root / "content")
+    kp, cp = KnowledgePaths(root / "knowledge"), ContentPaths.for_user(user_id)
     day = timeutil.local_date(now).isoformat()
     dest = backups_root() / user_id / day
     tmp = dest.with_name(f".{day}.tmp")
@@ -89,7 +89,7 @@ def backup(user_id: str, now: datetime | None = None) -> dict:
     with files.UserLock(kp.root), files.UserLock(cp.root):          # nothing changes while it is copied
         sha = git.head(kp.root)
         git._run(kp.root, "bundle", "create", "-q", str(tmp / "knowledge.bundle"), "--all")
-        n_files = _tar(root, tmp / "content.tar.zst")
+        n_files = _tar(root, cp.root, tmp / "content.tar.zst")
         n_sources, digest = _sources_digest(cp)
         m = manifest_mod.load(kp)
         meta = {"user_id": user_id, "created_at": timeutil.iso(now), "knowledge_sha": sha,
@@ -132,7 +132,7 @@ def restore(backup_dir: str | Path, as_user: str, *, embedder) -> dict:
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", as_user):
         raise BackupError(f"invalid user id {as_user!r}: lowercase letters, digits, '-' or '_' (max 64)")
     root = user_root(as_user)
-    if root.exists():
+    if root.exists() or content_dir(as_user).exists():
         raise BackupError(f"user {as_user} already exists; restore into a new user id")
     try:
         root.mkdir(parents=True)
@@ -144,7 +144,10 @@ def restore(backup_dir: str | Path, as_user: str, *, embedder) -> dict:
         with open(src / "content.tar.zst", "rb") as f, zstandard.ZstdDecompressor().stream_reader(f) as z, \
                 tarfile.open(fileobj=z, mode="r|") as t:                 # streamed, not read into memory
             t.extractall(root, filter="data")
-        kp, cp = KnowledgePaths(root / "knowledge"), ContentPaths(root / "content")
+        kp, cp = KnowledgePaths(root / "knowledge"), ContentPaths.for_user(as_user)
+        if cp.root != root / "content":                              # the content area lives elsewhere
+            cp.root.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(root / "content", cp.root)
         for d in (kp.entities, kp.events_root("encounter"), kp.events_root("run"), kp.indexes, kp.feed, cp.inbox, cp.staged,
                   cp.archive, cp.indexes, cp.mentions):                 # folders git does not keep when empty
             d.mkdir(parents=True, exist_ok=True)
@@ -159,7 +162,7 @@ def restore(backup_dir: str | Path, as_user: str, *, embedder) -> dict:
             git.commit(kp.root, f"restore: from backup {src.name} of {meta['user_id']} as {as_user}")
         report = rebuild(as_user, embedder=embedder)
     except Exception:
-        shutil.rmtree(root, ignore_errors=True)                      # never leave a half-restored user
+        remove_user(as_user)                                         # never leave a half-restored user
         raise
     return {"user_id": as_user, "from": str(src), "differences": compare(as_user, meta),
             "rebuild": {"entities": report.entities, "sources": report.sources, "invalid": report.invalid}}
@@ -168,7 +171,7 @@ def restore(backup_dir: str | Path, as_user: str, *, embedder) -> dict:
 def compare(user_id: str, meta: dict) -> list[str]:
     """What differs between a restored user and what its backup recorded (empty = identical)."""
     root = user_root(user_id)
-    kp, cp = KnowledgePaths(root / "knowledge"), ContentPaths(root / "content")
+    kp, cp = KnowledgePaths(root / "knowledge"), ContentPaths.for_user(user_id)
     out = []
     head = git.head(kp.root)
     base = meta["knowledge_sha"]
@@ -191,11 +194,11 @@ def restore_check(user_id: str, now: datetime | None = None, *, embedder=None) -
     if not found:
         return "no backup yet"
     scratch = f"{SCRATCH_PREFIX}{user_id}"[:64]
-    shutil.rmtree(user_root(scratch), ignore_errors=True)            # left by a crash: start clean
+    remove_user(scratch)                                             # left by a crash: start clean
     try:
         r = restore(found[-1], scratch, embedder=embedder or default_embedder())
     finally:
-        shutil.rmtree(user_root(scratch), ignore_errors=True)
+        remove_user(scratch)
     if r["differences"] or r["rebuild"]["invalid"]:
         raise BackupError(f"backup {found[-1].name} does not restore cleanly: "
                           f"{'; '.join(r['differences'] + r['rebuild']['invalid'])[:300]}")

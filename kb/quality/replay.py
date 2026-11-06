@@ -357,7 +357,7 @@ def run(s: ExpectationSet, rec: record_mod.Recording, *, keep_user: bool = False
     from kb.ingest.raw import RawItem
     from kb.services import context
     from kb.services.ingest import ingest
-    from kb.store.layout import user_root
+    from kb.store.layout import remove_user, user_root
     emb = embedder or context.embedder()
     as_of = date.fromisoformat(s.as_of)
     started = time.monotonic()
@@ -392,7 +392,7 @@ def run(s: ExpectationSet, rec: record_mod.Recording, *, keep_user: bool = False
             out.tasks, out.usage = dict(r.tasks), dict(r.usage)
             out.seconds = round(time.monotonic() - started, 1)
             if not keep_user:
-                shutil.rmtree(user_root(uid), ignore_errors=True)
+                remove_user(uid)
     return out
 
 

@@ -60,3 +60,13 @@ def get(*keys: str, default: Any = None, user_dir: Path | None = None) -> Any:
 def users_root() -> Path:
     r = Path(os.environ.get("KB_USERS_ROOT") or get("storage", "users_root", default="./users"))
     return r if r.is_absolute() else (ROOT / r).resolve()
+
+
+def content_root() -> Path | None:
+    """Where every user's content area lives when it is not inside the user's folder (storage.content_root,
+    D-024 item 3): a larger disk or a mounted remote one. None = users/<id>/content."""
+    r = get("storage", "content_root", default=None)
+    if not r:
+        return None
+    r = Path(r)
+    return r if r.is_absolute() else (ROOT / r).resolve()

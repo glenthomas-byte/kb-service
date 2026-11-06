@@ -35,7 +35,7 @@ class UserCtx:
 
     @cached_property
     def cp(self) -> ContentPaths:
-        return ContentPaths(user_root(self.user_id) / "content")
+        return ContentPaths.for_user(self.user_id)
 
     @property
     def manifest(self):

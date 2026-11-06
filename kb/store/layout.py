@@ -14,6 +14,19 @@ def user_root(user_id: str) -> Path:
     return config.users_root() / user_id
 
 
+def content_dir(user_id: str) -> Path:
+    """A user's content area: users/<id>/content, or <storage.content_root>/<id> when that is set."""
+    r = config.content_root()
+    return r / user_id if r else user_root(user_id) / "content"
+
+
+def remove_user(user_id: str) -> None:
+    """Delete a user's folder and, when it lives elsewhere, their content area."""
+    import shutil
+    shutil.rmtree(content_dir(user_id), ignore_errors=True)
+    shutil.rmtree(user_root(user_id), ignore_errors=True)
+
+
 @dataclass(frozen=True)
 class KnowledgePaths:
     root: Path                                  # users/<id>/knowledge

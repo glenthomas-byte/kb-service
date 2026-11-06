@@ -19,8 +19,9 @@ def users() -> list[str]:
     if not root.exists():
         return []
     from kb.jobs.backup import SCRATCH_PREFIX
+    from kb.store.layout import content_dir
     return sorted(p.name for p in root.iterdir() if not p.name.startswith((SCRATCH_PREFIX, "quality-"))  # scratch
-                  and (p / "content" / "manifest.json").exists() and (p / "knowledge").is_dir())
+                  and (p / "knowledge").is_dir() and (content_dir(p.name) / "manifest.json").exists())
 
 
 def sweep_all() -> dict[str, str]:

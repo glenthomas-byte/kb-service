@@ -40,7 +40,7 @@ The `merge` tool tombstoned the dropped entity "with `merged_into`", but `Entity
 
 ## D-006 — `unclassified` is a reserved base entity type
 
-**Status:** pending review · **Date:** 2026-10-11 · **Plan:** 1.2, A.4, A.9
+**Status:** accepted (owner 2026-11-05) · **Date:** 2026-10-11 · **Plan:** 1.2, A.4, A.9
 
 Phase 4 emits entities with `type="unclassified"` and a `suggested_type`, but the base schema had no such type, so `commit` validation would reject them. It is added to the base schema as `reserved` with attributes `suggested_type` and `notes`. It may only be an endpoint of link types that use `"*"`; extensions cannot redefine it; any proposal containing one is never auto-confirmable. When a schema proposal adds the suggested type, Phase 9 migration re-types the nodes in place (same id, provenance `recorded_by="job"`).
 

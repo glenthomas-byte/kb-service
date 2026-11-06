@@ -183,9 +183,11 @@ From the prototype, at the owner's request: a single FastAPI application exposes
 
 Chosen so building can start; each can be changed later behind its interface.
 1. **Embeddings:** local `fastembed`, `BAAI/bge-small-en-v1.5` (384 dimensions) — no key, no cost; API provider later.
-2. **Server LLM:** none required (D-022); Groq and Anthropic executors in Phase 4.
+   **Owner 2026-11-05: kept** — moves to the VM unchanged (CPU only, stored vectors stay valid); a larger local
+   model only if the quality set shows meaning search falls short; no outside embedding service.
+2. **Server LLM:** none required (D-022); Groq and Anthropic executors in Phase 4. *Settled by D-042 (reviewed).*
 3. **Content store:** local path under `users/<id>/content/` for v1.
-4. **Slack access:** decided in Phase 3.
+4. **Slack access:** decided in Phase 3. *Settled by D-028.*
 5. **Word index:** tantivy (file-based, rebuildable).
 6. **UUIDv7:** a small in-house function (RFC 9562 layout), no dependency.
 7. **Environment:** Python 3.12, `venv` + `pyproject.toml` (uv-compatible).

@@ -55,7 +55,7 @@ Storing every link on both endpoints is kept (it makes a node file self-describi
 
 ## D-008 — `runs/` has its own folder, shares the events implementation
 
-**Status:** pending review · **Date:** 2026-10-11 · **Plan:** 1.3, 1.6
+**Status:** accepted (owner 2026-11-05: system process runs kept apart from life events) · **Date:** 2026-10-11 · **Plan:** 1.3, 1.6
 
 The layout showed `runs/` as a separate folder while 1.6 said runs "use the same module". Both hold: `events.py` functions take a `kind` parameter that selects `events/` or `runs/`. Separate folders keep high-volume encounters and process runs independently closable and searchable.
 

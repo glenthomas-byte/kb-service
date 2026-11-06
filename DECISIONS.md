@@ -179,7 +179,7 @@ From the prototype, at the owner's request: a single FastAPI application exposes
 
 ## D-024 — Build defaults for the open technical choices
 
-**Status:** pending review · **Date:** 2026-10-16 · **Plan:** Appendix D, 6
+**Status:** accepted (owner 2026-11-05, each item marked) · **Date:** 2026-10-16 · **Plan:** Appendix D, 6
 
 Chosen so building can start; each can be changed later behind its interface.
 1. **Embeddings:** local `fastembed`, `BAAI/bge-small-en-v1.5` (384 dimensions) — no key, no cost; API provider later.
@@ -195,6 +195,7 @@ Chosen so building can start; each can be changed later behind its interface.
 5. **Word index:** tantivy (file-based, rebuildable).
 6. **UUIDv7:** a small in-house function (RFC 9562 layout), no dependency.
 7. **Environment:** Python 3.12, `venv` + `pyproject.toml` (uv-compatible).
+   **Owner 2026-11-05: items 5–7 kept.**
 
 ## D-025 — Phase 1 implementation deviations
 

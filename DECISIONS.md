@@ -633,6 +633,7 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
    **Owner 2026-11-05: kept**, with more reasoning enhancements later (PROGRESS, Later phases).
 4. Type hierarchy (school → organization, city → place, pet → animal …) applies to a user's own types, so
    relations allowed for the parent work for them; base types are unchanged.
+   **Owner 2026-11-05: kept.**
 5. An answer citing an inferred fact gets the caveat "inferred (worked out, not stated)", and the answer record
    keeps the stored facts it came from.
 6. Expectations only point things out (a note in the material); they do not hold new facts for review — that

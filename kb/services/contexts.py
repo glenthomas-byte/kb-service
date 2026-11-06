@@ -70,12 +70,73 @@ def change_context(user_id: str, context: str | None, *, new: bool = False, name
     if not new and not context:
         raise KbError("validation", "say which context to change", "ids are in contexts")
     try:
-        cx_mod.change(c.kp, context and context.strip().lower(), new=new, name=name, confirm=confirm,
-                      archived=archived, accounts=list(accounts), domains=list(domains), from_=from_, to=to,
-                      join=join and join.strip().lower())
+        x = cx_mod.change(c.kp, context and context.strip().lower(), new=new, name=name, confirm=confirm,
+                          archived=archived, accounts=list(accounts), domains=list(domains), from_=from_, to=to,
+                          join=join and join.strip().lower())
     except ValueError as e:
         raise KbError("validation", str(e), "ids are in contexts") from None
+    if accounts:
+        follow_accounts(user_id, accounts, x.id)
     return list_contexts(user_id)
+
+
+def follow_accounts(user_id: str, accounts: list[str], cid: str, by: str = "user") -> list[str]:
+    """Accounts moved to context `cid`: entries that appear only in messages now in `cid` move with them (D-046
+    item 4). An entry also seen elsewhere — another account, the owner's own note — stays where it is, as does
+    the owner's entry and one whose older sources were trimmed (where they came from is not known). Returns the
+    ids moved."""
+    from kb.content import mentions as mentions_mod
+    from kb.content import sources as src_mod
+    from kb.content import store as content_store
+    from kb.services.review import _commit
+    from kb.store import names, nodes
+    from kb.store.commit import CommitSet
+    c = ctx(user_id)
+    cx = cx_mod.load(c.kp)
+    cid = cx.canonical(cid)
+    keys = [a.strip().lower() for a in accounts]
+    words = content_store.text_index(c.cp)
+    moved_sources = {h.source_id for h in words.search(None, accounts=keys, limit=max(words.count(), 1))}
+    where: dict[str, str] = {}                                  # source id → its context now
+
+    def ctx_of(sid: str) -> str | None:
+        if sid not in where:
+            try:
+                where[sid] = cx.of_source(src_mod.load(c.cp, sid).account)
+            except (KeyError, OSError, ValueError):
+                where[sid] = None                               # removed: no longer counts
+        return where[sid]
+
+    candidates = []
+    for sid in sorted(moved_sources):
+        where[sid] = cid
+        try:
+            candidates += [m.entity_id for m in src_mod.load(c.cp, sid).mentions]
+        except (KeyError, OSError, ValueError):
+            continue
+    if moved_sources:                       # entries learned from them (a new person with no link is not a mention)
+        from kb.store import files
+        for path in nodes.iter_node_paths(c.kp):
+            raw = files.read_json(path)
+            if any(p.get("source_id") in moved_sources for p in raw.get("provenance", [])):
+                candidates.append(raw["id"])
+    me = {h.id for h in names.lookup(c.kp, "me", {"person"})}
+    now, out = timeutil.now_utc(), []
+    for eid in dict.fromkeys(candidates):
+        try:
+            e = nodes.load_node(c.kp, eid)
+        except nodes.NodeNotFound:
+            continue
+        if e.tombstone or e.id in me or e.provenance_dropped or cx_mod.entity_context(cx, e) == cid:
+            continue
+        seen = {r["source_id"] for r in mentions_mod.sources(c.cp, e.id)} | {p.source_id for p in e.provenance}
+        seen |= {a.source_id for cl in (e.claims or {}).values() for a in cl}
+        if all(ctx_of(s) in (cid, None) for s in seen):
+            out.append(e.model_copy(update={"context": cx_mod.stored(cx, cid), "updated_at": now}))
+    if out:
+        _commit(c, CommitSet(user_id=user_id, reason=f"context {cid}: entries follow {', '.join(keys)}", by=by,
+                             entities_upsert=out))
+    return [e.id for e in out]
 
 
 class SamePersonOut(BaseModel):

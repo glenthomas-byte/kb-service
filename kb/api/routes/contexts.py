@@ -38,7 +38,8 @@ def context_change(context: str | None = Body(None, embed=True, max_length=40, d
                                                 description="true: left out of normal questions (a past job)"),
                    user: str = Depends(current_user)):
     """Only on the owner's word. Joining keeps the old id pointing to the other context, so nothing is rewritten.
-    Moving an account moves its messages (entries stay where they first appeared)."""
+    Moving an account moves its messages, and the entries seen only in them (others stay: link with
+    same_person)."""
     return contexts.change_context(user, context, new=new, name=name, confirm=confirm, archived=archived,
                                    accounts=accounts, domains=domains, from_=from_, to=to, join=join)
 

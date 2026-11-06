@@ -666,18 +666,22 @@ benchmark's question test asked about random people only, which is why it did no
 
 **Status:** built 2026-11-06, owner to review (each item) · **Date:** 2026-11-06 · **Plan:** with A.8
 
-1. **Where a new account goes until the owner answers.** A company email address (glen@acme.com) gets a context
+1. **Where a new account goes until the owner answers.** *(Owner: keep, 2026-11-06.)* A company email address (glen@acme.com) gets a context
    of its own, its domain listed under it; a Slack workspace too. A public mail address (gmail, iCloud …), a
    calendar, an import file and a Zoom account go to personal. Every new account is listed once under
    `to_confirm` (contexts tool, `kb contexts list`). First built as "every new account gets a context of its own";
    changed because an iPhone contacts file or a gmail address would then have matched none of the personal
    people until the owner answered.
-2. **The owner's own notes match in every context.** A note typed by the owner (no account) may name anyone, from
+2. **The owner's own notes match in every context.** *(Owner: keep, 2026-11-06.)* A note typed by the owner (no account) may name anyone, from
    any job; new entries it makes go to personal. A note can be filed under a context (`context: acme`), and an
    import run can be too (`run_connector … context`), which also files later runs of the same file there.
-3. **The owner's own entry ("me") is in every context.**
-4. **Entries keep the context they were made in.** Moving an account moves its messages (the context is looked
-   up from the account, nothing rewritten); entries already made stay where they are. Joining a context into
+3. **The owner's own entry ("me") is in every context.** *(Owner: keep, 2026-11-06.)*
+4. **Moving an account moves the entries seen only in it.** *(Owner: changed, 2026-11-06 — first built as
+   "entries stay where they were made".)* Moving an account moves its messages (the context is looked up from the
+   account, nothing rewritten) and the entries that appear only in messages now in the new context (named in them
+   or learned from them). An entry also seen elsewhere — another account, the owner's own note — stays, as do the
+   owner's entry and one whose older sources were trimmed; link those with `same_person`. Finding the entries
+   learned from the moved messages reads every entry file once (a rare owner action). Joining a context into
    another moves everything (its id then stands for the other).
 5. **Two entries in different contexts are linked with `same_person`**, never merged (`merge` refuses and says
    so). Each keeps its own facts; a question about one also brings the other's meetings and calls.

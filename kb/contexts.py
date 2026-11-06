@@ -7,7 +7,8 @@ account. An account seen for the first time is placed by a rule (context_for: a 
 workspace → a context of its own; anything else → the default) and listed for the owner to confirm once; joining a
 context into another records the old id as merged into the other.
 
-Entries belong to the context they first appeared in (Entity.context; none = the default). Matching, merging and
+Entries belong to the context they first appeared in (Entity.context; none = the default); moving an account
+also moves the entries seen only in its messages (services.contexts.follow_accounts). Matching, merging and
 duplicate checks stay within a context; across contexts entries are linked as the same person (a confirmed same_as
 identity link), never merged. Questions cover every context unless narrowed; archived contexts are left out of
 normal questions.

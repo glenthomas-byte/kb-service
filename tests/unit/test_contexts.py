@@ -168,3 +168,24 @@ def test_an_import_file_filed_under_a_context(user, world):
     kp = KnowledgePaths.for_user(user)
     from kb.services import read
     assert [nodes.load_node(kp, m.id).context for m in read.find(user, "Ana Kim", "person").matches] == ["acme"]
+
+
+def test_people_seen_only_in_a_moved_account_move_with_it(user, world):
+    e = world
+    gmail = "email:glen@gmail.com"
+    sid = ingest(user, [RawItem(channel="email", text="Priya Shah and Sam Lee sent the consulting brief.",
+                                account=gmail)]).items[0].source_id
+    p = Proposal(id=uuid7(), kind="extraction", source_ids=[sid], created_at=NOW,
+                 entities=[ProposedEntity(ref=r, type="person", name=n, resolution=Resolution(decision="new"))
+                           for r, n in (("p", "Priya Shah"), ("s", "Sam Lee"))])
+    p, _ = resolve_mod.resolve(user, p)
+    review_split.store(user, p)
+    kp = KnowledgePaths.for_user(user)
+    from kb.services import read
+    person = lambda n: nodes.load_node(kp, read.find(user, n, "person").matches[0].id)
+    ingest(user, [RawItem(text="Sam Lee is coming to the barbecue.")])                 # also in the owner's note
+    assert person("Priya Shah").context is None and person("Sam Lee").context is None
+    svc.change_context(user, None, new=True, name="Consulting", accounts=[gmail])
+    assert person("Priya Shah").context == "consulting"                     # only ever in that account
+    assert person("Sam Lee").context is None                                # seen elsewhere too: stays
+    assert nodes.load_node(kp, e["dev"].id).context is None

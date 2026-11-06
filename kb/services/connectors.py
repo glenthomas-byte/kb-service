@@ -38,10 +38,13 @@ def run_connector(user_id: str, name: str, scope: str, context: str | None = Non
     later runs of the same source follow it. Without it, a source not seen before goes to the default."""
     c = ctx(user_id)
     if context:
+        key = base.cursor_key(name, scope)
         try:
-            contexts.change(c.kp, context.strip().lower(), accounts=[base.cursor_key(name, scope)])
+            x = contexts.change(c.kp, context.strip().lower(), accounts=[key])
         except ValueError as e:
             raise KbError("validation", str(e), "ids are in contexts") from None
+        from kb.services.contexts import follow_accounts
+        follow_accounts(user_id, [key], x.id)
     return base.run(user_id, name, scope)
 
 

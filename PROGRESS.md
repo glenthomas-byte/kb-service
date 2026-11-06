@@ -433,4 +433,8 @@ To build before real email or contacts are imported: contexts (D-044 — persona
 account; contacts by email domain, else import source; linked, never merged, across contexts).
 To build after the review: `kb erase --complete` and the backup-count warning (D-040 items 1–2).
 When the VM exists: a `local` AI provider (Ollama / vLLM address, no key, cost 0) for the server executor (D-042).
+Later enhancement (owner 2026-11-05): reference data to identify and categorise entries the messages do not
+explain — first a place directory (GeoNames, offline: "Boulder is in Colorado", marked as from the directory,
+ambiguous names asked), then any other such data found to be needed. Needed so questions like "who do I know in
+Colorado?" are found by the service, not by sending every entry to the AI (D-043 item 3).
 Deferred: chat channels, voice client.

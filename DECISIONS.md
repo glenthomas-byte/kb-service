@@ -463,7 +463,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 
 ## D-040 — Phase 13 steps 3–6: erasing, tokens, running elsewhere, watching, deployment (choices made while building)
 
-**Status:** built, owner to review (owner asked 2026-11-03 to build on Claude's picks and review after) ·
+**Status:** built, reviewed by the owner 2026-11-04/05 (each item marked) ·
 **Date:** 2026-11-03 · **Plan:** 13.2, 13.3, 13.5, 13.6
 
 1. Erasing an entry replaces its name and nicknames (3+ letters, as whole words, any case), its quotes, text
@@ -519,7 +519,7 @@ relationships, expectations) — recorded as Phase 14 (plan A.14).
 
 ## D-041 — Phase 8: connectors for email, calendar, calls and contacts (choices made while building)
 
-**Status:** built, owner to review (owner asked 2026-11-03 to build on Claude's picks and review after) ·
+**Status:** built, reviewed by the owner 2026-11-04/05 (each item marked) ·
 **Date:** 2026-11-03 · **Plan:** A.8
 
 1. Like Slack (D-028 option B), the client's AI reads email, calendar, call transcripts and contacts through its
@@ -578,7 +578,7 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
 
 ## D-042 — Phase 12: the server AI executor (choices made while building)
 
-**Status:** built, owner to review (owner asked 2026-11-03 to build on Claude's picks and review after) ·
+**Status:** built, reviewed by the owner 2026-11-04/05 (each item marked) ·
 **Date:** 2026-11-03 · **Plan:** A.12
 
 1. `llm_tasks.executors` is read as an order of preference: `[server, …]` — the server takes the task at once;
@@ -612,7 +612,7 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
 
 ## D-043 — Phase 14: schema priors, common world knowledge (choices made while building)
 
-**Status:** built, owner to review (owner asked 2026-11-03 to build on Claude's picks and review after) ·
+**Status:** built, reviewed by the owner 2026-11-04/05 (each item marked) ·
 **Date:** 2026-11-03 · **Plan:** A.14
 
 1. Priors are one shared file (kb/schema/priors.json, version 1.0.0) drawn from schema.org and Wikidata
@@ -639,3 +639,5 @@ merged. Chosen: one memory with **contexts** (option B), not one memory per job 
    **Owner 2026-11-05: kept.** (Past answers are not flagged when a fact behind them changes — later enhancement.)
 6. Expectations only point things out (a note in the material); they do not hold new facts for review — that
    would change review by exception (D-015) and can be decided after use.
+   **Owner 2026-11-05: kept** — the owner will talk to the memory, ask clarifying questions and correct wrong
+   facts (correct / answer feedback, Phase 6); revisit expectation questions after use.

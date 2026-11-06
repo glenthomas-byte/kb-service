@@ -248,7 +248,7 @@ in `content/connectors.json`) and a file connector (JSON lines in `imports/<user
 
 ## D-029 — Phase 3 ingestion details: grouped triage for bulk imports, arrival time, thread lookup
 
-**Status:** pending review · **Date:** 2026-10-16 · **Plan:** 3.2–3.4
+**Status:** accepted (owner 2026-11-05; topic labels are separate from contexts, D-044) · **Date:** 2026-10-16 · **Plan:** 3.2–3.4
 
 1. **Bulk imports are sorted in groups.** The plan had one triage task per message. A note typed by a person still
    gets its own task, handed back in the reply; messages from `ingest_batch` and connectors are grouped up to

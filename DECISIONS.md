@@ -61,7 +61,7 @@ The layout showed `runs/` as a separate folder while 1.6 said runs "use the same
 
 ## D-009 — One helper defines partial-date ordering
 
-**Status:** pending review · **Date:** 2026-10-11 · **Plan:** 1.6 (`kb/timeutil.py`)
+**Status:** accepted (owner 2026-11-05) · **Date:** 2026-10-11 · **Plan:** 1.6 (`kb/timeutil.py`)
 
 `PartialDate` allows `YYYY`, `YYYY-MM`, `YYYY-MM-DD`, which makes comparisons like `"2026" < "2026-10-02"` ambiguous and `is_current` underspecified. All comparisons go through `timeutil`: `period_start` / `period_end` expand a partial date to the first / last day of its period. `valid_from` compares by `period_start` and `valid_to` by `period_end` (so a link valid "to 2025" is current throughout 2025). Sorting uses `(period_start, precision)` with less precise dates first.
 

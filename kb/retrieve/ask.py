@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from kb import config, timeutil, trace
 from kb.retrieve import answers
+from kb.retrieve import conversation as conv
 from kb.retrieve import query_plan as qp
 from kb.retrieve import retrieve as retrieve_mod
 from kb.services.context import ctx
@@ -36,11 +37,12 @@ DECOMPOSE_SCHEMA = {   # types and relations are checked against the user's voca
                 "properties": {"what": {"type": "string"}, "relation": {"type": ["string", "null"]},
                                "attribute": {"type": ["string", "null"]}, "target_type": {"type": ["string", "null"]}}},
         "constraints": {"type": "object", "additionalProperties": False,
-                        "required": ["time", "message_time", "as_of", "status", "sources", "domain"],
+                        "required": ["time", "message_time", "as_of", "status", "sources", "domain", "context"],
                         "properties": {"time": _window, "message_time": _window,
                                        "as_of": {"type": ["string", "null"]}, "status": {"enum": qp.STATUSES},
                                        "sources": {"type": "array", "items": {"type": "string"}},
-                                       "domain": {"type": ["string", "null"]}}},
+                                       "domain": {"type": ["string", "null"]},
+                                       "context": {"type": ["string", "null"]}}},
         "answer_shape": {"enum": qp.ANSWER_SHAPES},
         "expansions": {"type": "array", "items": {"type": "string"}, "maxItems": 10},
     },
@@ -58,7 +60,8 @@ COMPOSE_SCHEMA = {
 class AskOut(BaseModel):
     tasks: list[LLMTask] = Field(default_factory=list)
     how_to: str = ("Do the task (instructions, input, output_schema) and submit_task the result. A decompose task "
-                   "is followed by a compose task; the compose reply carries answer_id (get_answer shows it).")
+                   "is followed by a compose task (its material carries context_memory: pass it with the next ask of this "
+                   "conversation); the compose reply carries answer_id (get_answer shows it).")
 
 
 def _today() -> dict:
@@ -67,7 +70,8 @@ def _today() -> dict:
 
 
 # ---------------------------------------------------------------- entry points
-def ask(user_id: str, question: str, as_of: str | None = None, search_messages: bool = True) -> AskOut:
+def ask(user_id: str, question: str, as_of: str | None = None, search_messages: bool = True,
+        memory: conv.ContextMemory | None = None) -> AskOut:
     from kb.services import misc
     c = ctx(user_id)
     if not question.strip():
@@ -77,12 +81,14 @@ def ask(user_id: str, question: str, as_of: str | None = None, search_messages: 
            "vocabulary": {k: qs[k] for k in ("entity_types", "link_types", "synonyms", "domains", "channels",
                                               "contexts")},
            "examples": qs["examples"]}
-    t = queue.create(user_id, DECOMPOSE, inp, parent_ref={"search_messages": search_messages, "as_of": as_of})
+    t = queue.create(user_id, DECOMPOSE, inp, parent_ref={"search_messages": search_messages, "as_of": as_of,
+                                                        "context_memory": memory.model_dump() if memory else None})
     return AskOut(tasks=queue.claim(user_id, task_ids=[t.id], limit=1))
 
 
-def ask_structured(user_id: str, plan: dict | qp.QueryPlan, search_messages: bool = True) -> AskOut:
-    m = retrieve_mod.retrieve(user_id, plan, search_messages)
+def ask_structured(user_id: str, plan: dict | qp.QueryPlan, search_messages: bool = True,
+                   memory: conv.ContextMemory | None = None) -> AskOut:
+    m = retrieve_mod.retrieve(user_id, plan, search_messages, memory=memory)
     t = _compose_task(user_id, m, path="ask_structured")
     return AskOut(tasks=queue.claim(user_id, task_ids=[t.id], limit=1))
 
@@ -100,7 +106,8 @@ def _decompose_done(user_id: str, task: LLMTask) -> list[LLMTask]:
     plan = dict(task.result)
     if task.parent_ref.get("as_of") and not plan["constraints"].get("as_of"):
         plan["constraints"]["as_of"] = task.parent_ref["as_of"]
-    m = retrieve_mod.retrieve(user_id, plan, task.parent_ref.get("search_messages", True))
+    m = retrieve_mod.retrieve(user_id, plan, task.parent_ref.get("search_messages", True),
+                              memory=task.parent_ref.get("context_memory"))
     return [_compose_task(user_id, m, path="ask")]
 
 

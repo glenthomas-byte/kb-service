@@ -152,7 +152,10 @@ Each message's context comes from the account it came through. A company address
 workspace seen for the first time gets a context of its own; anything else (gmail, a calendar, an import file)
 goes to personal. New accounts wait in `kb contexts list <user>` (or the `contexts` tool) for your word once.
 People are matched and checked for duplicates only within their context; the same person in two contexts is
-linked (`same_person`), never merged. Questions cover every context unless narrowed ("at Acme").
+linked (`same_person`), never merged. Questions cover every context unless you narrow them ("at work at Acme",
+"personal only"); a conversation remembers that (the answer's `context_memory`, passed back by your AI app), until
+you ask about someone from elsewhere or say "everything". Two answers in a row from one context make it remembered
+too; nothing found in it → everything is searched, and the answer says what was searched.
 ```
 kb contexts set <user> acme --name Acme --from 2019 --to 2021 --confirm   # name and dates
 kb contexts set <user> acme-corp --join acme              # a second address of the same job

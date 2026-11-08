@@ -17,7 +17,7 @@ from tests.conftest import cs, ent, link
 PLAN = {"question": "Where does Dev work?", "mentions": [{"text": "Dev", "type": "person", "role": "subject"}],
         "ask": {"what": "employer", "relation": "works_at", "attribute": None, "target_type": None},
         "constraints": {"time": None, "message_time": None, "as_of": None, "status": "current", "sources": [],
-                        "domain": None}, "answer_shape": "value", "expansions": ["job"]}
+                        "domain": None, "context": None}, "answer_shape": "value", "expansions": ["job"]}
 
 
 @pytest.fixture

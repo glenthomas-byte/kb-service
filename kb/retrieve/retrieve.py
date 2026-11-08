@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from kb import contexts, timeutil, trace
 from kb.ids import uuid7
+from kb.retrieve import conversation as conv
 from kb.retrieve import query_plan as qp
 from kb.retrieve.gather import Encounter, Fact, Schedule, Thing, gather
 from kb.retrieve.messages import Passage, search
@@ -28,7 +29,8 @@ HOW_TO = ("Answer from these items only. Lead with the direct answer, then one s
           "from others by common knowledge (lives in Boulder, Boulder is in Colorado), not stated: say so. Events: planned ones have not "
           "happened (past_plan = the date passed, not confirmed); schedules give next_dates. If a name is ambiguous, answer "
           "for each or ask which one. Then call record_answer(material_id, answer, cited, confidence). If nothing "
-          "fits, try retrieve again with wide=true.")
+          "fits, try retrieve again with wide=true. When `searched` names one context, say so in the answer. Keep "
+          "context_memory and pass it, unchanged, with the next question of this conversation.")
 
 
 class Material(BaseModel):
@@ -48,6 +50,8 @@ class Material(BaseModel):
     wide: bool = False
     created_at: str = ""
     trace_id: str | None = None                 # the request that gathered it (the answer's path, Phase 11)
+    searched: str = "every context"             # which context was searched, and why (say it when narrowed)
+    context_memory: conv.ContextMemory = Field(default_factory=conv.ContextMemory)   # pass with the next question
     how_to: str = HOW_TO
 
     def citable(self) -> set[str]:
@@ -84,7 +88,44 @@ def prune(user_id: str, now=None) -> int:
     return n
 
 
-def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool = True, wide: bool = False) -> Material:
+def _came_from(c, cx, resolved: list[Resolved], passages: list[Passage]) -> str | None:
+    """The context an answer's material came from (conversation.came_from): the messages of its best passages and
+    the things meant (the owner's own entry left out)."""
+    from kb.content import sources as src_mod
+    from kb.store import nodes
+    items = []
+    for r in resolved:
+        for m in r.matches:
+            if m.clear and m.method != "me":
+                try:
+                    items.append(contexts.entity_context(cx, nodes.load_node(c.kp, m.id)))
+                except nodes.NodeNotFound:
+                    pass
+    best = max((p.score for p in passages), default=0)
+    strong = [p for p in passages if p.score >= best / 2] if best > 0 else passages   # not the loose look-alikes
+    for sid in dict.fromkeys(p.source_id for p in strong):
+        try:
+            items.append(cx.of_source(src_mod.load(c.cp, sid).account))
+        except (KeyError, OSError, ValueError):
+            pass
+    return conv.came_from(items)
+
+
+def _outranks(c, plan, wide: bool, here: str) -> str | None:
+    """A thing the question names that is only outside the remembered context (its text), else None."""
+    from kb.retrieve.resolve import _in_scope
+    scope = contexts.Scope(c.kp, here, split=c.split)
+    for r in resolve(c.user_id, plan, wide=wide, scope=contexts.Scope(c.kp, split=c.split)):
+        clear = [m for m in r.matches if m.clear]
+        if clear and not any(m.method == "me" or _in_scope(c, scope, m.id) for m in clear):
+            return r.text
+    return None
+
+
+def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool = True, wide: bool = False,
+             memory: conv.ContextMemory | dict | None = None) -> Material:
+    """memory: context_memory from the last material of this conversation (none: a new conversation). Which
+    context is searched follows kb.retrieve.conversation."""
     c = ctx(user_id)
     try:
         plan, warnings = qp.normalize(raw_plan, c.schema)
@@ -96,26 +137,68 @@ def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool 
                       "put the question in `question` and the things it names in `mentions`")
     with trace.step("pipeline", "retrieve: the material for an answer (no AI)", question=plan.question[:200],
                     wide=wide, search_messages=search_messages) as st:
-        try:
-            scope = contexts.Scope(c.kp, plan.constraints.context, split=c.split)
-        except ValueError as e:
-            warnings.append(f"{e}: every context was searched")
-            plan.constraints.context = None
-            scope = contexts.Scope(c.kp, split=c.split)
+        cx = contexts.load(c.kp)
+        given = conv.ContextMemory.model_validate(dict(memory) if memory else {})
+        mem = None if wide else given.model_copy()                # a second, wider try leaves it as it was
+        asked = (plan.constraints.context or "").strip().lower() or None
+        if asked and asked != conv.ALL and not cx.get(asked):
+            warnings.append(f"no context called {asked!r}: every context was searched")
+            asked = None
+        outranked, notes = False, []
+        if asked == conv.ALL:
+            here, why = None, "every context (you asked)"
+            if mem:
+                conv.remember(mem, None, None)
+        elif asked:
+            here = cx.canonical(asked)
+            why = f"{here} only (you said)"
+            if mem:
+                conv.remember(mem, here, "owner")
+        elif mem and mem.context and cx.get(mem.context):
+            here = cx.canonical(mem.context)
+            if (thing := _outranks(c, plan, wide, here)) is not None:
+                why = f"every context: {thing!r} is not in {here}, so the remembered context was cleared"
+                here, outranked = None, True
+                conv.remember(mem, None, None)
+            else:
+                why = (f"{here} only (remembered in this conversation: "
+                       f"{'you said' if mem.set_by == 'owner' else 'the last answers came from it'})")
+        else:
+            here, why = None, "every context"
         for w in warnings:
             trace.note(w)
-        resolved = resolve(user_id, plan, wide=wide, scope=scope)
-        g = gather(user_id, plan, resolved, wide=wide)
-        found = search(user_id, plan, resolved, wide=wide, scope=scope) if search_messages else None
+
+        def gather_in(cid):
+            scope = contexts.Scope(c.kp, cid, split=c.split)
+            plan.constraints.context = cid
+            res = resolve(user_id, plan, wide=wide, scope=scope)
+            return res, gather(user_id, plan, res, wide=wide), \
+                (search(user_id, plan, res, wide=wide, scope=scope) if search_messages else None)
+
+        resolved, g, found = gather_in(here)
+        if here and not (g.facts or g.encounters or g.schedules or
+                         any(set(p.how_matched) - {"meaning"} for p in (found.passages if found else []))):
+            # nothing there, or only look-alikes by meaning
+            notes.append(f"nothing found in {here}: every context was searched")
+            why += "; nothing there, so every context"
+            here = None
+            resolved, g, found = gather_in(None)
+        passages = found.passages if found else []
+        if mem is not None:
+            if not asked and not outranked and mem.context is None and \
+                    conv.count_answer(mem, _came_from(c, cx, resolved, passages)):
+                notes.append(f"the last {conv.STREAK} answers came from {mem.context}: it is remembered for this "
+                             "conversation")
         m = Material(material_id=uuid7(), question=plan.question, plan=qp.to_dict(plan), warnings=warnings,
                      resolved=resolved, things=g.things, facts=g.facts, encounters=g.encounters, schedules=g.schedules,
-                     passages=found.passages if found else [], excluded_facts=g.excluded_facts,
-                     notes=[*(r.note for r in resolved if r.note), *g.notes, *(found.notes if found else [])],
+                     passages=passages, excluded_facts=g.excluded_facts,
+                     notes=[*(r.note for r in resolved if r.note), *g.notes, *(found.notes if found else []), *notes],
                      searched_messages=search_messages, wide=wide, created_at=timeutil.iso(timeutil.now_utc()),
-                     trace_id=t.id if (t := trace.current()) else None)
+                     trace_id=t.id if (t := trace.current()) else None,
+                     searched=why, context_memory=mem or given)
         save(user_id, m)
         st["output"] = {"material_id": m.material_id, "facts": len(m.facts), "encounters": len(m.encounters),
-                        "passages": len(m.passages), "warnings": warnings}
+                        "passages": len(m.passages), "warnings": warnings, "searched": why}
         st["summary"] = (f"{len(m.facts)} facts, {len(m.encounters)} encounters, {len(m.passages)} passages"
                          + (f" · {len(warnings)} warning(s)" if warnings else ""))
     return m

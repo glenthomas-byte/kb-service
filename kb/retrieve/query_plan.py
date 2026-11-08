@@ -57,8 +57,10 @@ class Constraints(BaseModel):
     domain: str | None = Field(None, description="personal, business, or a domain from query_schema; null = any")
     event_kinds: list[str] = Field(default_factory=list, description="only these kinds of event (meal, call, "
                                    "meeting …, see query_schema event_kinds); empty = all")
-    context: str | None = Field(None, description="only this context, an id from query_schema contexts ('at Acme' "
-                                "→ acme, 'personal only' → personal); null = every context (archived ones left out)")
+    context: str | None = Field(None, description="only this context, an id from query_schema contexts, when the "
+                                "owner plainly limits the question ('at work at Acme' → acme, 'personal only' → "
+                                "personal); 'all' when they ask for everything; null = as the conversation goes "
+                                "(context_memory) — a company named as a topic is a mention, not a context")
 
 
 class QueryPlan(BaseModel):

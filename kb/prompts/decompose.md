@@ -1,6 +1,6 @@
 ---
 name: decompose
-version: 1.0.0
+version: 1.1.0
 model_hint: small
 adapted_from: prototype/prompts/decompose.md 0.1.1 (D-017)
 ---
@@ -24,7 +24,9 @@ Fields:
   `constraints.status`: current ("now", "still"), ended ("used to", "previously"), else any. `constraints.sources`:
   channels named (slack, email, zoom, calendar, chat), else []. `constraints.domain`: personal or business when
   clear, else null.
-  `constraints.context`: the id of one of `input.vocabulary.contexts` when the question is limited to it ("at
-  Acme", "in my last job", "personal only"), else null.
+  `constraints.context`: the id of one of `input.vocabulary.contexts` only when the owner plainly limits the
+  question to that part of their life ("at work at Acme", "in my last job", "personal only", "switch to Acme");
+  "all" when they ask to search everything ("everywhere", "not just work"); else null. A company or place named
+  as a topic ("what did my brother say about Acme?") is a mention, not a context.
 - `answer_shape`: value, list, count, timeline, yes_no or summary.
 - `expansions`: up to 5 other words the answer might be written with ("kid" → child, son, daughter), else [].

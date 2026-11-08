@@ -683,16 +683,35 @@ benchmark's question test asked about random people only, which is why it did no
    owner's entry and one whose older sources were trimmed; link those with `same_person`. Finding the entries
    learned from the moved messages reads every entry file once (a rare owner action). Joining a context into
    another moves everything (its id then stands for the other).
-5. **Two entries in different contexts are linked with `same_person`**, never merged (`merge` refuses and says
+5. **Two entries in different contexts are linked with `same_person`** *(Owner: keep, 2026-11-06.)*, never merged (`merge` refuses and says
    so). Each keeps its own facts; a question about one also brings the other's meetings and calls.
-6. **Contacts:** each email's domain decides its context, else the address book's (`account`, e.g. iphone → its
+6. **Contacts:** *(Owner: keep, 2026-11-07.)* each email's domain decides its context, else the address book's (`account`, e.g. iphone → its
    context, personal by default). One entry per context, linked as the same person; the phone, birthday and note
    go on the entry in the address book's context, the organisation and title on the work one.
-7. **Archived contexts** are left out of questions and searches unless asked about by name or
+7. **Archived contexts** *(Owner: keep, 2026-11-07.)* are left out of questions and searches unless asked about by name or
    `include_archived`. The default (personal) cannot be archived.
-8. **Questions:** `constraints.context` in the breakdown ("at Acme", "personal only"); the contexts are listed in
-   query_schema. An unknown one is ignored with a warning (every context searched).
+8. **Questions: which context is searched.** *(Owner: changed, 2026-11-08 — first built as "the breakdown of each
+   question picks a context, and the search is limited to it"; a misread hid the answer and nothing carried over.)*
+   A conversation keeps a remembered context; the service stores nothing — `context_memory` comes back with each
+   answer's material and the client passes it, unchanged, with the next question (retrieve, ask, ask_structured);
+   the service applies the rules (kb/retrieve/conversation.py):
+   - the owner plainly names one ("at work at Acme", "personal only") → searched there and remembered;
+     "everything" (`constraints.context: "all"`) → searched everywhere, nothing remembered. A company named as a
+     topic ("what did my brother say about Acme?") is not a context (decompose prompt 1.1.0);
+   - a question naming someone or something only outside the remembered context outranks it: searched everywhere
+     and the remembered context cleared;
+   - nothing remembered → searched everywhere; when two answers in a row come from one context (¾ of the things
+     meant and of the best passages), it is remembered;
+   - narrowed and nothing found there (or only look-alikes by meaning) → every context too, said so; the
+     remembered context stays;
+   - the material says what was searched and why (`searched`); the answer should say so when narrowed.
+   An unknown context is ignored with a warning (every context searched). Fixed with it: `ask`'s own breakdown
+   format had no place for the context. Later, once in use: learn the context from the device or AI app (each
+   has its own access key), the time of day and the network — e.g. Acme on the work laptop 9–5 on weekdays, the
+   kids in the evening — and assume it at the start of a conversation.
 9. **The word index now records each message's account**; the index layout changed (version 3), so each user's
    indexes are rebuilt once (`kb rebuild <user>`).
 10. Not built yet: erasing a whole context at once (each entry can be erased, D-040 item 1); contexts on the web
-    pages (the overview counts accounts to confirm; the tools and `kb contexts` work).
+    pages (the overview counts accounts to confirm; the tools and `kb contexts` work); meetings and calls have no
+    context yet, so a question narrowed to one context still brings a linked person's meetings from another
+    (found 2026-11-07; to follow the context of the calendar or call they came from).

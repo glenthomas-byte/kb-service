@@ -189,3 +189,30 @@ def test_people_seen_only_in_a_moved_account_move_with_it(user, world):
     assert person("Priya Shah").context == "consulting"                     # only ever in that account
     assert person("Sam Lee").context is None                                # seen elsewhere too: stays
     assert nodes.load_node(kp, e["dev"].id).context is None
+
+
+def test_the_conversation_remembers_a_context(user, world):
+    """D-046 item 8, the owner's rules: named → remembered; a question about someone outside it clears it; two
+    answers in a row from one context set it; nothing found → every context, said so; 'all' clears it."""
+    ingest(user, [RawItem(channel="email", text="The Lisbon offsite is in March.", account=ACME),
+                  RawItem(channel="email", text="Our Lisbon holiday is in June.", account="email:glen@gmail.com")])
+    texts = lambda m: sorted(p.text[:10] for p in m.passages)
+    m = retrieve(user, _plan("Lisbon", "acme"))
+    assert texts(m) == ["The Lisbon"] and m.searched == "acme only (you said)"
+    assert (m.context_memory.context, m.context_memory.set_by) == ("acme", "owner")
+    m = retrieve(user, _plan("Lisbon"), memory=m.context_memory)              # the client passes it back
+    assert texts(m) == ["The Lisbon"] and m.searched.startswith("acme only (remembered")
+    dev = {**_plan("When is Dev Patel coming?"), "mentions": [{"text": "Dev Patel", "type": "person",
+                                                                "role": "subject"}]}
+    m = retrieve(user, dev, memory=m.context_memory)                          # personal Dev outranks Acme
+    assert "'Dev Patel' is not in acme" in m.searched and m.context_memory.context is None
+    m = retrieve(user, _plan("offsite"), memory=m.context_memory)
+    assert m.context_memory.context is None and m.context_memory.came_from == "acme"
+    m = retrieve(user, _plan("offsite March"), memory=m.context_memory)       # the second answer from Acme
+    assert (m.context_memory.context, m.context_memory.set_by) == ("acme", "answers")
+    assert any("remembered for this conversation" in n for n in m.notes)
+    m = retrieve(user, _plan("holiday"), memory=m.context_memory)             # nothing at Acme
+    assert "Our Lisbon" in texts(m) and "nothing there, so every context" in m.searched
+    assert m.context_memory.context == "acme"
+    m = retrieve(user, _plan("Lisbon", "all"), memory=m.context_memory)
+    assert texts(m) == ["Our Lisbon", "The Lisbon"] and m.context_memory.context is None

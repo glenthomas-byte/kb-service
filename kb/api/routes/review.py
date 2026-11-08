@@ -9,6 +9,7 @@ from kb.extract.apply import ProposalEdits
 from kb.retrieve import answers as answers_mod
 from kb.retrieve import ask as ask_mod
 from kb.retrieve import retrieve as retrieve_mod
+from kb.retrieve.conversation import ContextMemory
 from kb.retrieve.query_plan import QueryPlan
 from kb.retrieve.retrieve import Material
 from kb.schema.models import ContentPointer
@@ -18,6 +19,8 @@ from kb.services import misc, review
 from kb.services import remove as remove_svc
 
 router = APIRouter(prefix="/api", tags=["review"])
+MEMORY_HELP = ("context_memory from the last answer's material in this conversation, unchanged (none: a new "
+               "conversation): keeps the context the owner named, or the one the last answers came from")
 RO, WRITE = mcp(read_only=True), mcp(read_only=False, idempotent=False)
 
 
@@ -205,19 +208,20 @@ def export(user: str = Depends(current_user)):
              openapi_extra=mcp(read_only=False, idempotent=False),
              summary="Ask a question in plain words; returns AI tasks (break it down, then write the answer)")
 def ask(question: str = Body(..., embed=True, max_length=2000), as_of: str | None = Body(None, embed=True),
-        search_messages: bool = Body(True, embed=True), user: str = Depends(current_user)):
+        search_messages: bool = Body(True, embed=True), context_memory: ContextMemory | None = Body(None, embed=True, description=MEMORY_HELP),
+        user: str = Depends(current_user)):
     """For callers without their own reasoning. A client AI should prefer query_schema → retrieve → record_answer
     (fewer round trips). Do the returned decompose task, then the compose task that follows it; the compose reply
     carries answer_id."""
-    return ask_mod.ask(user, question, as_of, search_messages)
+    return ask_mod.ask(user, question, as_of, search_messages, context_memory)
 
 
 @router.post("/ask_structured", operation_id="ask_structured", response_model=ask_mod.AskOut,
              openapi_extra=mcp(read_only=False, idempotent=False),
              summary="Ask with a breakdown you supply; returns the compose task (material included)")
 def ask_structured(plan: QueryPlan = Body(..., embed=True), search_messages: bool = Body(True, embed=True),
-                   user: str = Depends(current_user)):
-    return ask_mod.ask_structured(user, plan, search_messages)
+                   context_memory: ContextMemory | None = Body(None, embed=True, description=MEMORY_HELP), user: str = Depends(current_user)):
+    return ask_mod.ask_structured(user, plan, search_messages, context_memory)
 
 
 @router.post("/retrieve", operation_id="retrieve", response_model=Material, openapi_extra=mcp(read_only=True, idempotent=False),
@@ -227,10 +231,11 @@ def retrieve(plan: QueryPlan = Body(..., embed=True, description="the question b
              search_messages: bool = Body(True, embed=True, description="also search the original messages"),
              wide: bool = Body(False, embed=True, description="second try: drop the relation / period / status "
                                                              "filters and search all messages"),
+             context_memory: ContextMemory | None = Body(None, embed=True, description=MEMORY_HELP),
              user: str = Depends(current_user)):
     """The default way to ask (D-031): break the question down with query_schema, call this, write the answer from
     the returned items citing their ids, then call record_answer. Excluded facts are counted with their reasons."""
-    return retrieve_mod.retrieve(user, plan, search_messages, wide)
+    return retrieve_mod.retrieve(user, plan, search_messages, wide, context_memory)
 
 
 @router.post("/answers", operation_id="record_answer", response_model=answers_mod.RecordOut,

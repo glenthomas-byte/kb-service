@@ -664,7 +664,7 @@ benchmark's question test asked about random people only, which is why it did no
 
 ## D-046 — Contexts (D-044): choices made while building
 
-**Status:** built 2026-11-06, owner to review (each item) · **Date:** 2026-11-06 · **Plan:** with A.8
+**Status:** accepted — owner reviewed every item 2026-11-06..09 (4 and 8 changed, 11 added) · **Date:** 2026-11-06 · **Plan:** with A.8
 
 1. **Where a new account goes until the owner answers.** *(Owner: keep, 2026-11-06.)* A company email address (glen@acme.com) gets a context
    of its own, its domain listed under it; a Slack workspace too. A public mail address (gmail, iCloud …), a

@@ -431,7 +431,7 @@ agent (needs the owner's Claude account). Tests: 90.
 ## Later phases
 Wanted (owner 2026-11-04, not scheduled): documents kept on purpose — original file kept, text into the existing
 passage store (vectors + words), a document entry, "keep this attachment" from email (D-041 item 3).
-Contexts (D-044) built 2026-11-06 (D-046, owner to review). Still to do: erase a whole context at once; contexts
+Contexts (D-044) built 2026-11-06, reviewed 2026-11-09 (D-046). Still to do: erase a whole context at once; contexts
 on the web pages.
 When the VM exists: a `local` AI provider (Ollama / vLLM address, no key, cost 0) for the server executor (D-042).
 Later enhancement (owner 2026-11-05): reference data to identify and categorise entries the messages do not

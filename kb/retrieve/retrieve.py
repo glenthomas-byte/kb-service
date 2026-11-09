@@ -172,7 +172,7 @@ def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool 
             scope = contexts.Scope(c.kp, cid, split=c.split)
             plan.constraints.context = cid
             res = resolve(user_id, plan, wide=wide, scope=scope)
-            return res, gather(user_id, plan, res, wide=wide), \
+            return res, gather(user_id, plan, res, wide=wide, scope=scope), \
                 (search(user_id, plan, res, wide=wide, scope=scope) if search_messages else None)
 
         resolved, g, found = gather_in(here)

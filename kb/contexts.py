@@ -240,6 +240,13 @@ class Scope:
         k = entity_context(self.cx, e)
         return (self.context is None or k == self.context) and k not in self.hidden
 
+    def source_ok(self, account: str | None) -> bool:
+        """A message (or a meeting, call or schedule learned from one) by the account it came through."""
+        if not self.narrows:
+            return True
+        k = self.cx.of_source(account)
+        return (self.context is None or k == self.context) and k not in self.hidden
+
     def filters(self) -> dict:
         """Word-index filters for the messages in scope."""
         return {"accounts": self.accounts, "not_accounts": self.not_accounts}

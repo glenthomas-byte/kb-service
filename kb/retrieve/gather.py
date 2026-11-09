@@ -169,8 +169,23 @@ def _thing(e, role: str, possibly_same_as: str | None = None) -> Thing:
                  summary=e.summary, role=role, possibly_same_as=possibly_same_as)
 
 
-def gather(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: bool = False) -> Gathered:
+def gather(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: bool = False, scope=None) -> Gathered:
+    """scope (kb.contexts.Scope): meetings, calls and schedules only from messages in it — a person linked across
+    contexts (same_person) brings only the ones of the contexts searched."""
     c = ctx(user_id)
+    seen_src: dict[str, bool] = {}
+
+    def from_scope(sid: str | None) -> bool:
+        if scope is None or not scope.narrows or not sid:
+            return True
+        if sid not in seen_src:
+            from kb.content import sources as src_mod
+            try:
+                acct = src_mod.load(c.cp, sid, include_removed=True).account
+            except (KeyError, OSError, ValueError):
+                acct = None
+            seen_src[sid] = scope.source_ok(acct)
+        return seen_src[sid]
     out = Gathered()
     ref = _ref_day(plan)
     with trace.step("graph", "facts about the things asked about, filtered by the breakdown" + (" (wide)" if wide else ""),
@@ -267,7 +282,7 @@ def gather(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
                     continue
                 if (people & set(ev.participants) or ev.context_id in people or ev.place_id in people) \
                         and (not lo or ev.occurred_on >= lo[:len(ev.occurred_on)]) \
-                        and (not hi or ev.occurred_on[:len(hi)] <= hi):
+                        and (not hi or ev.occurred_on[:len(hi)] <= hi) and from_scope(ev.provenance.source_id):
                     evs.append(ev)
         evs = sorted(evs, key=lambda ev: timeutil.sort_key(ev.occurred_on))[-MAX_ENCOUNTERS:]
         for ev in evs:
@@ -297,6 +312,8 @@ def gather(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
         s_hi = _date.fromisoformat(hi) if hi else today_d + _td(days=120)
         for s in series_mod.involving(c.kp, people | (main | context), include_ended=bool(lo)):
             if plan.constraints.event_kinds and s.kind not in plan.constraints.event_kinds:
+                continue
+            if s.provenance and not any(from_scope(p.source_id) for p in s.provenance):
                 continue
             nxt = [d.isoformat() for d in series_mod.dates(s, max(s_lo, today_d) if not lo else s_lo, s_hi)][:4]
             out.schedules.append(Schedule(id=s.id, title=s.title, kind=s.kind, rule=s.rule, valid_from=s.valid_from,

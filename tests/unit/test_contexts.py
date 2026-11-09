@@ -216,3 +216,24 @@ def test_the_conversation_remembers_a_context(user, world):
     assert m.context_memory.context == "acme"
     m = retrieve(user, _plan("Lisbon", "all"), memory=m.context_memory)
     assert texts(m) == ["Our Lisbon", "The Lisbon"] and m.context_memory.context is None
+
+
+def test_meetings_follow_the_context_they_came_from(user, world):
+    """A person linked across contexts brings only the meetings of the contexts searched (D-046 item 10)."""
+    from datetime import date
+    svc.change_context(user, None, new=True, name="Acme", domains=["acme.test"], accounts=["calendar:work"])
+    connectors.ingest_contacts(user, [structured.Contact(name="Ana Kim", emails=["ana@gmail.com",
+                                                                                 "ana.kim@acme.test"])],
+                               account="iphone")
+    connectors.ingest_calendar(user, "work", [structured.CalendarEvent(
+        uid="e1", title="Budget review", start=date(2026, 10, 2),
+        attendees=[structured.Attendee(name="Ana Kim", email="ana.kim@acme.test")])])
+    connectors.ingest_calendar(user, "home", [structured.CalendarEvent(
+        uid="e2", title="Ana's birthday dinner", start=date(2026, 10, 9),
+        attendees=[structured.Attendee(name="Ana Kim", email="ana@gmail.com")])])
+    ana = {**_plan("What have I done with Ana Kim?"), "mentions": [{"text": "Ana Kim", "type": "person",
+                                                                    "role": "subject"}]}
+    titles = lambda m: sorted(x.title for x in m.encounters)
+    assert titles(retrieve(user, ana)) == ["Ana's birthday dinner", "Budget review"]
+    assert titles(retrieve(user, {**ana, "constraints": {"context": "personal"}})) == ["Ana's birthday dinner"]
+    assert titles(retrieve(user, {**ana, "constraints": {"context": "acme"}})) == ["Budget review"]

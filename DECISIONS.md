@@ -712,6 +712,9 @@ benchmark's question test asked about random people only, which is why it did no
 9. **The word index now records each message's account**; the index layout changed (version 3), so each user's
    indexes are rebuilt once (`kb rebuild <user>`).
 10. Not built yet: erasing a whole context at once (each entry can be erased, D-040 item 1); contexts on the web
-    pages (the overview counts accounts to confirm; the tools and `kb contexts` work); meetings and calls have no
-    context yet, so a question narrowed to one context still brings a linked person's meetings from another
-    (found 2026-11-07; to follow the context of the calendar or call they came from).
+    pages (the overview counts accounts to confirm; the tools and `kb contexts` work).
+11. **Meetings, calls and schedules follow the message they came from** (built 2026-11-09, owner's go-ahead): a
+    question searched in one context brings only the meetings and calls learned from that context's messages
+    (calendar, call, email), so a person linked across contexts no longer brings the other context's meetings,
+    and an archived job's meetings stay out. As with messages, nothing is stored on them: the context is looked
+    up from the account of the message each was learned from (one from the owner's own note: the default).

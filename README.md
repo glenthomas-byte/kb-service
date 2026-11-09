@@ -81,7 +81,10 @@ the answers are reachable. To test a real agent (uses your Claude account):
 is retired; its data stays in `prototype/data/` for reference.
 
 ## Web app (Phase 11)
-Open **http://127.0.0.1:8765/** while `kb serve` runs: To review (possible duplicates, new vocabulary, "never
+Open **http://127.0.0.1:8765/** while `kb serve` runs. **Home** first: the incoming data stage by stage (what is
+stored, waiting for your AI, waiting for you, in memory) and every question asked, newest first — open one to see
+how it was searched (context, names matched, facts, word and meaning hits, re-rank, answer; D-047). On this
+computer the header picks whose memory to show. Then To review (possible duplicates, new vocabulary, "never
 true", unconfirmed claims by thread), Memory and each entry (with quick fixes, each undoable), Timeline, Messages
 (search, write a note), Answers (citations, path taken), Activity (live requests), Status. It has no AI of its own:
 asking questions stays with your AI (D-037 item 1). In token mode it asks for a token once (`kb tokens create`).

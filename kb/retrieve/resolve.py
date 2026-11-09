@@ -72,6 +72,7 @@ def resolve(user_id: str, plan: QueryPlan, wide: bool = False, scope=None) -> li
     out: list[Resolved] = []
     with trace.step("entity_match", "who or what the question means", mentions=len(plan.mentions)) as st:
         suspected = _suspected(c)
+        left_out: dict[str, list] = {}                  # per mention: matches in another context (the request view)
         for m in plan.mentions:
             r = Resolved(text=m.text, type=m.type, role=m.role)
             if m.text == "me":
@@ -82,7 +83,10 @@ def resolve(user_id: str, plan: QueryPlan, wide: bool = False, scope=None) -> li
                 continue
             found = read.find(user_id, m.text, m.type, limit=10, use_vectors=True).matches
             if scope is not None and scope.narrows:
-                found = [x for x in found if _in_scope(c, scope, x.id)]
+                kept = [x for x in found if _in_scope(c, scope, x.id)]
+                left_out[m.text] = [{"name": x.name, "type": x.type, "score": x.score}
+                                    for x in found if x not in kept][:10]
+                found = kept
             first = names.name_key(m.text) + " "
             clear = [x for x in found if x.score >= CLEAR
                      or (m.type is None and x.method in ("exact", "alias", "segment"))
@@ -123,7 +127,10 @@ def resolve(user_id: str, plan: QueryPlan, wide: bool = False, scope=None) -> li
                             have.add(e.id)
             out.append(r)
         st["output"] = [{"text": r.text, "matches": [f"{x.name} ({x.type}, {x.method})" for x in r.matches],
-                         "ambiguous": r.ambiguous} for r in out]
+                         "ambiguous": r.ambiguous,
+                         "found": [{"name": x.name, "type": x.type, "method": x.method, "score": x.score,
+                                    "clear": x.clear, "possibly_same_as": x.possibly_same_as} for x in r.matches],
+                         "left_out_other_context": left_out.get(r.text, []), "note": r.note} for r in out]
         st["summary"] = ", ".join(f"{r.text} → {len([x for x in r.matches if x.method != 'possibly_same'])}"
                                   for r in out) or "no mentions"
     return out

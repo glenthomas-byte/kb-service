@@ -28,6 +28,7 @@ COMPONENTS = {
     "word_index": "keyword search over messages (every tier)",
     "message_vectors": "meaning search over message passages (every tier)",
     "mentions": "which messages involve an entity (mentions index)",
+    "context": "which context a question is searched in, and why (D-044, D-046 item 8)",
     "tasks": "AI task queue: created, claimed, submitted, checked",
     "llm": "a language-model call (server executor, Phase 4)",
 }
@@ -159,6 +160,8 @@ def step(component: str, action: str, **inputs):
     finally:
         s["duration_ms"] = _ms(t0)
         s["output"] = _jsonable(s["output"])
+        if "details" in s:                              # the fuller record a step may keep (the request view)
+            s["details"] = _jsonable(s["details"])
         with t._lock:
             if t.stack and t.stack[-1] is s:
                 t.stack.pop()

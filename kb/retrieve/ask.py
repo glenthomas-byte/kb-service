@@ -126,7 +126,7 @@ def _compose_done(user_id: str, task: LLMTask) -> list[LLMTask]:
     if weak and not r["needs_clarification"] and not task.parent_ref.get("second_pass") and not m.wide:
         with trace.step("pipeline", "second pass: wider material (no relation / period / status filters, all messages)",
                         first_confidence=r["confidence"], cited=len(r["cited"])):
-            wide = retrieve_mod.retrieve(user_id, m.plan, m.searched_messages, wide=True)
+            wide = retrieve_mod.retrieve(user_id, m.plan, m.searched_messages, wide=True, retry_of=m.material_id)
         return [_compose_task(user_id, wide, path=task.parent_ref.get("path", "ask"), second=True)]
     out = answers.record_answer(user_id, m.material_id, r["answer"], r["cited"], r["confidence"],
                                 r["needs_clarification"], model=task.model, path=task.parent_ref.get("path", "ask"),

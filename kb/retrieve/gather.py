@@ -275,15 +275,18 @@ def gather(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
             range(this_year - NO_WINDOW_YEARS + 1, this_year + 2)              # next year: plans
         people = (main | context) - ({me_id} if not alone else set())   # the user is in all their encounters
         people |= _merged_away(c, people)                                 # Devin's encounters are Dev's now
-        evs = []
+        evs, left_out = [], {"meetings": 0, "schedules": 0}          # in another context than the one searched
         for y in years:
             for ev in events_mod.read_year(c.kp, str(y)):
                 if plan.constraints.event_kinds and ev.kind not in plan.constraints.event_kinds:
                     continue
                 if (people & set(ev.participants) or ev.context_id in people or ev.place_id in people) \
                         and (not lo or ev.occurred_on >= lo[:len(ev.occurred_on)]) \
-                        and (not hi or ev.occurred_on[:len(hi)] <= hi) and from_scope(ev.provenance.source_id):
-                    evs.append(ev)
+                        and (not hi or ev.occurred_on[:len(hi)] <= hi):
+                    if from_scope(ev.provenance.source_id):
+                        evs.append(ev)
+                    else:
+                        left_out["meetings"] += 1
         evs = sorted(evs, key=lambda ev: timeutil.sort_key(ev.occurred_on))[-MAX_ENCOUNTERS:]
         for ev in evs:
             for i in [*ev.participants, ev.context_id, ev.place_id]:
@@ -314,12 +317,19 @@ def gather(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
             if plan.constraints.event_kinds and s.kind not in plan.constraints.event_kinds:
                 continue
             if s.provenance and not any(from_scope(p.source_id) for p in s.provenance):
+                left_out["schedules"] += 1
                 continue
             nxt = [d.isoformat() for d in series_mod.dates(s, max(s_lo, today_d) if not lo else s_lo, s_hi)][:4]
             out.schedules.append(Schedule(id=s.id, title=s.title, kind=s.kind, rule=s.rule, valid_from=s.valid_from,
                                           valid_to=s.valid_to, next_dates=nxt))
         for n in out.notes:
             trace.note(n)
+        st["details"] = {"facts": [{"id": f.id, "text": f.text, "status": f.status,
+                                    **({"inferred_from": f.inferred_from} if f.inferred_from else {})}
+                                   for f in out.facts[:30]],
+                         "excluded": excluded, "people_for_meetings": len(people),
+                         "schedules": [{"id": s.id, "title": s.title, "next": s.next_dates} for s in out.schedules],
+                         "left_out_other_context": left_out}
         st["output"] = {"kept": [f.text for f in out.facts], "excluded": excluded,
                         "encounters": [f"{x.occurred_on}: {', '.join(x.people)}" for x in out.encounters]}
         st["summary"] = (f"{len(out.facts)} facts kept · excluded: "

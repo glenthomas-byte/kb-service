@@ -154,7 +154,7 @@ def test_follow_a_citation_and_see_requests_live(site, page):
 
 def test_every_page_loads_without_errors(site, page):
     pg = page
-    for path, ready in [("review", "[data-testid=review-items]"), ("memory", "[data-testid=node-list]"),
+    for path, ready in [("home", "[data-testid=request-list]"), ("review", "[data-testid=review-items]"), ("memory", "[data-testid=node-list]"),
                         ("timeline", "main"), ("messages", "[data-testid=note]"), ("answers", "[data-testid=answer-list]"),
                         ("activity", "[data-testid=trace-list]"), ("status", "[data-testid=count-facts]")]:
         pg.goto(site["url"] + f"/#/{path}")
@@ -162,7 +162,7 @@ def test_every_page_loads_without_errors(site, page):
         pg.wait_for_timeout(300)
         assert pg.evaluate("document.documentElement.scrollWidth") <= 1300, path
     pg.set_viewport_size({"width": 390, "height": 800})
-    for path in ["review", "memory", "messages", "answers", "status"]:
+    for path in ["home", "review", "memory", "messages", "answers", "status"]:
         pg.goto(site["url"] + f"/#/{path}")
         pg.wait_for_timeout(600)
         assert pg.evaluate("document.documentElement.scrollWidth") <= 390, path
@@ -197,4 +197,45 @@ def test_operators_page(site, page):
     pg.set_viewport_size({"width": 390, "height": 800})
     pg.wait_for_timeout(400)
     assert pg.evaluate("document.documentElement.scrollWidth") <= 390
+    assert pg.errors == []
+
+
+def test_home_shows_incoming_data_then_requests_and_how_one_was_searched(site, page):
+    """D-047: the start page — the stages messages move through, then every question; one opens its search flow."""
+    pg = page
+    pg.goto(site["url"] + "/")
+    pg.wait_for_selector("[data-testid=stages]")
+    assert pg.inner_text("[data-testid=stage-arrived-count]") == "3"             # three messages came in
+    assert pg.inner_text("[data-testid=stage-you-count]") == "3"                 # 1 to decide, 2 unconfirmed
+    assert "wait for your AI app" in pg.inner_text("[data-testid=ai-waiting]")
+    pg.wait_for_selector("[data-testid=request-list] >> text=Where does Dev work?")
+    assert "answered 90%" in pg.inner_text("[data-testid=request-list]")
+    pg.click("[data-testid=request-list] >> text=Where does Dev work?")
+    pg.wait_for_selector("[data-testid=request]")
+    body = pg.inner_text("[data-testid=request]").lower()
+    for part in ["1 · The request", "2 · Context", "3 · Who or what it means", "4 · Facts", "5 · Meetings",
+                 "6 · Messages", "7 · Answer", "Word index", "Meaning (vectors)", "clear match"]:
+        assert part.lower() in body, part
+    assert pg.inner_text("[data-testid=searched]") == "Searched: every context"
+    facts = body.split("4 · facts")[1].split("5 · meetings")[0]
+    assert "cited" in facts and "acme" in facts                               # the fact the answer used
+    pg.set_viewport_size({"width": 390, "height": 800})
+    pg.wait_for_timeout(400)
+    assert pg.evaluate("document.documentElement.scrollWidth") <= 390
+    assert pg.errors == []
+
+
+def test_pick_another_user(site, page, emb):
+    from kb.store.users import init_user
+    init_user("u2", embedder=emb)
+    pg = page
+    pg.goto(site["url"] + "/")
+    pg.wait_for_selector("select[data-testid=user]")
+    assert pg.inner_text("[data-testid=stage-memory-count]") == "4"
+    pg.select_option("select[data-testid=user]", "u2")
+    pg.wait_for_function("() => document.querySelector('[data-testid=stage-memory-count]')?.innerText === '0'")
+    assert "No questions" in pg.inner_text("[data-testid=request-list]")
+    pg.reload()                                                               # kept in this browser
+    pg.wait_for_selector("[data-testid=stages]")
+    assert pg.input_value("select[data-testid=user]") == "u2"
     assert pg.errors == []

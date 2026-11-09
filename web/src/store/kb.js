@@ -2,7 +2,7 @@
 // Each page keeps its own data (pages/*): it loads what it shows and reloads when something changes.
 import { create } from 'zustand'
 import { api, ApiError } from '@/lib/api'
-import { clearToken, getToken, setToken } from '@/lib/auth'
+import { clearToken, getToken, getUser, setToken, setUser } from '@/lib/auth'
 import { connect, disconnect, onSocket } from '@/lib/ws'
 
 const LIVE_KEEP = 200
@@ -31,7 +31,32 @@ export const useKb = create((set, get) => ({
       return set({ backendDown: true })
     }
     await get().loadOverview()
-    if (!get().needToken && !get().operator) connect()
+    if (get().overviewError && getUser()) {               // the picked user is gone: back to the configured one
+      setUser(null)
+      await get().loadOverview()
+    }
+    if (!get().needToken && !get().operator) {
+      connect()
+      get().loadUsers()
+    }
+  },
+
+  // ---------------------------------------------------------------- whose memory (local mode: pick any user)
+  users: [],
+  canSwitch: false,
+  loadUsers: async () => {
+    try {
+      const u = await api.users()
+      set({ users: u.users, canSwitch: u.can_switch })
+    } catch { /* the header shows the name only */ }
+  },
+  switchUser: async (user) => {
+    setUser(user)
+    disconnect()
+    set({ live: [], overview: null })
+    await get().loadOverview()
+    connect()
+    set((s) => ({ changed: s.changed + 1 }))
   },
 
   signIn: async (token) => {

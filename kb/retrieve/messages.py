@@ -50,8 +50,10 @@ def _bounds(w: qp.Window | None):
     return f(lo, False), f(hi, True)
 
 
-def _search(c, query_words: str, query_meaning: str, source_ids, filters: dict, k: int) -> list[tuple]:
-    """Fused (words + meaning) candidates: [(TextHit, fused score, how)]."""
+def _search(c, query_words: str, query_meaning: str, source_ids, filters: dict, k: int,
+            log: list | None = None) -> list[tuple]:
+    """Fused (words + meaning) candidates: [(TextHit, fused score, how)]. log: each list's top hits are added (the
+    request view: what the word index and the meaning search each returned)."""
     words = content_store.text_index(c.cp)
     word_hits = words.search(query_words, source_ids=source_ids, limit=k, **filters)
     emb = embedder()
@@ -62,6 +64,16 @@ def _search(c, query_words: str, query_meaning: str, source_ids, filters: dict, 
     allowed = {h.chunk_id: h for h in words.search(None, chunk_ids=[r["chunk_id"] for r in raw],
                                                    source_ids=source_ids, limit=len(raw) or 1, **filters)}
     meaning = [allowed[r["chunk_id"]] for r in raw if r["chunk_id"] in allowed][:k]
+    if log is not None:
+        near = {r["chunk_id"]: r for r in raw}
+        log.append({"limited_to_messages": len(source_ids) if source_ids is not None else None,
+                    "words": {"query": query_words[:200], "hits": len(word_hits), "top": [
+                        {"rank": i + 1, "id": h.chunk_id, "score": round(h.score, 3), "text": h.text[:80]}
+                        for i, h in enumerate(word_hits[:10])]},
+                    "meaning": {"query": query_meaning[:200], "nearest": len(raw), "in_filters": len(meaning),
+                                "top": [{"rank": i + 1, "id": h.chunk_id, "text": h.text[:80],
+                                         "similarity": round(float(near[h.chunk_id]["score"]), 4)}
+                                        for i, h in enumerate(meaning[:10])]}})
     rrf = _cfg("rrf_k", 60)
     fused: dict[str, list] = {}
     for how, hits in (("words", word_hits), ("meaning", meaning)):
@@ -97,13 +109,14 @@ def search(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
             if len(restricted) > _cfg("restrict_max", 2000):     # a busy entry (the owner): the filter would cost
                 out.notes.append(f"the things asked about are in {len(restricted)} messages: searched all messages")
                 restricted = None                                  # more than it narrows
-        cands = _search(c, query_words, query_meaning, restricted, filters, CANDIDATES) if restricted != [] else []
+        log: list = []
+        cands = _search(c, query_words, query_meaning, restricted, filters, CANDIDATES, log) if restricted != [] else []
         if restricted is not None and len(cands) < _cfg("widen_below", 3):
             out.widened = True
             out.notes.append(f"few passages among the messages of the things asked about ({len(cands)}): "
                              "searched all messages")
             seen = {h.chunk_id for h, *_ in cands}
-            cands += [x for x in _search(c, query_words, query_meaning, None, filters, CANDIDATES)
+            cands += [x for x in _search(c, query_words, query_meaning, None, filters, CANDIDATES, log)
                       if x[0].chunk_id not in seen]
         pool = cands[:_cfg("rerank_pool", 30)]
         scores = rerank.score(plan.question + (" " + " ".join(plan.expansions) if plan.expansions else ""),
@@ -126,6 +139,12 @@ def search(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
             trace.note(n)
         st["output"] = [{"id": p.id, "score": p.score, "how": p.how_matched, "unprocessed": p.unprocessed,
                          "text": p.text[:80]} for p in out.passages]
+        st["details"] = {"searches": log, "context_filter": {k: v for k, v in (scope.filters() if scope else {}).items()
+                                                             if v},
+                         "fused": [{"rank": i + 1, "id": h.chunk_id, "fused": round(f, 4), "how": how}
+                                   for i, (h, f, how) in enumerate(cands[:10])],
+                         "reranked": {"model": rerank.name(), "pool": len(pool), "scores": None if scores is None else
+                                      [{"id": h.chunk_id, "score": round(float(s), 4)} for h, s, _ in ranked[:10]]}}
         st["summary"] = (f"{len(out.passages)} passages" + (" (searched all messages)" if out.widened else
                                                              " from the messages of the things asked about"
                                                              if restricted else ""))

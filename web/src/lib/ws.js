@@ -1,6 +1,7 @@
 // WebSocket client for /ws: runs any tool with live trace events, and a live feed of every traced request
-// (REST, MCP or web) for this user. Reconnects automatically. In token mode the token goes in ?token=.
-import { getToken } from '@/lib/auth'
+// (REST, MCP or web) for this user. Reconnects automatically. In token mode the token goes in ?token=; in local
+// mode the user picked in the header in ?user=.
+import { getToken, getUser } from '@/lib/auth'
 
 let socket = null
 let seq = 0
@@ -16,7 +17,7 @@ export function connect() {
   stopped = false
   const token = getToken()
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws` +
-    (token ? `?token=${encodeURIComponent(token)}` : '')
+    (token ? `?token=${encodeURIComponent(token)}` : getUser() ? `?user=${encodeURIComponent(getUser())}` : '')
   socket = new WebSocket(url)
   handlers.status('connecting')
   socket.onopen = () => {

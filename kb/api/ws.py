@@ -6,7 +6,7 @@ Server → {"type": "hello", "user": ...}
          {"id", "type": "event", "event": {...}}                    trace events of that call, as they happen
          {"id", "type": "result", "data": {...}} | {"id", "type": "error", "error": {code, message, hint}}
          {"type": "live", "event": {...}}                           after subscribe: every request of this user
-Auth: local mode — loopback only; token mode — `?token=` or an `Authorization: Bearer` header."""
+Auth: local mode — loopback only (`?user=` picks a user); token mode — `?token=` or an `Authorization: Bearer` header."""
 import asyncio
 import os
 
@@ -24,7 +24,9 @@ def _who(ws: WebSocket) -> tuple[str, dict]:
         host = ws.client.host if ws.client else "127.0.0.1"
         if host not in ("127.0.0.1", "::1", "localhost", "testclient"):
             raise KbError("forbidden", "local mode only accepts connections from this computer")
-        return os.environ.get("KB_LOCAL_USER") or config.get("auth", "local_user"), {}
+        from kb.api.deps import USER_HEADER, local_user
+        asked = ws.query_params.get("user")
+        return local_user(asked), ({USER_HEADER: asked.strip()} if asked and asked.strip() else {})
     tok = ws.query_params.get("token") or ws.headers.get("authorization", "").partition(" ")[2]
     if not tok:
         raise KbError("unauthorized", "an access token is required", "connect with ?token=<token>")

@@ -13,3 +13,14 @@ export function setToken(token) {
 export function clearToken() {
   try { localStorage.removeItem(KEY) } catch { /* nothing to clear */ }
 }
+
+// The user picked in the header (local mode, D-047 item 1): this computer can show any user's memory.
+const USER_KEY = 'kb-user'
+
+export function getUser() {
+  try { return localStorage.getItem(USER_KEY) || null } catch { return null }
+}
+
+export function setUser(user) {
+  try { user ? localStorage.setItem(USER_KEY, user) : localStorage.removeItem(USER_KEY) } catch { /* not kept */ }
+}

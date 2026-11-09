@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Toaster } from '@/components/ui/sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import SignInPage from '@/pages/SignInPage'
+import HomePage from '@/pages/HomePage'
+import RequestPage from '@/pages/RequestPage'
 import { ActivityPage, TracePage } from '@/pages/ActivityPage'
 import { AnswerPage, AnswersPage } from '@/pages/AnswersPage'
 import EntryPage from '@/pages/EntryPage'
@@ -21,6 +23,7 @@ import OperatorsPage from '@/pages/OperatorsPage'
 
 // The pages (plan 11.1). `count` picks the header badge from the overview.
 const PAGES = [
+  { id: 'home',     label: 'Home', Comp: HomePage },
   { id: 'review',   label: 'To review', count: (o) => (o.waiting?.total || 0) + (o.unconfirmed_claims || 0),
     Comp: ReviewPage },
   { id: 'memory',   label: 'Memory', Comp: MemoryPage },
@@ -34,11 +37,12 @@ const PAGES = [
 // every user's health (plan 13.3): an operator token sees only this; in local mode this computer runs it
 const OPERATORS = { id: 'operators', label: 'Operators', Comp: OperatorsPage }
 // pages that open from those: shown under their menu item
-const SUBPAGES = { entry: ['memory', EntryPage], message: ['messages', MessagePage], answer: ['answers', AnswerPage],
+const SUBPAGES = { request: ['home', RequestPage], entry: ['memory', EntryPage], message: ['messages', MessagePage], answer: ['answers', AnswerPage],
   trace: ['activity', TracePage] }
 
 export default function App() {
-  const { init, health, backendDown, needToken, overview, user, wsStatus, signOut, operator } = useKb()
+  const { init, health, backendDown, needToken, overview, user, wsStatus, signOut, operator, users, canSwitch,
+    switchUser } = useKb()
   const { page } = useRoute()
   useEffect(() => { init() }, [init])
 
@@ -52,7 +56,7 @@ export default function App() {
       <div className="h-1 w-full bg-gradient-to-r from-fuchsia-500 via-amber-400 to-cyan-400" />
       <header className="border-b">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
-          <a href={href('review')} className="text-sm font-semibold tracking-tight">memory</a>
+          <a href={href('home')} className="text-sm font-semibold tracking-tight">memory</a>
           {!needToken && (
             <nav className="flex flex-wrap gap-1" data-testid="nav">
               {pages.map((p) => {
@@ -69,7 +73,13 @@ export default function App() {
             </nav>
           )}
           <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-            {user && <span data-testid="user">{user}</span>}
+            {user && canSwitch && users.length > 1 ? (
+              <select data-testid="user" value={user} title="Whose memory to show (this computer only)"
+                className="h-7 rounded-md border bg-transparent px-1.5 text-xs text-foreground"
+                onChange={(e) => switchUser(e.target.value)}>
+                {users.map((u) => <option key={u} value={u}>{u}</option>)}
+              </select>
+            ) : user && <span data-testid="user">{user}</span>}
             {!needToken && !operator && (
               <Badge variant={wsStatus === 'open' ? 'success' : 'warning'} data-testid="ws"
                 title="Live connection: requests appear as they happen">{wsStatus === 'open' ? 'live' : wsStatus}</Badge>
@@ -94,7 +104,7 @@ export default function App() {
       )}
 
       <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6">
-        {needToken ? <SignInPage /> : <Active />}
+        {needToken ? <SignInPage /> : <Active key={user} />}
       </main>
       <Toaster position="bottom-right" />
     </div>

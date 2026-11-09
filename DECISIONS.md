@@ -718,3 +718,26 @@ benchmark's question test asked about random people only, which is why it did no
     (calendar, call, email), so a person linked across contexts no longer brings the other context's meetings,
     and an archived job's meetings stay out. As with messages, nothing is stored on them: the context is looked
     up from the account of the message each was learned from (one from the owner's own note: the default).
+
+## D-047 — Web start page, request view and user picker
+
+**Status:** accepted (owner's plan, 2026-11-09) · **Date:** 2026-11-09 · **Plan:** with Phase 11
+
+The owner found the web pages unintuitive: one user only, and nothing showed how data comes in or how a question
+was searched. Built from the plan the owner approved:
+1. **User picker (local mode only).** The header lists every user on this computer (`GET /api/users`) and the
+   pages show the one picked (`X-KB-User`, `?user=` on the socket; kept in this browser). This computer's owner
+   can read every user's folder anyway. With tokens, the token decides and the header is ignored.
+2. **Home is the start page.** First the incoming data, as stages in the order a message moves (arrived → stored,
+   not sorted → kept, facts not found yet → waiting for you → in memory), each with its count, the oldest wait and
+   a link to where it is acted on; a plain note when tasks wait for the owner's AI app. Then every question asked,
+   newest first.
+3. **A request shows how it was searched**, in the order it ran: the breakdown; the context (searched, why, the
+   memory before and after); who or what each name matched (method, score, clear or loose, left out by context);
+   facts kept and left out with reasons; meetings and schedules (left out by context); the message search (limited
+   to the messages of the things asked about or not, the word index's hits and the meaning search's, merged,
+   re-ranked, kept); the answer, with what it cited highlighted, and the second pass when there was one. The
+   search steps record these details in their traces (lists cut to 10, text to 80 characters).
+4. **Requests come from the answer material, kept 7 days** (`retrieve.KEEP_DAYS`); the answers themselves are kept
+   as before (Answers page). `/api/requests` and `/api/users` are not MCP tools (they are for the owner).
+

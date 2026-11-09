@@ -1,7 +1,7 @@
 // Thin fetch wrapper over the kb-service REST API (/api). Paths are relative: the server serves this app at /,
 // and in development vite.config.js proxies /api, /health and /ws to :8765. Live traces use lib/ws.js.
 // Errors come back as { error: { code, message, hint } }; they are thrown as ApiError.
-import { getToken } from '@/lib/auth'
+import { getToken, getUser } from '@/lib/auth'
 
 export class ApiError extends Error {
   constructor(status, error) {
@@ -17,6 +17,7 @@ async function request(path, options = {}) {
   if (options.body) headers['Content-Type'] = 'application/json'
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
+  else if (getUser()) headers['X-KB-User'] = getUser()              // local mode: the user picked in the header
   const res = await fetch(path, { ...options, headers: { ...headers, ...options.headers } })
   const text = await res.text()
   let data
@@ -43,6 +44,10 @@ export const api = {
   health:          ()                 => request('/health'),
   overview:        ()                 => get('/api/overview'),
   adminUsers:      ()                 => get('/api/admin/users'),
+  users:           ()                 => get('/api/users'),
+  // the start page: questions asked and how each was searched
+  requests:        (params)           => get('/api/requests', params),
+  request:         (id)               => get(`/api/requests/${id}`),
   // review
   pending:         (params)           => get('/api/proposals', params),
   proposal:        (id)               => get(`/api/proposals/${id}`),

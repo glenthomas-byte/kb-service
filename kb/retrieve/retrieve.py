@@ -52,6 +52,8 @@ class Material(BaseModel):
     trace_id: str | None = None                 # the request that gathered it (the answer's path, Phase 11)
     searched: str = "every context"             # which context was searched, and why (say it when narrowed)
     context_memory: conv.ContextMemory = Field(default_factory=conv.ContextMemory)   # pass with the next question
+    memory_in: conv.ContextMemory | None = None  # what the client passed (the request view)
+    retry_of: str | None = None                 # the second, wider pass of this material
     how_to: str = HOW_TO
 
     def citable(self) -> set[str]:
@@ -123,7 +125,7 @@ def _outranks(c, plan, wide: bool, here: str) -> str | None:
 
 
 def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool = True, wide: bool = False,
-             memory: conv.ContextMemory | dict | None = None) -> Material:
+             memory: conv.ContextMemory | dict | None = None, retry_of: str | None = None) -> Material:
     """memory: context_memory from the last material of this conversation (none: a new conversation). Which
     context is searched follows kb.retrieve.conversation."""
     c = ctx(user_id)
@@ -144,27 +146,31 @@ def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool 
         if asked and asked != conv.ALL and not cx.get(asked):
             warnings.append(f"no context called {asked!r}: every context was searched")
             asked = None
-        outranked, notes = False, []
-        if asked == conv.ALL:
-            here, why = None, "every context (you asked)"
-            if mem:
-                conv.remember(mem, None, None)
-        elif asked:
-            here = cx.canonical(asked)
-            why = f"{here} only (you said)"
-            if mem:
-                conv.remember(mem, here, "owner")
-        elif mem and mem.context and cx.get(mem.context):
-            here = cx.canonical(mem.context)
-            if (thing := _outranks(c, plan, wide, here)) is not None:
-                why = f"every context: {thing!r} is not in {here}, so the remembered context was cleared"
-                here, outranked = None, True
-                conv.remember(mem, None, None)
+        outranked, notes, thing = False, [], None
+        with trace.step("context", "which context to search", asked=plan.constraints.context,
+                        memory_in=given.model_dump()) as cst:
+            if asked == conv.ALL:
+                here, why = None, "every context (you asked)"
+                if mem:
+                    conv.remember(mem, None, None)
+            elif asked:
+                here = cx.canonical(asked)
+                why = f"{here} only (you said)"
+                if mem:
+                    conv.remember(mem, here, "owner")
+            elif mem and mem.context and cx.get(mem.context):
+                here = cx.canonical(mem.context)
+                if (thing := _outranks(c, plan, wide, here)) is not None:
+                    why = f"every context: {thing!r} is not in {here}, so the remembered context was cleared"
+                    here, outranked = None, True
+                    conv.remember(mem, None, None)
+                else:
+                    why = (f"{here} only (remembered in this conversation: "
+                           f"{'you said' if mem.set_by == 'owner' else 'the last answers came from it'})")
             else:
-                why = (f"{here} only (remembered in this conversation: "
-                       f"{'you said' if mem.set_by == 'owner' else 'the last answers came from it'})")
-        else:
-            here, why = None, "every context"
+                here, why = None, "every context"
+            cst["output"] = {"searched_in": here or "every context", "why": why, "outranked_by": thing}
+            cst["summary"] = why
         for w in warnings:
             trace.note(w)
 
@@ -180,22 +186,29 @@ def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool 
                          any(set(p.how_matched) - {"meaning"} for p in (found.passages if found else []))):
             # nothing there, or only look-alikes by meaning
             notes.append(f"nothing found in {here}: every context was searched")
-            why += "; nothing there, so every context"
+            with trace.step("context", f"nothing found in {here}: search every context") as cst:
+                why += "; nothing there, so every context"
+                cst["summary"] = why
             here = None
             resolved, g, found = gather_in(None)
         passages = found.passages if found else []
         if mem is not None:
-            if not asked and not outranked and mem.context is None and \
-                    conv.count_answer(mem, _came_from(c, cx, resolved, passages)):
-                notes.append(f"the last {conv.STREAK} answers came from {mem.context}: it is remembered for this "
-                             "conversation")
+            with trace.step("context", "remember for the next question") as cst:
+                came = None
+                if not asked and not outranked and mem.context is None:
+                    came = _came_from(c, cx, resolved, passages)
+                    if conv.count_answer(mem, came):
+                        notes.append(f"the last {conv.STREAK} answers came from {mem.context}: it is remembered "
+                                     "for this conversation")
+                cst["output"] = {"this_answer_came_from": came, "memory_out": mem.model_dump()}
+                cst["summary"] = f"remembered: {mem.context or 'nothing'}"
         m = Material(material_id=uuid7(), question=plan.question, plan=qp.to_dict(plan), warnings=warnings,
                      resolved=resolved, things=g.things, facts=g.facts, encounters=g.encounters, schedules=g.schedules,
                      passages=passages, excluded_facts=g.excluded_facts,
                      notes=[*(r.note for r in resolved if r.note), *g.notes, *(found.notes if found else []), *notes],
                      searched_messages=search_messages, wide=wide, created_at=timeutil.iso(timeutil.now_utc()),
                      trace_id=t.id if (t := trace.current()) else None,
-                     searched=why, context_memory=mem or given)
+                     searched=why, context_memory=mem or given, memory_in=given, retry_of=retry_of)
         save(user_id, m)
         st["output"] = {"material_id": m.material_id, "facts": len(m.facts), "encounters": len(m.encounters),
                         "passages": len(m.passages), "warnings": warnings, "searched": why}

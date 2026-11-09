@@ -428,6 +428,11 @@ agent (needs the owner's Claude account). Tests: 90.
   when cited; priors_get / priors_set (switch off per user). Tests: tests/unit/retrieve/test_priors.py (7);
   quality gate held
 
+## Web start page (D-047) ☑ 2026-11-09
+Home first (incoming data by stage, then questions newest first), a request's search flow (context, names
+matched, facts, meetings, word / meaning hits, merged, re-ranked, answer), user picker in local mode. Tests:
+tests/unit/test_requests.py (4), tests/web (8). Next: the owner reviews the pages.
+
 ## Later phases
 Wanted (owner 2026-11-04, not scheduled): documents kept on purpose — original file kept, text into the existing
 passage store (vectors + words), a document entry, "keep this attachment" from email (D-041 item 3).

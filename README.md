@@ -80,7 +80,7 @@ the answers are reachable. To test a real agent (uses your Claude account):
 `kb serve` on port 8765 (logs in `logs/server.log` when started in the background). The prototype (`prototype/`)
 is retired; its data stays in `prototype/data/` for reference.
 
-## Working the AI tasks (D-048)
+## Working the AI tasks (D-048: built, not used — AI work goes through MCP)
 Sorting messages, finding facts and checking duplicates are AI tasks waiting on a list. Work the list with any AI,
 the loop in code:
 ```

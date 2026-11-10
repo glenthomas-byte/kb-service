@@ -743,7 +743,13 @@ was searched. Built from the plan the owner approved:
 
 ## D-048 — The task loop in code, with any AI (Claude Code, OpenAI-compatible, local)
 
-**Status:** accepted (owner 2026-11-10) · **Date:** 2026-11-10 · **Plan:** with A.12 (D-042)
+**Status:** built, **not used** (owner 2026-11-10) · **Date:** 2026-11-10 · **Plan:** with A.12 (D-042)
+
+**Owner 2026-11-10: AI work goes through the MCP interface only.** The AI apps connected over MCP do the tasks
+(D-022); the server worker below (and D-042's) stays in the code, switched off (`server_provider: null`, every
+kind `[client]`), and is not to be used. Server computing added later (a local model on the VM) works through
+the MCP tools, or at least the same function calls (`next_tasks` / `submit_task`), like any AI app.
+
 
 The owner asked how the to-do list of AI tasks is worked when an AI app connects over MCP: it is not — the
 memory cannot call an AI, and whether an AI keeps going is its own choice. The loop is now in code (the Phase 12

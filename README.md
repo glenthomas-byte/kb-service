@@ -80,6 +80,16 @@ the answers are reachable. To test a real agent (uses your Claude account):
 `kb serve` on port 8765 (logs in `logs/server.log` when started in the background). The prototype (`prototype/`)
 is retired; its data stays in `prototype/data/` for reference.
 
+## Working the AI tasks (D-048)
+Sorting messages, finding facts and checking duplicates are AI tasks waiting on a list. Work the list with any AI,
+the loop in code:
+```
+kb tasks work glen --provider claude-code --now --until-empty   # Claude Code (your Claude login), until done
+kb tasks work glen --provider local --now --until-empty         # a local model (llm_tasks.local.base_url)
+kb tasks consistency --provider claude-code --messages 20 --runs 3   # how consistent an AI is (samples only)
+```
+Providers: claude-code, anthropic, groq, openai, local; at most `llm_tasks.daily_calls` calls per user per day.
+
 ## Web app (Phase 11)
 Open **http://127.0.0.1:8765/** while `kb serve` runs. **Home** first: the incoming data stage by stage (what is
 stored, waiting for your AI, waiting for you, in memory) and every question asked, newest first — open one to see

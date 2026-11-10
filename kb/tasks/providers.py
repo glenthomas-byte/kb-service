@@ -6,6 +6,10 @@ its input as data, and its output schema — returning a JSON result, the model 
               expressed strictly, else "one JSON object" asked for in the prompt; Opus and Sonnet calls carry the
               server-side refusal fallback
   groq        OpenAI-compatible HTTP API with strict JSON schemas, as in the prototype (GROQ_API_KEY)
+  openai      the same, at OpenAI (OPENAI_API_KEY)
+  local       the same, at a local model server (Ollama / vLLM: llm_tasks.local.base_url, no key, cost 0)
+  claude-code Claude Code's one-shot mode (`claude -p`) on the owner's Claude login: the task's instructions as the
+              system prompt, no tools, the output schema enforced by Claude Code (--json-schema) (D-048)
   fake        tests: answers with a function set by the test
 
 The result is always checked by the queue against the full schema (`check_result`), so a cleaned-up schema sent
@@ -148,16 +152,30 @@ class AnthropicProvider:
 
 # ---------------------------------------------------------------- Groq (OpenAI-compatible HTTP, as in the prototype)
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 
 
-class GroqProvider:
-    name = "groq"
+class OpenAICompatibleProvider:
+    """Any chat-completions API: Groq, OpenAI, or a local model server (Ollama / vLLM) on the VM."""
+
+    def __init__(self, name: str, url: str | None = None, key_env: str | None = None):
+        self.name, self._url, self.key_env = name, url, key_env
+
+    @property
+    def url(self) -> str:
+        if self._url:
+            return self._url
+        from kb import config
+        base = config.get("llm_tasks", "local", "base_url", default=None)
+        if not base:
+            raise ProviderError("llm_tasks.local.base_url is not set (e.g. http://127.0.0.1:11434/v1)")
+        return base.rstrip("/") + "/chat/completions"
 
     def run(self, model: str, instructions: str, input: dict, schema: dict, effort: str) -> Result:
         import httpx
-        key = os.environ.get("GROQ_API_KEY")
-        if not key:
-            raise ProviderError("GROQ_API_KEY is not set")
+        key = os.environ.get(self.key_env) if self.key_env else None
+        if self.key_env and not key:
+            raise ProviderError(f"{self.key_env} is not set")
         strict = strict_schema(schema)
         sys_text = instructions if strict else instructions + "\n\nReply with one JSON object matching this JSON " \
                                                               "Schema:\n" + json.dumps(schema, ensure_ascii=False)
@@ -166,10 +184,11 @@ class GroqProvider:
                 "response_format": ({"type": "json_schema", "json_schema": {"name": "result", "strict": True,
                                                                              "schema": strict}}
                                     if strict else {"type": "json_object"})}
-        if model.startswith("openai/gpt-oss"):
+        if "gpt-oss" in model:
             body["reasoning_effort"] = {"low": "low", "medium": "medium"}.get(effort, "high")
         try:
-            r = httpx.post(GROQ_URL, json=body, headers={"Authorization": f"Bearer {key}"}, timeout=180)
+            r = httpx.post(self.url, json=body, headers={"Authorization": f"Bearer {key}"} if key else {},
+                           timeout=600 if self.name == "local" else 180)
         except httpx.TransportError as e:
             raise ProviderError(f"{model}: network: {type(e).__name__}", retry=True) from None
         if r.status_code == 429:
@@ -186,6 +205,53 @@ class GroqProvider:
         u = j.get("usage", {})
         return Result(data=_parse(j["choices"][0]["message"]["content"] or ""), model=j.get("model", model),
                       usage={"input": u.get("prompt_tokens", 0), "output": u.get("completion_tokens", 0)})
+
+
+def GroqProvider():                     # kept for callers and tests of D-042
+    return OpenAICompatibleProvider("groq", GROQ_URL, "GROQ_API_KEY")
+
+
+# ---------------------------------------------------------------- Claude Code (the owner's login)
+class ClaudeCodeProvider:
+    """One `claude -p` run per task: no tools, no MCP servers, nothing saved; the answer must fit the schema
+    (Claude Code checks it; the queue checks it again). Usage counts against the owner's Claude plan."""
+    name = "claude-code"
+
+    def run(self, model: str, instructions: str, input: dict, schema: dict, effort: str) -> Result:
+        import subprocess
+        from kb import config
+        cmd = [config.get("llm_tasks", "claude_code", "command", default="claude"), "-p", "--model", model,
+               "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
+               "--system-prompt", instructions, "--json-schema", json.dumps(schema, ensure_ascii=False)]
+        try:
+            p = subprocess.run(cmd, input=_prompt(input), capture_output=True, text=True,
+                               timeout=int(config.get("llm_tasks", "claude_code", "timeout_seconds", default=600)))
+        except FileNotFoundError:
+            raise ProviderError(f"{cmd[0]!r} was not found: install Claude Code or set "
+                                "llm_tasks.claude_code.command") from None
+        except subprocess.TimeoutExpired:
+            raise ProviderError(f"{model}: no answer in time", retry=True) from None
+        try:
+            j = json.loads(p.stdout)
+        except json.JSONDecodeError:
+            text = (p.stderr or p.stdout or "").strip()
+            if re.search(r"rate.?limit|usage limit|limit reached|overloaded", text, re.I):
+                raise RateLimited(f"{model}: {text[:200]}", 600.0) from None
+            raise ProviderError(f"{model}: claude exited {p.returncode}: {text[:300]}",
+                                retry=p.returncode != 0) from None
+        if j.get("is_error") or j.get("subtype") != "success":
+            text = str(j.get("result") or j.get("subtype") or "failed")
+            if re.search(r"rate.?limit|usage limit|limit reached|overloaded", text, re.I):
+                raise RateLimited(f"{model}: {text[:200]}", 600.0)
+            raise ProviderError(f"{model}: {text[:300]}", retry=True)
+        data = j.get("structured_output")
+        if not isinstance(data, dict):
+            data = _parse(str(j.get("result") or ""))
+        used = next(iter(j.get("modelUsage") or {}), model)
+        u = j.get("usage") or {}
+        return Result(data=data, model=used, usage={
+            "input": u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
+                     + u.get("cache_read_input_tokens", 0), "output": u.get("output_tokens", 0)})
 
 
 # ---------------------------------------------------------------- fake (tests)
@@ -209,5 +275,10 @@ _PROVIDERS: dict[str, Provider] = {}
 
 def get(name: str) -> Provider:
     if name not in _PROVIDERS:
-        _PROVIDERS[name] = {"anthropic": AnthropicProvider, "groq": GroqProvider, "fake": FakeProvider}[name]()
+        makers = {"anthropic": AnthropicProvider, "groq": GroqProvider, "fake": FakeProvider,
+                  "openai": lambda: OpenAICompatibleProvider("openai", OPENAI_URL, "OPENAI_API_KEY"),
+                  "local": lambda: OpenAICompatibleProvider("local"), "claude-code": ClaudeCodeProvider}
+        if name not in makers:
+            raise ProviderError(f"unknown provider {name!r}: one of {', '.join(sorted(makers))}")
+        _PROVIDERS[name] = makers[name]()
     return _PROVIDERS[name]

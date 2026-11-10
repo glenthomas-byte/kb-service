@@ -470,13 +470,44 @@ app.add_typer(tasks_app, name="tasks")
 
 
 @tasks_app.command("work")
-def tasks_work_cmd(user_id: str, limit: int = typer.Option(20, "--limit"), embedder: str = EmbedOpt):
-    """Do waiting AI tasks with the server's provider now (those configured for the server; within the budget)."""
+def tasks_work_cmd(user_id: str, limit: int = typer.Option(20, "--limit"),
+                   provider: str = typer.Option(None, "--provider",
+                                                help="claude-code | anthropic | groq | openai | local (default: "
+                                                     "llm_tasks.server_provider)"),
+                   now: bool = typer.Option(False, "--now", help="every waiting task, whatever llm_tasks.executors says"),
+                   until_empty: bool = typer.Option(False, "--until-empty",
+                                                    help="keep going while tasks follow (sorted → facts → duplicates)"),
+                   kinds: list[str] = typer.Option(None, "--kind", help="only these kinds (repeat)"),
+                   embedder: str = EmbedOpt):
+    """Do waiting AI tasks with a provider now: by default those configured for the server, within the budget and
+    llm_tasks.daily_calls. `kb tasks work glen --provider claude-code --now --until-empty` works the whole list
+    with Claude Code (D-048)."""
     from kb.services import context
     from kb.tasks import server
     if embedder:
         context.set_embedder(_emb(embedder))
-    print(server.work(user_id, limit).model_dump_json(indent=2))
+    if until_empty:
+        out = server.work_until_empty(user_id, provider, kinds or None, force=now, limit=limit)
+    else:
+        out = server.work(user_id, limit, provider=provider, force=now, kinds=kinds or None)
+    print(out.model_dump_json(indent=2))
+
+
+@tasks_app.command("consistency")
+def tasks_consistency_cmd(provider: str = typer.Option(..., "--provider", help="claude-code | anthropic | groq | "
+                                                                             "openai | local"),
+                          messages: int = typer.Option(20, "--messages"), runs: int = typer.Option(3, "--runs"),
+                          source: str = typer.Option("samples", "--from", help="the user the messages are copied from"),
+                          keep: bool = typer.Option(False, "--keep", help="keep the scratch memories"),
+                          embedder: str = EmbedOpt):
+    """How consistent an AI is (D-048): the same messages sorted and their facts found `--runs` times in scratch
+    memories, then compared. Each run makes AI calls (about 2 per message)."""
+    from kb.services import context
+    from kb.tasks import consistency
+    if embedder:
+        context.set_embedder(_emb(embedder))
+    r = consistency.run(provider, messages, runs, source, keep, progress=lambda m: print(m, file=sys.stderr))
+    print(json.dumps({k: v for k, v in r.model_dump().items() if k != "runs"}, indent=2, ensure_ascii=False))
 
 
 tokens_app = typer.Typer(no_args_is_help=True, help="Access tokens (token mode)")

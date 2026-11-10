@@ -61,7 +61,12 @@ llm_tasks:                         # D-022: who does each thinking step, in orde
   server_models:                   # by size (llm.*_model): small → low effort, large → medium
     anthropic: { small: claude-haiku-5-5, large: claude-opus-5-5 }
     groq: { small: openai/gpt-oss-20b, large: openai/gpt-oss-120b }
+    claude-code: { small: haiku, large: opus }                   # Claude Code's model names
+    # openai / local: set { small: …, large: … } to the models you use
   prices: {}                       # USD per million tokens [input, output], over the built-in table
+  daily_calls: 500                 # D-048: AI calls per user per day, every provider (Claude Code / local cost $0)
+  claude_code: { command: claude, timeout_seconds: 600 }   # D-048: `claude -p` on the owner's Claude login
+  local: { base_url: null }        # D-048: e.g. http://127.0.0.1:11434/v1 (Ollama) on the VM
 
 resolution:
   alias_match_min: 0.92            # normalized string similarity

@@ -12,7 +12,12 @@ for the kinds whose `llm_tasks.executors` list includes "server" — the caller'
                         waiting with the reason, and the server does not take it again
   rate limited          the task goes back; this user's round stops
 
-Runs every minute in `kb serve` when a provider is set (server_provider), or once with `kb tasks work <user>`.
+  calls                 llm_tasks.daily_calls per user per day for every provider (D-048): Claude Code (the
+                        owner's plan) and a local model cost no dollars, so the number of calls is their limit
+
+Runs every minute in `kb serve` when a provider is set (server_provider), or with `kb tasks work <user>` —
+`--now` does every waiting task (of `--kinds`) whatever the executors setting, `--until-empty` keeps going while
+tasks follow (sorted → facts found → duplicates checked), `--provider` picks another provider for this run.
 MCP sampling (the client's own model asked through the connection) is not built: D-042 item 6."""
 from datetime import datetime, timedelta
 
@@ -32,6 +37,7 @@ SIZE_OF = {"triage": "triage_model", "extract": "extract_model", "learn": "extra
            "classify_correction": "classify_model"}
 DEFAULT_MODELS = {"anthropic": {"small": "claude-haiku-5-5", "large": "claude-opus-5-5"},
                   "groq": {"small": "openai/gpt-oss-20b", "large": "openai/gpt-oss-120b"},
+                  "claude-code": {"small": "haiku", "large": "opus"},
                   "fake": {"small": "fake-small", "large": "fake-large"}}
 DEFAULT_PRICES = {"claude-opus-5-5": [4.0, 20.0], "claude-sonnet-5-5": [2.0, 10.0], "claude-haiku-5-5": [0.10, 0.50],
                   "openai/gpt-oss-120b": [0.15, 0.60], "openai/gpt-oss-20b": [0.075, 0.30]}
@@ -44,7 +50,9 @@ class WorkOut(BaseModel):
     given_back: list[str] = Field(default_factory=list)      # "<task id>: why"
     spent_usd: float = 0.0
     budget_left_usd: float | None = None
-    stopped: str | None = None                               # budget | rate limited | no provider
+    calls: int = 0
+    stopped: str | None = None                               # budget | call cap | rate limited | no provider
+    provider: str | None = None
 
 
 def provider_name() -> str | None:
@@ -66,7 +74,22 @@ def model_for(kind: str, provider: str) -> tuple[str, str]:
     size = config.get("llm", SIZE_OF.get(kind, "extract_model"), default="large")
     models = {**DEFAULT_MODELS.get(provider, {}),
               **((config.get("llm_tasks", "server_models", default={}) or {}).get(provider) or {})}
-    return models.get(size) or models["large"], "low" if size == "small" else "medium"
+    model = models.get(size) or models.get("large")
+    if not model:
+        raise providers.ProviderError(f"no model set for {provider}: llm_tasks.server_models.{provider}.{size}")
+    return model, "low" if size == "small" else "medium"
+
+
+FREE = {"claude-code", "local"}           # no dollars: the owner's Claude plan, or a model on the VM
+
+
+def calls_today(user_id: str, now: datetime | None = None) -> int:
+    p = _ledger(user_id, timeutil.local_date(now or timeutil.now_utc()).isoformat())
+    return int(files.read_json(p).get("calls", 0)) if p.exists() else 0
+
+
+def call_cap(user_id: str) -> int:
+    return int(config.get("llm_tasks", "daily_calls", default=500, user_dir=user_root(user_id)))
 
 
 def cost(model: str, usage: dict) -> float:
@@ -104,12 +127,16 @@ def budget(user_id: str) -> float:
 
 
 # ---------------------------------------------------------------- one round
-def _eligible(user_id: str, now: datetime) -> list:
+def _eligible(user_id: str, now: datetime, force: bool = False, kinds: list[str] | None = None) -> list:
+    """Tasks the server may take: by the executors setting, or — force (the owner ran `--now`) — every waiting
+    one; of `kinds` when given. One given back by the server with a reason is left for the client."""
     tp = queue.TaskPaths.for_user(user_id)
     out = []
-    for t in queue._open_tasks(tp):
-        w = wait_before(t.kind)
+    for t in sorted(queue._open_tasks(tp), key=lambda t: (timeutil.to_utc(t.created_at), t.id)):
+        w = timedelta(0) if force else wait_before(t.kind)
         if t.status != "waiting" or w is None or (t.error or "").startswith(SERVER_NOTE):
+            continue
+        if kinds and t.kind not in kinds:
             continue
         if timeutil.to_utc(t.created_at) + w <= now:
             out.append(t)
@@ -121,20 +148,24 @@ def _call(p, t, model: str, effort: str, extra: str | None = None):
     return p.run(model, instructions, t.input, t.output_schema, effort)
 
 
-def work(user_id: str, limit: int = 20, now: datetime | None = None) -> WorkOut:
+def work(user_id: str, limit: int = 20, now: datetime | None = None, provider: str | None = None,
+         force: bool = False, kinds: list[str] | None = None) -> WorkOut:
     from kb import trace
-    out = WorkOut(user=user_id)
-    name = provider_name()
+    name = provider or provider_name()
+    out = WorkOut(user=user_id, provider=name)
     if not name:
         out.stopped = "no provider"
         return out
     p = providers.get(name)
     now = now or timeutil.now_utc()
-    cap = budget(user_id)
-    for t in _eligible(user_id, now)[:limit]:
+    cap, max_calls = budget(user_id), call_cap(user_id)
+    for t in _eligible(user_id, now, force, kinds)[:limit]:
         left = cap - spent(user_id, now)
-        if left <= 0:
+        if left <= 0 and name not in FREE:
             out.stopped = "budget"
+            break
+        if calls_today(user_id, now) >= max_calls:
+            out.stopped = "call cap"
             break
         claimed = queue.claim(user_id, task_ids=[t.id], limit=1, executor="server")
         if not claimed:
@@ -144,8 +175,9 @@ def work(user_id: str, limit: int = 20, now: datetime | None = None) -> WorkOut:
         with trace.step("tasks", f"server executor: {t.kind} task", task_id=t.id, model=model) as st:
             try:
                 r = _call(p, t, model, effort)
-                usd = cost(r.model, r.usage)
+                usd = 0.0 if name in FREE else cost(r.model, r.usage)
                 _add_spend(user_id, usd, r.model, r.usage, now)
+                out.calls += 1
                 out.spent_usd += usd
                 try:
                     queue.submit(user_id, t.id, r.data, model=r.model, usage=r.usage)
@@ -154,8 +186,9 @@ def work(user_id: str, limit: int = 20, now: datetime | None = None) -> WorkOut:
                         raise
                     r2 = _call(p, t, model, effort, "Your previous result was rejected: " + e.message[:1500]
                                + "\nReturn a corrected result.")
-                    usd = cost(r2.model, r2.usage)
+                    usd = 0.0 if name in FREE else cost(r2.model, r2.usage)
                     _add_spend(user_id, usd, r2.model, r2.usage, now)
+                    out.calls += 1
                     out.spent_usd += usd
                     queue.submit(user_id, t.id, r2.data, model=r2.model,
                                  usage={k: r.usage.get(k, 0) + r2.usage.get(k, 0) for k in ("input", "output")})
@@ -178,6 +211,25 @@ def work(user_id: str, limit: int = 20, now: datetime | None = None) -> WorkOut:
     out.spent_usd = round(out.spent_usd, 6)
     out.budget_left_usd = round(max(cap - spent(user_id, now), 0.0), 6)
     return out
+
+
+def work_until_empty(user_id: str, provider: str | None = None, kinds: list[str] | None = None, force: bool = True,
+                     max_rounds: int = 50, limit: int = 20) -> WorkOut:
+    """Rounds of work until no task is left that this run may take (each step's follow-ups included), or a stop
+    (budget, call cap, rate limit), or max_rounds."""
+    total = WorkOut(user=user_id, provider=provider or provider_name())
+    for _ in range(max_rounds):
+        r = work(user_id, limit, provider=provider, force=force, kinds=kinds)
+        total.done += r.done
+        total.repaired += r.repaired
+        total.calls += r.calls
+        total.given_back += r.given_back
+        total.spent_usd = round(total.spent_usd + r.spent_usd, 6)
+        total.budget_left_usd = r.budget_left_usd
+        if r.stopped or r.done == 0:                         # nothing more this run can do
+            total.stopped = r.stopped
+            break
+    return total
 
 
 def _give_back(user_id: str, task_id: str, note: str | None) -> None:

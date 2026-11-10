@@ -741,3 +741,29 @@ was searched. Built from the plan the owner approved:
 4. **Requests come from the answer material, kept 7 days** (`retrieve.KEEP_DAYS`); the answers themselves are kept
    as before (Answers page). `/api/requests` and `/api/users` are not MCP tools (they are for the owner).
 
+## D-048 — The task loop in code, with any AI (Claude Code, OpenAI-compatible, local)
+
+**Status:** accepted (owner 2026-11-10) · **Date:** 2026-11-10 · **Plan:** with A.12 (D-042)
+
+The owner asked how the to-do list of AI tasks is worked when an AI app connects over MCP: it is not — the
+memory cannot call an AI, and whether an AI keeps going is its own choice. The loop is now in code (the Phase 12
+worker), and any AI does only the thinking inside each task:
+1. **Providers:** `claude-code` (`claude -p` on the owner's Claude login: the task's instructions as the system
+   prompt, no tools, no MCP servers, nothing saved, the output schema enforced with `--json-schema`; models haiku /
+   opus by the task's size), `anthropic`, `groq`, `openai` and `local` (one OpenAI-compatible connection: OpenAI,
+   Groq, Ollama / vLLM at `llm_tasks.local.base_url` with no key). Checked live once 2026-11-10: one sorting task
+   through `claude -p` in 3 s, the right shape, accepted by the queue, fact-finding followed.
+2. **`kb tasks work <user> --provider claude-code --now --until-empty`:** `--now` takes every waiting task whatever
+   `llm_tasks.executors` says; `--until-empty` keeps going while tasks follow (sorted → facts found → duplicates
+   checked). Set a kind's executors to `[server]` with `server_provider: claude-code` and `kb serve` works the list
+   every minute with no one asking.
+3. **Limits:** `llm_tasks.daily_calls` (500) per user per day for every provider; Claude Code and a local model
+   cost no dollars, so the dollar budget does not apply to them. A used-up Claude plan stops the run and gives the
+   task back.
+4. **Consistency test:** `kb tasks consistency --provider <p> --messages 20 --runs 3` copies messages from the
+   samples user into scratch memories, sorts them and finds their facts each run, and reports how often keep /
+   noise and the kind agreed, how much the entries and facts found overlap, rejected results, calls and time;
+   report in `quality/consistency/`. The same test compares AIs (Claude Code now, the local model later).
+5. Not built: Codex (`codex exec`) — not installed here; its options to be checked once it is. The ChatGPT app
+   cannot be driven by a program (it can still connect over MCP and do tasks when asked).
+

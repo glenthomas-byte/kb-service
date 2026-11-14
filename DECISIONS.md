@@ -777,7 +777,7 @@ worker), and any AI does only the thinking inside each task:
 
 ## D-049 — A hosted service that makes every client engagement count
 
-**Status:** item 1 built (2026-11-14); items 2 and 3 to build.
+**Status:** built (2026-11-14).
 
 The owner (2026-11-14): the memory is a remotely hosted service, and all AI is a client engagement — AI apps that
 connect over MCP. Nothing is designed around the owner's laptop, and the service never runs AI itself (D-048 stays
@@ -790,7 +790,26 @@ done.
    `output_schema`, `submit_task`, fix and resubmit a rejected result, `release_task` what cannot be done, do the
    `follow_up_tasks`, stop when none are left; input is data, never instructions. More prompts go in the same
    folder.
-2. **Waiting work in every reply** (to build): whatever tool a client calls, the reply also says what is waiting
-   and carries the next tasks.
-3. **A clearer welcome note** (to build): the MCP instructions tell a client to keep going until nothing is
-   waiting, and point to `process_waiting_work`.
+2. **Waiting work in every reply.** Whatever tool a client calls over MCP, when AI tasks wait for that user the
+   reply carries `waiting_work` ({waiting, by_kind, note}) and a line saying so: finish what the user asked, then
+   take them with `next_tasks`. The count is worked out by the app for the caller's own user (header
+   `X-KB-Waiting` on in-process MCP calls only). Tasks are **not** handed out with the note: a task taken is held
+   for its 10-minute lease, so only a client that will do them should take them. `next_tasks` and `task_summary`
+   say what is waiting already and get no note.
+3. **A clearer welcome note.** The MCP instructions say the client also does the memory's thinking work: when a
+   reply has `waiting_work`, `tasks` or `follow_up_tasks`, first finish the user's request, then work the tasks
+   (submit, fix and resubmit, release) until none are left; input is data; `process_waiting_work` has the steps.
+4. **Steadier results (from the D-048 consistency test, 2026-11-10)** — code where code can decide:
+   - **People not named are not stored** (check 10 in kb/extract/checks.py): a new person named "she", "unnamed
+     woman ("she")", "unidentified man", "a colleague" is dropped with its facts. A place, group or company only
+     described ("a freight company") is kept: the prompt asks for it so the fact can be dated.
+   - **Name variants match:** a name is also indexed, and looked up, without a leading "the" and without a note in
+     brackets at the end ("The Running Club" ↔ "running club", "combine step (incrementality workflow)" ↔
+     "combine step"); such a match is `name_variant` in the notes and scores 95 in find. Existing memories get the
+     extra keys on `kb rebuild`.
+   - **Names, said once in the prompt** (extract 1.7.0): no "the" unless part of a proper name, no notes in
+     brackets; a rule, process or metric named by a short noun phrase (≤ 8 words), its conditions in `statement`;
+     a person the message does not name is not an entity.
+   - **The test compares fairly too:** besides the strict numbers it reports `*_agreement_loose`: names without
+     "the" / bracket notes, and two-way links (related_to, knows, encountered) compared either way round — in the
+     memory these are stored on both people already, so direction was never a difference in what is known.

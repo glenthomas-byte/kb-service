@@ -9,7 +9,8 @@ whole proposal, and every change is recorded as a CheckNote (shown in review and
   6 an invalidation's evidence must name its fact           (prototype error 1)
   7 relative dates worked out by code; impossible dates dropped (D-030 item 3)
   8 hedged or uncertain facts become claims                 (D-030 item 4)
-  9 the user added to encounters in their own notes         (prototype finding 5)"""
+  9 the user added to encounters in their own notes         (prototype finding 5)
+ 10 people not named ("she", "unnamed woman") are not entries: dropped with their facts"""
 import re
 import unicodedata
 from datetime import date
@@ -34,6 +35,18 @@ def _norm(s: str) -> str:
 
 
 SELF_CONTAINED = ("statement", "definition", "description")   # details that are knowledge on their own
+
+PRONOUNS = {"he", "she", "they", "him", "her", "them", "someone", "somebody", "anyone", "a friend", "a person",
+            "a woman", "a man", "a guy", "a girl", "a colleague", "the user", "user", "me", "i"}
+PLACEHOLDER = re.compile(
+    r"^(an? )?(unnamed|unidentified|unknown|anonymous|unspecified|some)\b"     # "unnamed woman", "some guy"
+    r"|\((['\"]?)(he|she|they|him|her|them)\3\)")                              # "woman ("she")"
+
+
+def placeholder(name: str) -> bool:
+    """A name that stands for someone not named (consistency test 2026-11-10: such entries differed every run)."""
+    n = _norm(name).strip(" .\"'")
+    return not n or n in PRONOUNS or bool(PLACEHOLDER.search(n))
 
 
 def is_quote(evidence: str, text: str) -> bool:
@@ -122,6 +135,27 @@ def run(p: Proposal, task_input: dict, schema: registry.MergedSchema) -> Proposa
         pe.type = t
         types[pe.ref] = t
     type_of = lambda ref: types.get(ref) or cards.get(ref, {}).get("type")
+
+    # 10. people not named are not entries: "unnamed woman ("she")" — dropped with their facts (a place, group or
+    #     company only described, "a freight company", is kept: the prompt asks for it so the fact can be dated)
+    gone = {pe.ref for pe in p.entities
+            if pe.resolution.decision != "match" and types.get(pe.ref) in ("person", "unclassified") and placeholder(pe.name)}
+    if gone:
+        for pe in p.entities:
+            if pe.ref in gone:
+                note(f"entity {pe.ref}", "placeholder", "dropped",
+                     f"{pe.name!r} names no one in particular: not stored, nor its facts")
+        p.entities = [pe for pe in p.entities if pe.ref not in gone]
+        for i, pl in enumerate(p.links):
+            if pl.from_ref in gone or pl.to_ref in gone:
+                note(f"link {i} ({pl.type})", "placeholder", "dropped", "one end names no one in particular")
+        p.links = [pl for pl in p.links if pl.from_ref not in gone and pl.to_ref not in gone]
+        for x in [*p.proposed_events, *p.proposed_series]:
+            x.participants = [r for r in x.participants if r not in gone]
+            if x.context_ref in gone:
+                x.context_ref = None
+            if x.place_ref in gone:
+                x.place_ref = None
 
     # 2–4, 7, 8. links
     kept = []

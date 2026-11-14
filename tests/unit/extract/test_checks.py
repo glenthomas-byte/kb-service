@@ -242,3 +242,19 @@ def test_a_table_explained_with_a_quoted_detail_is_kept_without_facts(schema):
         ent("n3", "person", "Tom", attributes={"notes": "has notes"}, attribute_evidence={"notes": "Tom has notes"})]),
         _input(text), schema)
     assert [e.ref for e in p.entities] == ["n1"]                # a person with only a detail is still dropped
+
+
+def test_people_not_named_are_not_stored(schema):
+    """Consistency test 2026-11-10: 'unnamed woman ("she")' was a new entry each run. A described company stays."""
+    text = "She works at Acme now. Dev joined a freight company."
+    p = checks.run(prop(entities=[ent("n1", "person", 'unnamed woman ("she")'), ent("n2", "organization", "Acme"),
+                                  ent("n3", "organization", "a freight company"), ent("n4", "person", "she")],
+                        links=[lk("n1", "works_at", "n2", "She works at Acme now"),
+                               lk(DEV, "works_at", "n3", "Dev joined a freight company"),
+                               lk("n4", "knows", DEV, "She works at Acme now")]),
+                   _input(text), schema)
+    assert [e.name for e in p.entities] == ["a freight company"]                 # Acme: used by nothing now
+    assert [(l.from_ref, l.to_ref) for l in p.links] == [(DEV, "n3")]
+    assert rules(p).count(("placeholder", "dropped")) == 4                       # two people, two facts
+    assert checks.placeholder("Unidentified man") and checks.placeholder("a colleague")
+    assert not checks.placeholder("Sam Okafor") and not checks.placeholder("Someday Cafe")

@@ -1,6 +1,6 @@
 ---
 name: extract
-version: 1.6.0
+version: 1.7.0
 model_hint: large
 adapted_from: prototype/prompts/extract.md 0.1.1 + prototype FINDINGS (errors 1–5) + D-030
 ---
@@ -24,6 +24,11 @@ Return:
      uncertain match in `existing_id`. Two people can share a first name.
    - Otherwise new: `ref` "n1", "n2", …, `existing_id` null, `possible_same_as` [].
    - Full names for people when known, full dotted paths for tables; nicknames and short forms in `aliases`.
+   - Name things plainly, the same way each time: no leading "the" unless it is part of a proper name, no notes in
+     brackets. A business rule, process or metric is named by a short noun phrase (at most 8 words) saying what it
+     is; dates, exceptions and conditions go in its `statement`, not its name.
+   - A person the message does not name ("she", "a woman") is not an entity: leave that fact out unless the thread
+     or a candidate says who it is.
    - `type` from `schema.entity_types`; if none fits, give the best new type name (it will wait for the owner's
      approval).
    - `attributes`: `{key, value, evidence}`, lowercase_snake_case keys, string values (job, title, definition,

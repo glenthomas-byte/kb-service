@@ -39,6 +39,7 @@ def current_user(request: Request) -> str:
         user = local_user(request.headers.get(USER_HEADER))
         ratelimit.check(f"local:{user}")
         name_trace(request, user)
+        request.state.kb_user = user        # for the waiting-work note on MCP replies
         return user
     if mode == "token":
         header = request.headers.get("authorization", "")
@@ -49,6 +50,7 @@ def current_user(request: Request) -> str:
         user = tokens.resolve(token.strip())
         ratelimit.check(f"token:{token.strip()[:tokens.PREFIX_LEN]}")
         name_trace(request, user)
+        request.state.kb_user = user        # for the waiting-work note on MCP replies
         return user
     raise KbError("internal", f"unknown auth.mode {mode!r}", "use local or token")
 

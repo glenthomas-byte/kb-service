@@ -1,6 +1,7 @@
 """Name index (plan 1.7, D-018): knowledge/indexes/names/<bucket>.json, bucket = first two characters of the
 normalised name. One file read per lookup; every key lists all entities with that name or alias."""
 import json
+import re
 import unicodedata
 from pathlib import Path
 from typing import Iterable
@@ -22,11 +23,27 @@ class NameEntry(BaseModel):
     domain: str | None = None
     context: str | None = None                 # the entry's context (D-044); none → the default
     label: str
-    via: str                                   # name | alias | segment
+    via: str                                   # name | alias | segment | variant
 
 
 def name_key(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+_QUALIFIER = re.compile(r"\s*\([^()]*\)$")
+
+
+def variants(text: str) -> list[str]:
+    """Shorter keys the same name goes by: without a leading "the" ("The Running Club" → "running club") and
+    without a note in brackets at the end ("combine step (incrementality workflow)" → "combine step").
+    Consistency test 2026-11-10: the same thing was named these ways in different runs."""
+    k = name_key(text)
+    out = []
+    bare = _QUALIFIER.sub("", k).strip()
+    for v in (bare, k[4:] if k.startswith("the ") else "", bare[4:] if bare.startswith("the ") else ""):
+        if v and v != k and len(v) >= 3 and v not in out:
+            out.append(v)
+    return out
 
 
 def _safe(ch: str) -> str:
@@ -46,7 +63,7 @@ def bucket_path(kp: KnowledgePaths, key: str, split: Iterable[str] = ()) -> Path
 
 
 def keys_for(e: Entity) -> list[tuple[str, str]]:
-    """(key, via) for an entity's name, aliases and the last segment of dotted names."""
+    """(key, via) for an entity's name, aliases, the last segment of dotted names, and their variants."""
     out: dict[str, str] = {}
     for text, via in [(e.name, "name"), *((a, "alias") for a in e.aliases)]:
         k = name_key(text)
@@ -55,6 +72,9 @@ def keys_for(e: Entity) -> list[tuple[str, str]]:
         out.setdefault(k, via)
         if "." in k and not k.endswith("."):
             out.setdefault(k.rsplit(".", 1)[1], "segment")
+    for text in [e.name, *e.aliases]:
+        for v in variants(text):
+            out.setdefault(v, "variant")
     return sorted(out.items())
 
 
@@ -151,7 +171,7 @@ def _find_by_name(kp: KnowledgePaths, name: str, type_: str | None, split) -> li
     def run(types, penalty):
         out: dict[str, tuple[float, str]] = {}
         for e in lookup(kp, name, types, split):
-            out.setdefault(e.id, (100 * penalty, "exact" if e.via == "name" else e.via))
+            out.setdefault(e.id, ((95 if e.via == "variant" else 100) * penalty, "exact" if e.via == "name" else e.via))
         if out:
             for es in prefix(kp, name, types, split=split).values():
                 for e in es:

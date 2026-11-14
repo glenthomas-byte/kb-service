@@ -30,6 +30,8 @@ class Run(BaseModel):
     sorting: dict[str, str] = Field(default_factory=dict)    # message n → "keep:fact" | "noise"
     entries: list[str] = Field(default_factory=list)          # "person: dev patel"
     facts: list[str] = Field(default_factory=list)            # "dev patel —works_at→ rail co"
+    entries_loose: list[str] = Field(default_factory=list)    # names without "the" / "(note)"
+    facts_loose: list[str] = Field(default_factory=list)      # the same, and two-way links in either direction
     done: int = 0
     repaired: int = 0
     given_back: list[str] = Field(default_factory=list)
@@ -47,6 +49,8 @@ class Report(BaseModel):
     keep_or_noise_same_every_run: float = 0.0
     entries_agreement: float = 0.0            # mean over pairs of runs: |A ∩ B| / |A ∪ B|
     facts_agreement: float = 0.0
+    entries_agreement_loose: float = 0.0      # names compared without "the" or a note in brackets
+    facts_agreement_loose: float = 0.0        # the same, and two-way links (related_to, knows …) either way round
     entries_in_every_run: int = 0
     entries_in_some_runs: int = 0
     facts_in_every_run: int = 0
@@ -91,7 +95,28 @@ def _collect(user_id: str, texts: dict[str, str]) -> Run:
     r.entries = sorted({f"{e.type}: {names[e.id]}" for e in ents})
     r.facts = sorted({f"{names.get(l.from_id, '?')} —{l.type}→ {names.get(l.to_id, '?')}"
                       for e in ents for l in e.links if l.from_id == e.id and l.status.value != "retracted"})
+    short = {i: _loose(n) for i, n in names.items()}
+    r.entries_loose = sorted({f"{e.type}: {short[e.id]}" for e in ents})
+    loose = set()
+    for e in ents:
+        for l in e.links:
+            if l.from_id != e.id or l.status.value == "retracted":
+                continue
+            a, b = short.get(l.from_id, "?"), short.get(l.to_id, "?")
+            if l.type in TWO_WAY:
+                a, b = sorted((a, b))
+            loose.add(f"{a} —{l.type}→ {b}")
+    r.facts_loose = sorted(loose)
     return r
+
+
+TWO_WAY = {"related_to", "knows", "encountered", "same_person"}   # true either way round, for comparing
+
+
+def _loose(name: str) -> str:
+    from kb.store.names import variants
+    v = variants(name)
+    return min(v, key=len) if v else name
 
 
 def _jaccard(sets: list[set]) -> float:
@@ -141,6 +166,8 @@ def run(provider: str, messages: int = 20, runs: int = 3, source_user: str = "sa
                                "decided": [r.sorting.get(k) for r in out.runs]} for k in keys if k not in same]
     es, fs = [set(r.entries) for r in out.runs], [set(r.facts) for r in out.runs]
     out.entries_agreement, out.facts_agreement = _jaccard(es), _jaccard(fs)
+    out.entries_agreement_loose = _jaccard([set(r.entries_loose) for r in out.runs])
+    out.facts_agreement_loose = _jaccard([set(r.facts_loose) for r in out.runs])
     out.entries_in_every_run, out.entries_in_some_runs = len(set.intersection(*es)), len(set.union(*es))
     out.facts_in_every_run, out.facts_in_some_runs = len(set.intersection(*fs)), len(set.union(*fs))
     d = config.ROOT / "quality" / "consistency"

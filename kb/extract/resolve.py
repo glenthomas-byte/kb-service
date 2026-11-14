@@ -34,6 +34,7 @@ def _cfg(key: str, default: float) -> float:
 def _keys(name: str, aliases: list[str]) -> list[str]:
     out = [name, *aliases]
     out += [n.rsplit(".", 1)[-1] for n in out if "." in n.strip(".")]       # dotted names: last segment
+    out += [v for n in [name, *aliases] for v in names.variants(n)]         # "the …", "… (note)"
     return [k for k in dict.fromkeys(out) if names.name_key(k)]
 
 
@@ -81,7 +82,9 @@ def resolve(user_id: str, p: Proposal) -> tuple[Proposal, list[dict]]:
         if len(exact) == 1 and (dotted or not pe.resolution.candidates):
             direct = {h.id for k in [pe.name, *pe.aliases] for h in hits.get(names.name_key(k), [])
                       if h.via in ("name", "alias")}
-            via = "exact_name" if exact[0] in direct else "dotted_name"
+            dotted_hit = {h.id for k in keys for h in hits.get(names.name_key(k), []) if h.via == "segment"}
+            via = "exact_name" if exact[0] in direct else "dotted_name" if exact[0] in dotted_hit or dotted \
+                else "name_variant"
             pe.resolution.decision, pe.resolution.matched_id = "match", exact[0]
             notes.append(CheckNote(item=f"entity {pe.ref}", rule=via, action="fixed",
                                    detail=f"{pe.name!r} is a known {pe.type}: matched"))

@@ -1,4 +1,5 @@
 """The application (plan 2.1, D-023): REST under /api, MCP at /mcp (generated from REST), WebSocket at /ws."""
+import json
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
@@ -68,6 +69,21 @@ def create_app() -> FastAPI:
                            allow_headers=["Authorization", "Content-Type"])
 
     app.add_middleware(TraceMiddleware)
+
+    @app.middleware("http")
+    async def waiting_work(request: Request, call_next):
+        """MCP calls (D-049 item 2): tell the MCP layer how many AI tasks wait for this caller, so its reply can say
+        so. Only for the caller's own user, after the route has worked out who that is."""
+        response = await call_next(request)
+        user = getattr(request.state, "kb_user", None)
+        if user and request.headers.get("x-kb-channel") == "mcp" and response.status_code < 400:
+            from starlette.concurrency import run_in_threadpool
+            from kb.services.tasks import waiting_by_kind
+            try:
+                response.headers[mcp_bridge.WAITING_HEADER] = json.dumps(await run_in_threadpool(waiting_by_kind, user))
+            except Exception as e:                       # never fail a call over the note
+                log.warning("waiting-work note failed", error=f"{type(e).__name__}: {e}")
+        return response
     app.include_router(read.router)
     app.include_router(tasks.router)
     app.include_router(review.router)

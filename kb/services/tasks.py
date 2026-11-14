@@ -35,14 +35,15 @@ class SummaryOut(BaseModel):
     kinds: list[str]
 
 
-def _waiting(user_id: str) -> dict[str, int]:
+def waiting_by_kind(user_id: str) -> dict[str, int]:
+    """{kind: number waiting} for kinds with waiting tasks (claimed ones are someone's already)."""
     return {k: v.get("waiting", 0) for k, v in queue.summary(user_id).items() if v.get("waiting")}
 
 
 def next_tasks(user_id: str, kinds: list[str] | None = None, limit: int = 5) -> TasksOut:
     ctx(user_id)
     tasks = queue.claim(user_id, kinds, limit, executor="client")
-    return TasksOut(tasks=tasks, still_waiting=_waiting(user_id))
+    return TasksOut(tasks=tasks, still_waiting=waiting_by_kind(user_id))
 
 
 def get_task(user_id: str, task_id: str) -> LLMTask:

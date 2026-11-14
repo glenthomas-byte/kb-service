@@ -126,3 +126,33 @@ def test_the_service_publishes_a_prompt_to_work_through_waiting_tasks(server_url
     assert "no tasks are waiting" in empty
     assert "Right now 2 tasks are waiting: 2 test.echo." in busy
     assert "next_tasks" in busy and "submit_task" in busy and "release_task" in busy and "{waiting}" not in busy
+
+
+def test_every_reply_says_what_work_is_waiting(server_url, user, emb):
+    """D-049 item 2: whatever a client calls, the reply notes the AI tasks waiting for this user, and the welcome
+    note says to do them once the user's request is done. Tasks are not handed out with the note."""
+    from kb.tasks import queue
+    _seed(emb)
+
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+
+    async def session():
+        async with streamable_http_client(server_url) as (r, w):
+            async with ClientSession(r, w) as s:
+                init = await s.initialize()
+                quiet = await s.call_tool("find", {"name": "Dev"})
+                for x in "abc":
+                    queue.create(user, "test.echo", {"text": x})
+                busy = await s.call_tool("find", {"name": "Dev"})
+                taken = await s.call_tool("next_tasks", {"limit": 1})
+                return init.instructions, quiet, busy, taken
+    instructions, quiet, busy, taken = anyio.run(session)
+    assert "keep going" in instructions and "process_waiting_work" in instructions
+    assert "waiting_work" not in quiet.structured_content and len(quiet.content) == 1
+    w = busy.structured_content["waiting_work"]
+    assert w["waiting"] == 3 and w["by_kind"] == {"test.echo": 3}
+    assert busy.content[-1].text.startswith("Waiting work: 3 AI tasks for this memory (3 test.echo).")
+    assert busy.structured_content["matches"]                                   # the answer itself is unchanged
+    assert "waiting_work" not in taken.structured_content                       # it says still_waiting itself
+    assert queue.summary(user)["test.echo"] == {"waiting": 2, "claimed": 1}

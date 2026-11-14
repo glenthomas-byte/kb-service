@@ -114,3 +114,22 @@ def test_dotted_names_match_even_when_the_ai_was_unsure(user, world):
     p, pairs = resolve.resolve(user, _p(doubt))
     assert (p.entities[0].resolution.decision, p.entities[0].resolution.matched_id) == ("match", e["tbl"].id)
     assert pairs == []
+
+
+def test_names_without_the_or_a_note_in_brackets_match(user, emb):
+    """Consistency test 2026-11-10: 'the running club' / 'running club', 'combine step (incrementality workflow)' /
+    'combine step' were the same thing named two ways."""
+    from kb.store import names
+    from kb.services.context import ctx
+    context.set_embedder(emb)
+    club, step = ent("group", "The Running Club"), ent("step", "Combine step")
+    commit(cs(entities_upsert=[club, step]), embedder=emb)
+    p, pairs = resolve.resolve(user, _p(pe("a", "group", "Running Club"),
+                                        pe("b", "step", "combine step (incrementality workflow)"),
+                                        pe("c", "group", "the running club")))
+    got = {x.ref: (x.resolution.decision, x.resolution.matched_id) for x in p.entities}
+    assert got == {"a": ("match", club.id), "b": ("match", step.id), "c": ("match", club.id)}
+    assert ("entity a", "name_variant") in {(n.item, n.rule) for n in p.notes}
+    assert names.variants("The Running Club (Boulder)") == ["the running club", "running club (boulder)",
+                                                            "running club"]
+    assert names.find_by_name(ctx(user).kp, "running club")[0][1:] == (95, "variant")

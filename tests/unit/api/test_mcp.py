@@ -107,3 +107,22 @@ def test_stdio_transport(user, emb, users_root):
                 return names, res
     names, res = anyio.run(go)
     assert "find" in names and res.structured_content["matches"][0]["name"] == "Dev"
+
+
+def test_the_service_publishes_a_prompt_to_work_through_waiting_tasks(server_url, user):
+    """Any client can list and run `process_waiting_work`; it says what is waiting right now and how to do it with
+    the MCP tools until none are left."""
+    from kb.tasks import queue
+
+    async def go(s):
+        listed = (await s.list_prompts()).prompts
+        empty = (await s.get_prompt("process_waiting_work")).messages[0].content.text
+        for x in "ab":
+            queue.create(user, "test.echo", {"text": x})
+        busy = (await s.get_prompt("process_waiting_work")).messages[0].content.text
+        return listed, empty, busy
+    listed, empty, busy = anyio.run(_session, server_url, go)
+    assert [p.name for p in listed] == ["process_waiting_work"] and listed[0].title == "Process waiting work"
+    assert "no tasks are waiting" in empty
+    assert "Right now 2 tasks are waiting: 2 test.echo." in busy
+    assert "next_tasks" in busy and "submit_task" in busy and "release_task" in busy and "{waiting}" not in busy

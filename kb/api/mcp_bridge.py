@@ -7,9 +7,11 @@ defined once and access rules apply identically over REST and MCP.
 """
 import contextlib
 import json
+from pathlib import Path
 
 import httpx
 import mcp_types as types
+import yaml
 from fastapi import FastAPI
 from mcp.server.lowlevel.server import Server
 
@@ -115,13 +117,68 @@ async def dispatch(app: FastAPI, tools: dict[str, dict], name: str, args: dict, 
         return r.status_code, r.text
 
 
+PROMPTS_DIR = Path(__file__).parent / "mcp_prompts"
+
+
+def load_prompts() -> dict[str, dict]:
+    """Prompts the service publishes to every client (kb/api/mcp_prompts/*.md: front matter + text). Any MCP client
+    can list and run them; Claude Code shows them as / commands."""
+    out = {}
+    for p in sorted(PROMPTS_DIR.glob("*.md")):
+        _, front, body = p.read_text().split("---", 2)
+        meta = yaml.safe_load(front)
+        out[meta["name"]] = {**meta, "text": body.strip()}
+    return out
+
+
+def _waiting_line(open_tasks: dict | None) -> str:
+    """What is waiting right now, in one line, for the top of a prompt."""
+    if open_tasks is None:
+        return "Start with `task_summary` to see what is waiting."
+    waiting = {k: v.get("waiting", 0) for k, v in open_tasks.items() if v.get("waiting")}
+    if not waiting:
+        return "Right now no tasks are waiting; call `next_tasks` once to check, and stop if it returns none."
+    parts = ", ".join(f"{n} {k}" for k, n in sorted(waiting.items(), key=lambda kv: -kv[1]))
+    return f"Right now {sum(waiting.values())} tasks are waiting: {parts}."
+
+
+def _caller(ctx) -> tuple[dict, tuple[str, int]]:
+    """The MCP caller's headers and address, so in-process calls get the same user and access rules."""
+    req = getattr(ctx, "request", None)
+    headers = {"X-KB-Channel": "mcp"}
+    client = ("127.0.0.1", 0)                      # stdio: a trusted local process
+    if req is not None:
+        if req.headers.get("authorization"):
+            headers["Authorization"] = req.headers["authorization"]
+        if req.client:
+            client = (req.client.host, req.client.port)
+    return headers, client
+
+
 def make_server(app: FastAPI, name: str = "kb", instructions: str | None = None) -> Server:
     tools: dict[str, dict] = {}
+    prompts = load_prompts()
 
     def get_tools() -> dict[str, dict]:
         if not tools:
             tools.update(build_tools(app))
         return tools
+
+    async def list_prompts(ctx, params):
+        return types.ListPromptsResult(prompts=[
+            types.Prompt(name=n, title=p.get("title"), description=p.get("description"), arguments=[])
+            for n, p in prompts.items()])
+
+    async def get_prompt(ctx, params):
+        p = prompts.get(params.name)
+        if p is None:
+            raise ValueError(f"unknown prompt {params.name}")
+        text = p["text"]
+        if "{waiting}" in text:
+            status, data = await dispatch(app, get_tools(), "task_summary", {}, *_caller(ctx))
+            text = text.replace("{waiting}", _waiting_line(data.get("open") if status < 400 else None))
+        return types.GetPromptResult(description=p.get("description"), messages=[
+            types.PromptMessage(role="user", content=types.TextContent(type="text", text=text))])
 
     async def list_tools(ctx, params):
         return types.ListToolsResult(tools=[
@@ -129,21 +186,15 @@ def make_server(app: FastAPI, name: str = "kb", instructions: str | None = None)
             for n, t in sorted(get_tools().items())])
 
     async def call_tool(ctx, params):
-        req = getattr(ctx, "request", None)
-        headers = {"X-KB-Channel": "mcp"}
-        client = ("127.0.0.1", 0)                      # stdio: a trusted local process
-        if req is not None:
-            if req.headers.get("authorization"):
-                headers["Authorization"] = req.headers["authorization"]
-            if req.client:
-                client = (req.client.host, req.client.port)
+        headers, client = _caller(ctx)
         status, data = await dispatch(app, get_tools(), params.name, params.arguments or {}, headers, client)
         if status >= 400:
             return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=_error_text(status, data))])
         structured = data if isinstance(data, dict) else {"items": data}
         return types.CallToolResult(content=[types.TextContent(type="text", text=_text(data))], structured_content=structured)
 
-    return Server(name, instructions=instructions, on_list_tools=list_tools, on_call_tool=call_tool)
+    return Server(name, instructions=instructions, on_list_tools=list_tools, on_call_tool=call_tool,
+                  on_list_prompts=list_prompts, on_get_prompt=get_prompt)
 
 
 INSTRUCTIONS = (

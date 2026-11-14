@@ -1,10 +1,12 @@
 """The evaluation answers are reachable by tool composition (scripted, no AI): guards the fixture and the tools."""
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from kb import timeutil
 from kb.embed.fake import FakeEmbedder
 from kb.services import context
 from kb.store.users import init_user
@@ -17,10 +19,12 @@ def client(monkeypatch):
     context.set_embedder(emb)
     monkeypatch.setenv("KB_AUTH_MODE", "local")
     monkeypatch.setenv("KB_LOCAL_USER", "eval")
-    init_user("eval", embedder=emb)
-    fixture.build("eval", emb)
     from kb.api.app import create_app
-    return TestClient(create_app())
+    # the questions are written as of 2026-10-17 ("the first book club meeting after …" must still be ahead)
+    with timeutil.shifted(datetime(2026, 10, 17, 12, tzinfo=timezone.utc)):
+        init_user("eval", embedder=emb)
+        fixture.build("eval", emb)
+        yield TestClient(create_app())
 
 
 def _id(c, name, type_=None):

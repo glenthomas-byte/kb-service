@@ -41,7 +41,7 @@ build-backend = "setuptools.build_meta"
 include = ["kb*"]
 
 [tool.setuptools.package-data]
-kb = ["schema/base_schema.json", "schema/priors.json", "prompts/*.md"]
+kb = ["schema/base_schema.json", "schema/priors.json", "prompts/*.md", "api/mcp_prompts/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -39,6 +39,8 @@ def variants(text: str) -> list[str]:
     Consistency test 2026-11-10: the same thing was named these ways in different runs."""
     k = name_key(text)
     out = []
+    if k.startswith(("a ", "an ", "some ")):
+        return out              # a description ("a freight company (Dev's employer)"): its short form fits anyone's
     bare = _QUALIFIER.sub("", k).strip()
     for v in (bare, k[4:] if k.startswith("the ") else "", bare[4:] if bare.startswith("the ") else ""):
         if v and v != k and len(v) >= 3 and v not in out:

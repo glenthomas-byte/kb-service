@@ -806,7 +806,7 @@ done.
    - **Name variants match:** a name is also indexed, and looked up, without a leading "the" and without a note in
      brackets at the end ("The Running Club" ↔ "running club", "combine step (incrementality workflow)" ↔
      "combine step"); such a match is `name_variant` in the notes and scores 95 in find. Existing memories get the
-     extra keys on `kb rebuild`.
+     extra keys on `kb rebuild` (demo, glen, samples rebuilt 2026-11-24). No short form for a description that starts with "a" / "an" / "some": "a freight company (Dev's employer)" must not match anyone's "a freight company".
    - **Names, said once in the prompt** (extract 1.7.0): no "the" unless part of a proper name, no notes in
      brackets; a rule, process or metric named by a short noun phrase (≤ 8 words), its conditions in `statement`;
      a person the message does not name is not an entity.

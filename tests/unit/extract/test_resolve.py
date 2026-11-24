@@ -133,3 +133,4 @@ def test_names_without_the_or_a_note_in_brackets_match(user, emb):
     assert names.variants("The Running Club (Boulder)") == ["the running club", "running club (boulder)",
                                                             "running club"]
     assert names.find_by_name(ctx(user).kp, "running club")[0][1:] == (95, "variant")
+    assert names.variants("a freight company (Dev's employer)") == []          # a description: no short form

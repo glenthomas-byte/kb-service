@@ -438,7 +438,11 @@ Wanted (owner 2026-11-04, not scheduled): documents kept on purpose — original
 passage store (vectors + words), a document entry, "keep this attachment" from email (D-041 item 3).
 Contexts (D-044) built 2026-11-06, reviewed 2026-11-09 (D-046). Still to do: erase a whole context at once; contexts
 on the web pages.
-When the VM exists: a `local` AI provider (Ollama / vLLM address, no key, cost 0) for the server executor (D-042).
+When the VM exists: a local AI (Ollama / vLLM) that connects as a client over MCP like any AI app — not the server
+executor, which stays unused (D-048, D-049).
+Wanted (owner 2026-11-25, later): **redesign the web UI to be intuitive** — a key aspect, not a polish item. The
+D-047 start page (incoming data, then questions) is the first step only; the owner finds the pages hard to
+follow and wants them redesigned around how the memory is used, walked through with the owner page by page.
 Later enhancement (owner 2026-11-05): reference data to identify and categorise entries the messages do not
 explain — first a place directory (GeoNames, offline: "Boulder is in Colorado", marked as from the directory,
 ambiguous names asked), then any other such data found to be needed. Needed so questions like "who do I know in

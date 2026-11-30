@@ -142,6 +142,28 @@ function Messages({ id }) {
   )
 }
 
+// The entry as one readable page, built by the memory when opened (D-051): nothing is stored for it.
+function ReadablePage({ id }) {
+  const [open, setOpen] = useState(false)
+  const [out, setOut] = useState(null)
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    setOut(null)
+    api.nodePage(id).then((r) => live && setOut(r), (e) => live && setOut({ error: e }))
+    return () => { live = false }
+  }, [id, open])
+  if (!open) return <Small onClick={() => setOpen(true)} data-testid="show-page">Show readable page</Small>
+  if (!out) return <Loading lines={6} />
+  if (out.error) return <Empty>Could not build the page.</Empty>
+  return (
+    <div>
+      <Small onClick={() => setOpen(false)}>Hide</Small>
+      <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs" data-testid="readable-page">{out.markdown}</pre>
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------- the dialogs
 function Dialogs({ dialog, close, node, apply, busy }) {
   const e = node.entity
@@ -283,6 +305,7 @@ export default function EntryPage() {
         <Section title="Events"><Events node={node} onFix={onFix} /></Section>
         <Section title="Messages that mention it"><Messages id={e.id} /></Section>
       </div>
+      <Section title="Readable page"><ReadablePage id={e.id} /></Section>
       <Dialogs dialog={dialog} close={() => setDialog(null)} node={node} apply={apply} busy={busy} />
     </div>
   )

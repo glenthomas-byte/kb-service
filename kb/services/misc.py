@@ -28,7 +28,7 @@ class CaptureOut(BaseModel):
 
 def capture(user_id: str, text: str, channel: str = "chat", priority: Literal["high", "normal"] = "high",
             reference_time: str | None = None, context_ref: str | None = None, author: str | None = None,
-            content_pointers: list[ContentPointer] | None = None) -> CaptureOut:
+            content_pointers: list[ContentPointer] | None = None, context: str | None = None) -> CaptureOut:
     """A note typed by the user: the ingest path, interactive (its AI tasks come back in the reply)."""
     from kb.ingest.raw import RawItem
     from kb.schema.models import Participant
@@ -37,7 +37,7 @@ def capture(user_id: str, text: str, channel: str = "chat", priority: Literal["h
         raise KbError("validation", "text is empty")
     item = RawItem(channel=channel, text=text, priority=priority, reference_time=reference_time,
                    context_ref=context_ref, author=Participant(name=author) if author else None,
-                   content_pointers=content_pointers or [])
+                   content_pointers=content_pointers or [], context=context)
     r = ingest(user_id, [item], interactive=True)
     one = r.items[0]
     return CaptureOut(source_id=one.source_id, tier=one.tier, duplicate=one.duplicate, tasks=r.tasks, how_to=r.how_to)

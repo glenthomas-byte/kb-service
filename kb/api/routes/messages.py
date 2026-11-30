@@ -1,7 +1,7 @@
 """Original-message endpoints (plan 3.5, 3.9). Thin: each calls one service function."""
 from datetime import datetime
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Query
 
@@ -13,6 +13,27 @@ from kb.services.tasks import TasksOut
 
 router = APIRouter(prefix="/api", tags=["messages"])
 RO = mcp(read_only=True)
+
+
+@router.get("/messages", operation_id="list_messages", response_model=messages.MessagesListOut, openapi_extra=RO,
+            summary="Browse messages: counts per channel, per month in a channel, then one month's messages")
+def list_messages(channel: str | None = Query(None, max_length=40),
+                  place: str | None = Query(None, max_length=200, description="a Slack channel, e.g. #pricing"), month: str | None = Query(None, pattern=r"^(\d{4}-\d{2}|unknown)$"),
+                  limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+                  stage: Literal["waiting", "processed", "noise"] | None = Query(
+                      None, description="waiting: not processed yet (new, or sorted with facts not taken); processed; "
+                                        "noise: sorted as not worth remembering"),
+                  context: str | None = Query(None, max_length=40, description="one context ('all': every one but "
+                                                                                "the private ones)"),
+                  user: str = Depends(current_user)):
+    return messages.list_messages(user, channel, month, limit, offset, stage, place, context)
+
+
+@router.post("/messages/{id}/not_noise", operation_id="not_noise", response_model=messages.NotNoiseOut,
+             openapi_extra=mcp(read_only=False), summary="The owner says a message sorted as noise is worth remembering")
+def not_noise(id: str, reason: str | None = Body(None, embed=True, max_length=500), user: str = Depends(current_user)):
+    """It moves to sorted, enters search, and a fact-finding task waits for the AI app."""
+    return messages.not_noise(user, id, reason)
 
 
 @router.get("/messages/search", operation_id="search_messages", response_model=messages.SearchMessagesOut,

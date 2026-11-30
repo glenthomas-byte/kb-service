@@ -86,7 +86,7 @@ def remove_source(user_id: str, source_id: str, reason: str | None = None, by: s
     try:
         s = src_mod.load(c.cp, source_id, include_removed=True)
     except KeyError:
-        raise not_found(f"message {source_id}", "use search_messages to look up ids") from None
+        raise not_found(f"message {source_id}", "ask_memory's passages carry message ids") from None
     if s.removed_at is not None:
         raise KbError("conflict", "this message is already removed", "a removal is undone with undo_proposal")
     now = timeutil.now_utc()

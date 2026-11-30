@@ -17,7 +17,7 @@ import tantivy
 from kb import timeutil
 from kb.logging import get_logger
 from kb.content.chunks import passages
-from kb.contexts import NO_ACCOUNT
+from kb.contexts import NAMED, NO_ACCOUNT
 from kb.schema.models import Source
 
 log = get_logger(__name__)
@@ -44,6 +44,7 @@ class TextHit:
     tier: str = ""
     domain: str = ""
     text: str = ""                    # the whole passage
+    entity_ids: list[str] | None = None   # entries the passage involves
 
 
 def _schema() -> tantivy.Schema:
@@ -89,7 +90,7 @@ def documents(s: Source) -> list[dict]:
     for c in passages(s):
         out.append({"chunk_id": c.chunk_id, "source_id": s.id, "text": c.text, "channel": s.channel.lower(),
                     "domain": domain_of(s), "tier": s.tier, "entity_ids": sorted({*ents, *c.node_ids}),
-                    "account": s.account or NO_ACCOUNT,
+                    "account": (NAMED + s.context) if s.context else (s.account or NO_ACCOUNT),   # D-056
                     "received_at": timeutil.to_utc(s.received_at)})
     return out
 
@@ -149,7 +150,8 @@ class TextIndex:
     def _hit(d, score: float, snippet: str) -> TextHit:
         return TextHit(chunk_id=d["chunk_id"][0], source_id=d["source_id"][0], score=round(score, 4), snippet=snippet,
                        channel=d["channel"][0], received_at=d["received_at"][0], tier=d["tier"][0],
-                       domain=(d.get_all("domain") or [""])[0], text=d["text"][0])
+                       domain=(d.get_all("domain") or [""])[0], text=d["text"][0],
+                       entity_ids=list(d.get_all("entity_ids") or []))
 
     def search(self, query: str | None, since: datetime | None = None, until: datetime | None = None,
                channels: list[str] | None = None, domain: str | None = None, source_ids: list[str] | None = None,

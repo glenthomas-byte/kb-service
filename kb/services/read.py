@@ -127,6 +127,26 @@ def get_node(user_id: str, id: str, include_closed_links: bool = False, include_
                    links_hidden=len(e.links) - len(kept))
 
 
+# ---------------------------------------------------------------- node_page
+class NodePageOut(BaseModel):
+    id: str
+    name: str
+    type: str
+    markdown: str
+
+
+def node_page(user_id: str, id: str) -> NodePageOut:
+    """The entry as one readable page (Markdown), built from its record when asked for (D-051)."""
+    c = ctx(user_id)
+    try:
+        e = nodes.load_node(c.kp, id)
+    except nodes.NodeNotFound:
+        raise not_found(f"entity {id}", "use find(name) to look up ids") from None
+    if e.tombstone and not e.merged_into and e.free_attributes.get("_removed"):
+        raise not_found(f"entity {id}", "it was removed")
+    return NodePageOut(id=e.id, name=e.name, type=e.type, markdown=nodes.page(c.kp, e))
+
+
 # ---------------------------------------------------------------- schema_get
 class SchemaOut(BaseModel):
     schema_version: str

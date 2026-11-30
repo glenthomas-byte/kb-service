@@ -225,6 +225,8 @@ class Source(Model):
     author_weight: float = 1.0
     participants: list[Participant] = []      # people on the message (headers, attendees, thread members)
     external_id: str | None = None            # id in the origin system (Slack ts, email Message-ID) for dedupe
+    context: str | None = None                # filed under this context by a routing rule or the owner (D-056);
+                                              # none: the account's context decides
     account: str | None = None                # "<channel>:<account>" it came through, or "context:<id>"; its
                                               # context is looked up from this (D-044), none → the default
     ingested_at: Timestamp | None = None      # when it reached the inbox (received_at can be years earlier)

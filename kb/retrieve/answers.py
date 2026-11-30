@@ -39,7 +39,7 @@ def check(m: retrieve_mod.Material, answer: str, cited: list[str], needs_clarifi
     errors = []
     unknown = [i for i in cited if i not in m.citable()]
     if unknown:
-        errors.append(f"cited ids that were not in the material: {unknown[:10]} — cite only ids retrieve returned")
+        errors.append(f"cited ids that were not in the material: {unknown[:10]} — cite only ids the material returned")
     if not answer.strip() and not needs_clarification:
         errors.append("the answer is empty")
     if m.citable() and not cited and not needs_clarification:

@@ -163,12 +163,44 @@ def _item(p: Proposal, c: UserCtx, channel: str | None) -> PendingItem:
                        link_count=len(p.links))
 
 
+def _in_view(c: UserCtx, shown, p: Proposal) -> bool:
+    """A review item's context: of the message it came from, else of the entry it is about (D-055 views)."""
+    from kb import contexts as cx_mod
+    cx = cx_mod.load(c.kp)
+    if p.source_ids:
+        try:
+            s_ = src_mod.load(c.cp, p.source_ids[0])
+            return shown(cx.of_message(s_.account, s_.context))
+        except KeyError:
+            pass
+    for i in [*(p.target or {}).values(), *[e.resolution.matched_id for e in p.entities if e.resolution]]:
+        if isinstance(i, str):
+            try:
+                return shown(nodes.load_node(c.kp, i).context)
+            except Exception:
+                continue
+    return shown(None)
+
+
+def _view(c: UserCtx, context: str | None):
+    from kb import contexts as cx_mod
+    if context is None:
+        return None
+    try:
+        return cx_mod.view(c.kp, context)
+    except ValueError as e:
+        raise KbError("validation", str(e), "ids are in contexts") from None
+
+
 def pending(user_id: str, kinds: list[str] | None = None, flags: list[str] | None = None,
-            min_confidence: float | None = None, limit: int = 20, cursor: str | None = None) -> PendingOut:
+            min_confidence: float | None = None, limit: int = 20, cursor: str | None = None,
+            context: str | None = None) -> PendingOut:
     """Items that need the owner's decision. Unconfirmed claims are listed separately (`unconfirmed`) unless asked
     for with kinds=["claim"] (D-030 item 10)."""
     c = ctx(user_id)
     every = _open_proposals(c)
+    if (shown := _view(c, context)) is not None:
+        every = [p for p in every if _in_view(c, shown, p)]
     claims = sum(1 for p in every if p.kind == "claim")
     open_ = every if kinds and "claim" in kinds else [p for p in every if p.kind != "claim"]
     open_.sort(key=lambda p: "reminder" not in p.flags)               # reminders first (D-034 item 2)
@@ -216,12 +248,13 @@ class ClaimGroupsOut(BaseModel):
     total: int
 
 
-def claim_groups(user_id: str) -> ClaimGroupsOut:
+def claim_groups(user_id: str, context: str | None = None) -> ClaimGroupsOut:
     """Unconfirmed claims grouped by the thread or message they came from, newest first (D-036 item 4): the owner
     can confirm or reject a whole group with `decide_claims`."""
     c = ctx(user_id)
     groups: dict[str, ClaimGroup] = {}
-    claims = [p for p in _open_proposals(c) if p.kind == "claim"]
+    shown = _view(c, context)
+    claims = [p for p in _open_proposals(c) if p.kind == "claim" and (shown is None or _in_view(c, shown, p))]
     for p in sorted(claims, key=lambda p: p.created_at):
         s = None
         if p.source_ids:
@@ -395,7 +428,8 @@ def _apply_schema_change(ext: dict, change: dict) -> dict:
                               for k, v in (ext.get("link_endpoints") or {}).items()}}
     if "add_entity_type" in change:
         d = change["add_entity_type"]
-        ext["entity_types"][d["name"]] = {"attributes": dict(d.get("attributes") or {})}
+        ext["entity_types"][d["name"]] = {"description": str(d.get("description") or ""),
+                                          "attributes": dict(d.get("attributes") or {})}
     elif "add_attribute" in change:
         d = change["add_attribute"]
         t = ext["entity_types"].setdefault(d["type"], {"attributes": {}})
@@ -487,7 +521,7 @@ def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, 
             raise KbError("conflict", "this fact uses a relation type that is not approved yet",
                           f"confirm schema proposal {sp.id} first (it releases this fact)")
     if p.kind not in ("extraction", "correction", "import"):
-        raise KbError("conflict", f"{p.kind} proposals are applied by their own tool", "use merge() or split()")
+        raise KbError("conflict", f"{p.kind} proposals are applied by their own tool", "use correct (same / split)")
     p2 = apply_edits(p, edits)
     a = apply_proposal(user_id, c.kp, p2, c.schema, by=by)
     outcome = {"created_entity_ids": a.created_entity_ids, "created_link_ids": a.created_link_ids,
@@ -1145,7 +1179,7 @@ def correct(user_id: str, text: str, answer_id: str | None = None, node_id: str 
             parsed = ch.Changes.model_validate(changes)
         except Exception as e:
             raise KbError("validation", f"the changes do not fit the format: {str(e).splitlines()[0]}",
-                          "call correction_schema for the format and examples") from None
+                          "see the correct tool's description for the format") from None
         return apply_mod.apply(user_id, text, ch.check(user_id, parsed, answer, node_id), answer, node_id)
     m = _ATTR_EDIT.match(text)
     if node_id and m:                                   # shorthand 'key=value' on an entry: set that detail now

@@ -9,12 +9,11 @@ from kb.schema.models import IdentityLink, PartialDate
 from kb.services.context import ctx
 from kb.services.errors import KbError
 
-HOW_TO = ("A message's context comes from the account it came through. A new account is placed by a rule (a "
-          "company email address or a Slack workspace: a context of its own; anything else: personal) and listed "
-          "under to_confirm. Ask the owner once: where it is is right (context_change with that context and the "
-          "account), it belongs to another (the same, with the other context), or a new context is part of one "
-          "listed (join). Give a new context its name and dates and confirm it. Archive a past job to leave it out "
-          "of normal questions.")
+HOW_TO = ("Contexts are the parts of the owner's life kept apart (home, a job, a private matter); only the owner "
+          "creates them (D-055). Each connector belongs to one, and what it brings is filed there; anything that "
+          "does not say where it belongs is sent back so the owner is asked. A private context is left out unless "
+          "named. Joining one into another moves its messages and entries; one with nothing in it can be removed. "
+          "to_confirm lists accounts placed by the older rule, for the owner to confirm or move.")
 
 
 class ContextOut(BaseModel):
@@ -27,6 +26,8 @@ class ContextOut(BaseModel):
     from_: str | None = Field(None, serialization_alias="from")
     to: str | None = None
     archived: bool = False
+    private: bool = False
+    parent: str | None = None                                 # a compartment of this context (D-056)
     confirmed: bool = True
     joined: list[str] = Field(default_factory=list)           # ids joined into this one
 
@@ -47,7 +48,7 @@ def _out(cx: cx_mod.Contexts, x: cx_mod.Context) -> ContextOut:
     return ContextOut(id=x.id, name=x.name, default=x.id == cx.default, permanent=x.permanent,
                       accounts=sorted(a for y in cx.contexts if cx.canonical(y.id) == x.id for a in y.accounts),
                       domains=x.domains, from_=str(x.from_) if x.from_ else None, to=str(x.to) if x.to else None,
-                      archived=x.archived, confirmed=x.confirmed,
+                      archived=x.archived, private=x.private, parent=x.parent, confirmed=x.confirmed,
                       joined=[y.id for y in cx.contexts if y.merged_into and cx.canonical(y.id) == x.id])
 
 
@@ -65,18 +66,21 @@ def list_contexts(user_id: str) -> ContextsOut:
 def change_context(user_id: str, context: str | None, *, new: bool = False, name: str | None = None,
                    confirm: bool | None = None, archived: bool | None = None, accounts: list[str] = (),
                    domains: list[str] = (), from_: PartialDate | None = None, to: PartialDate | None = None,
-                   join: str | None = None) -> ContextsOut:
+                   join: str | None = None, private: bool | None = None, remove: bool = False,
+                   parent: str | None = None) -> ContextsOut:
     c = ctx(user_id)
     if not new and not context:
         raise KbError("validation", "say which context to change", "ids are in contexts")
     try:
         x = cx_mod.change(c.kp, context and context.strip().lower(), new=new, name=name, confirm=confirm,
                           archived=archived, accounts=list(accounts), domains=list(domains), from_=from_, to=to,
-                          join=join and join.strip().lower())
+                          join=join and join.strip().lower(), private=private, remove=remove, parent=parent)
     except ValueError as e:
         raise KbError("validation", str(e), "ids are in contexts") from None
     if accounts:
         follow_accounts(user_id, accounts, x.id)
+    if join:                                         # entries kept apart until now may be the same thing
+        flag_duplicates(user_id, x.merged_into or join)
     return list_contexts(user_id)
 
 
@@ -102,7 +106,8 @@ def follow_accounts(user_id: str, accounts: list[str], cid: str, by: str = "user
     def ctx_of(sid: str) -> str | None:
         if sid not in where:
             try:
-                where[sid] = cx.of_source(src_mod.load(c.cp, sid).account)
+                s_ = src_mod.load(c.cp, sid)
+                where[sid] = cx.wall(cx.of_message(s_.account, s_.context))
             except (KeyError, OSError, ValueError):
                 where[sid] = None                               # removed: no longer counts
         return where[sid]
@@ -162,7 +167,7 @@ def same_person(user_id: str, a_id: str, b_id: str, reason: str | None = None, b
     cx = cx_mod.load(c.kp)
     ca, cb = cx_mod.entity_context(cx, a), cx_mod.entity_context(cx, b)
     if ca == cb:
-        raise KbError("conflict", f"both are in the context {ca!r}", "entries in one context are merged: use merge")
+        raise KbError("conflict", f"both are in the context {ca!r}", "entries in one context are merged: use correct (same)")
     now = timeutil.now_utc()
     old = [x for x in _identity_links(c) if {x.a_id, x.b_id} == {a.id, b.id}]
     if any(x.relation == "same_as" and x.status == "confirmed" for x in old):
@@ -179,3 +184,47 @@ def same_person(user_id: str, a_id: str, b_id: str, reason: str | None = None, b
     _commit(c, CommitSet(user_id=user_id, reason=il.id, by=by, identity_links_upsert=[il, *settled],
                          proposals_update=waiting))
     return SamePersonOut(identity_link_id=il.id, contexts=[ca, cb])
+
+
+# ---------------------------------------------------------------- duplicates after a join (D-055 item 7)
+def flag_duplicates(user_id: str, cid: str) -> int:
+    """After contexts are joined, entries that were kept apart may be the same thing: two entries of one type in
+    `cid` whose names match (a name or nickname, or the last part of a dotted name: vw_x = main.foundational.vw_x)
+    go on the owner's review list as possible duplicates. Nothing is merged; pairs already open or decided "not the
+    same" are skipped. Returns how many were raised."""
+    from kb.schema.models import Proposal
+    from kb.store.commit import CommitSet
+    from kb.services.review import _commit, _identity_links, _open_proposals
+    from kb.store import entries, names
+    c = ctx(user_id)
+    cx = cx_mod.load(c.kp)
+    want = cx.canonical(cid)
+    rows = {i: r for i, r in entries.read(c.kp).items() if cx.canonical(r.get("context")) == want}
+    by_key: dict[tuple[str, str], list[str]] = {}
+    for i, r in rows.items():
+        keys = {names.name_key(n) for n in [r["name"], *r.get("aliases", [])] if n}
+        keys |= {k.rsplit(".", 1)[-1] for k in list(keys) if "." in k.strip(".")}
+        for k in keys:
+            if k:
+                by_key.setdefault((r["type"], k), []).append(i)
+    known = {frozenset((p.target or {}).get(x) for x in ("keep_id", "drop_id")) for p in _open_proposals(c)
+             if p.kind == "merge"}
+    known |= {frozenset((x.a_id, x.b_id)) for x in _identity_links(c) if x.relation == "not_same_as"}
+    now = timeutil.now_utc()
+    made, seen = [], set()
+    for (type_, key), ids in sorted(by_key.items()):
+        ids = sorted(set(ids))
+        for a, b in ((ids[0], x) for x in ids[1:]):
+            pair = frozenset((a, b))
+            if pair in seen or pair in known:
+                continue
+            seen.add(pair)
+            keep, drop = sorted((a, b), key=lambda i: (-rows[i].get("facts", 0), i))
+            made.append(Proposal(id=uuid7(), kind="merge", origin="job", created_at=now, source_ids=[],
+                                 target={"keep_id": keep, "drop_id": drop,
+                                         "reason": f"the same name ({key!r}) in {want} after contexts were joined"},
+                                 flags=["merge_candidate"]))
+    if made:
+        _commit(c, CommitSet(user_id=user_id, reason=f"contexts joined into {want}: possible duplicates",
+                             by="job", proposals_update=made))
+    return len(made)

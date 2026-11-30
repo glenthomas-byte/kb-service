@@ -29,7 +29,7 @@ class RebuildReport(BaseModel):
     removed_temps: list[str] = Field(default_factory=list)
     repairs: list[str] = Field(default_factory=list)
     invalid: list[str] = Field(default_factory=list)
-    sidecars_rewritten: int = 0
+    sidecars_removed: int = 0                  # old <id>.md copies deleted (pages are built on request, D-051)
     entities: int = 0
     sources: int = 0
     text_documents: int = 0
@@ -106,7 +106,7 @@ def _knowledge(kp: KnowledgePaths, embedder: Embedder, verify_only: bool, report
             files.move_atomic(p, kp.record_path(p.parent.name, p.stem))
             report.records_grouped += 1
 
-    # 3 + 7b. rewrite nodes whose truth changed; regenerate every sidecar (externalizes links over the limit)
+    # 3 + 7b. rewrite nodes whose truth changed (externalizes links over the limit); old .md copies go (D-051)
     names_of = {i: e.name for i, e in ents.items()}
     written: list[Path] = []
     for eid, e in sorted(ents.items()):
@@ -118,10 +118,12 @@ def _knowledge(kp: KnowledgePaths, embedder: Embedder, verify_only: bool, report
                     old.unlink()
         for p, data in want.items():
             if not p.exists() or p.read_bytes() != data:
-                if eid not in changed and p.suffix == ".md":
-                    report.sidecars_rewritten += 1
                 files.write_atomic(p, data)
                 written.append(p)
+    if not verify_only:
+        for p in sorted(kp.entities.glob("*/**/*.md")):
+            p.unlink()
+            report.sidecars_removed += 1
     report.entities = len(ents)
 
     if not verify_only:
@@ -141,7 +143,7 @@ def _knowledge(kp: KnowledgePaths, embedder: Embedder, verify_only: bool, report
             shutil.rmtree(summaries)
         for y in events_mod.years(kp, "encounter"):
             events_mod.write_summary(kp, y)
-        # 6. entity vectors from sidecars (rebuild is how the embedding model is changed)
+        # 6. entity vectors from each entry's page text (rebuild is how the embedding model is changed)
         manifest.embedding_model, manifest.embedding_dimensions = embedder.model_name, embedder.dimensions
         if kp.vectors.exists():
             shutil.rmtree(kp.vectors)
@@ -168,7 +170,7 @@ def _knowledge(kp: KnowledgePaths, embedder: Embedder, verify_only: bool, report
                                              outcome="partial" if report.invalid else "ok",
                                              detail=f"{len(report.repairs)} repairs, {len(report.removed_temps)} temps"))
     manifest_mod.save(kp, manifest)
-    # 9. git: commit truth repairs, sidecars, sharding moves and the job record
+    # 9. git: commit truth repairs, removed .md copies, sharding moves and the job record
     if not verify_only:
         git.tune(kp.root)
     report.git_sha = git.commit(kp.root, "job: rebuild" + (" --verify" if verify_only else ""))

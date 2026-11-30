@@ -11,12 +11,9 @@ from kb.store import git, nodes
 from kb.store.commit import commit
 from kb.store.layout import KnowledgePaths
 from tests.conftest import NOW, cs, ent, link
-from tests.e2e.conftest import mcp_session
+from tests.e2e.conftest import mcp_session, rest_tool
 
-EXPECTED_TOOLS = {"ask", "ask_structured", "capture", "confirm", "context_change", "contexts", "correct", "create_test_task", "delete_node",
-                  "export", "feed_read", "find", "get_node", "get_proposal", "get_source", "get_task", "get_trace", "ingest_batch", "ingest_calendar", "ingest_contacts", "ingest_email", "ingest_slack", "ingest_status", "ingest_transcript", "merge", "priors_get", "priors_set", "same_person",
-                  "next_tasks", "pending", "propose_facts", "query_schema", "reextract", "recent_traces", "reject", "reject_merge", "release_task",
-                  "retrieve", "run_connector", "schema_get", "claim_groups", "decide_claims", "overview", "list_nodes", "list_answers", "delete_source", "schema_propose", "search", "search_messages", "split", "submit_task", "task_summary", "undo_proposal", "unconfirmed", "record_answer", "get_answer", "correction_schema", "timeline"}
+EXPECTED_TOOLS = {"ask_memory", "claim_groups", "confirm", "context_change", "contexts", "correct", "create_test_task", "decide_claims", "delete_node", "delete_source", "export", "feed_read", "find", "get_answer", "get_node", "get_proposal", "get_source", "get_task", "get_trace", "ingest_status", "list_answers", "list_nodes", "next_tasks", "overview", "pending", "priors_get", "priors_set", "recent_traces", "record_answer", "reextract", "reject", "release_task", "run_connector", "same_person", "schema_get", "schema_propose", "source_change", "sources", "store", "submit_task", "sync", "task_summary", "timeline", "unconfirmed", "undo_proposal"}  # D-050: HIDDEN_FROM_AI are web/REST only
 
 
 def test_phase2_end_to_end(server):
@@ -41,7 +38,7 @@ def test_phase2_end_to_end(server):
         node = await s.call_tool("get_node", {"id": found.structured_content["matches"][0]["id"]})
         pend = await s.call_tool("pending", {})
         conf = await s.call_tool("confirm", {"id": p.id})
-        merged = await s.call_tool("merge", {"keep_id": dev.id, "drop_id": devin.id, "reason": "same person"})
+        merged = rest_tool(rest, "merge", {"keep_id": dev.id, "drop_id": devin.id, "reason": "same person"})
         task = (await s.call_tool("create_test_task", {"text": "kb"})).structured_content["tasks"][0]
         done = await s.call_tool("submit_task", {"task_id": task["id"], "result": {"reversed": "bk"}})
         traces = await s.call_tool("recent_traces", {"limit": 3})

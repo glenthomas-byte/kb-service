@@ -203,7 +203,8 @@ def build_input(user_id: str, s: Source) -> dict:
     c = ctx(user_id)
     names_cache: dict[str, str] = {}
     cards, seen = [], set()
-    here = contexts.load(c.kp).of_source(s.account) if s.account else None
+    cx_ = contexts.load(c.kp)
+    here = cx_.wall(cx_.of_message(s.account, s.context)) if (s.account or s.context) else None
     allow = contexts.matcher(c.kp, here, c.split)                   # D-044: known entries of its context only
     for eid in _candidate_ids(c, s):
         if len(cards) >= CANDIDATES_MAX:

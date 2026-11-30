@@ -10,12 +10,16 @@ from kb.retrieve import answers as answers_mod
 from kb.retrieve import ask as ask_mod
 from kb.retrieve import retrieve as retrieve_mod
 from kb.retrieve.conversation import ContextMemory
+from kb.retrieve import query_plan as qp
 from kb.retrieve.query_plan import QueryPlan
 from kb.retrieve.retrieve import Material
 from kb.schema.models import ContentPointer
 from kb.ingest.raw import RawItem
 from kb.services import ingest as ingest_svc
-from kb.services import misc, review
+from kb.correct import changes as changes_mod
+from kb.services import misc, questions, review
+from kb.services.errors import KbError
+from kb.services import store as store_svc
 from kb.services import remove as remove_svc
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -30,11 +34,14 @@ RO, WRITE = mcp(read_only=True), mcp(read_only=False, idempotent=False)
 def pending(kinds: list[str] | None = Query(None, description="extraction, correction, schema, …"),
             flags: list[str] | None = Query(None, description="e.g. merge_candidate, retraction, new_entity_type"),
             min_confidence: float | None = Query(None, ge=0, le=1), limit: int = Query(20, ge=1, le=100),
-            cursor: str | None = Query(None), user: str = Depends(current_user)):
+            cursor: str | None = Query(None),
+            context: str | None = Query(None, max_length=40, description="only items from this context ('all': "
+                                                                          "every one but the private ones)"),
+            user: str = Depends(current_user)):
     """Items that need the owner's decision (possible duplicates, new types, 'never true', changes to the owner's own
     facts), oldest first, with a one-line summary, flags and totals by flag. Unconfirmed claims are listed by
     `unconfirmed` (or here with kinds=claim). Page with next_cursor."""
-    return review.pending(user, kinds, flags, min_confidence, limit, cursor)
+    return review.pending(user, kinds, flags, min_confidence, limit, cursor, context)
 
 
 @router.get("/claims", operation_id="unconfirmed", response_model=review.PendingOut, openapi_extra=RO,
@@ -48,10 +55,12 @@ def unconfirmed(limit: int = Query(20, ge=1, le=100), cursor: str | None = Query
 
 @router.get("/claims/groups", operation_id="claim_groups", response_model=review.ClaimGroupsOut, openapi_extra=RO,
             summary="Unconfirmed claims grouped by the thread or message they came from")
-def claim_groups(user: str = Depends(current_user)):
+def claim_groups(context: str | None = Query(None, max_length=40, description="only this context's ('all': every "
+                                                                               "one but the private ones)"),
+                 user: str = Depends(current_user)):
     """Newest thread first, each with the start of its first message and its claims. Confirm or reject a whole
     group with decide_claims (its claim ids)."""
-    return review.claim_groups(user)
+    return review.claim_groups(user, context)
 
 
 @router.post("/claims/decide", operation_id="decide_claims", response_model=review.DecideClaimsOut,
@@ -129,7 +138,7 @@ def split(node_id: str = Body(..., embed=True), new_name: str = Body(..., embed=
              openapi_extra=WRITE, summary="Propose a vocabulary change: a new type, detail, relation or event kind, "
                                           "widening a relation, or a rename (always waits for the owner)")
 def schema_propose(change: dict[str, Any] = Body(..., embed=True, description=(
-        "exactly one of: add_entity_type {name, attributes{attr: type}}, add_attribute {type, name, attr_type}, "
+        "exactly one of: add_entity_type {name, description (what this kind of thing is), attributes{attr: type}}, add_attribute {type, name, attr_type}, "
         "add_link_type {name, from[], to[], attributes{}}, add_event_kind {name, description}, "
         "add_link_endpoint {link_type, side: from|to, entity_type} (e.g. related_to may link a person to a pet), "
         "rename {kind: entity_type|link_type|attribute, from, to, type (attribute only)} (the owner's own terms; "
@@ -139,15 +148,20 @@ def schema_propose(change: dict[str, Any] = Body(..., embed=True, description=(
 
 
 @router.post("/correct", operation_id="correct", openapi_extra=WRITE,
-             summary="Correct memory with the owner's words: operations from correction_schema, applied at once")
+             description=changes_mod.tool_help() + " add_fact type: one of " + ", ".join(qp.LINK_TYPES) + ".",
+             summary="Correct memory with the owner's words, turned into changes (format below), applied at once")
 def correct(text: str = Body(..., embed=True, max_length=2000, description="what the owner said, word for word"),
             answer_id: str | None = Body(None, embed=True, description="the answer being corrected"),
             node_id: str | None = Body(None, embed=True, description="the entry being corrected"),
             changes: dict[str, Any] | None = Body(None, embed=True, description=(
-                "{operations: [...]} — see correction_schema; ids from get_answer / get_node")),
+                "{operations: [...]} — see the description; ids from ask_memory's material, get_answer or get_node")),
             user: str = Depends(current_user)) -> dict[str, Any]:
     """The owner's correction is applied at once (undo_proposal reverses it). If it is unclear whether something
     was never true or is just no longer true, send ask_owner alone and put its question to the owner first."""
+    if changes is None and not (node_id and review._ATTR_EDIT.match(text)):
+        raise KbError("validation", "correct needs the owner's words turned into `changes`",
+                      "call correct again with the same `text` and changes = {operations: [...]} — see this tool's "
+                      "description for the operations")
     r = review.correct(user, text, answer_id, node_id, changes=changes)
     return r.model_dump(mode="json")
 
@@ -160,10 +174,37 @@ def capture(text: str = Body(..., embed=True, min_length=1, max_length=20000),
             priority: Literal["high", "normal"] = Body("high", embed=True),
             reference_time: str | None = Body(None, embed=True, description="when the content is about (ISO, partial ok)"),
             context_ref: str | None = Body(None, embed=True), author: str | None = Body(None, embed=True),
-            content_pointers: list[ContentPointer] = Body([], embed=True), user: str = Depends(current_user)):
+            content_pointers: list[ContentPointer] = Body([], embed=True),
+            context: str | None = Body(None, embed=True, max_length=40, description="the owner's context it belongs "
+                                                                                    "to (asked when unclear)"),
+            user: str = Depends(current_user)):
     """Stored immediately in the content area; the same text twice is recognised. From Phase 3 the reply includes AI
     tasks (triage) for you to do."""
-    return misc.capture(user, text, channel, priority, reference_time, context_ref, author, content_pointers)
+    return misc.capture(user, text, channel, priority, reference_time, context_ref, author, content_pointers, context)
+
+
+@router.post("/store", operation_id="store", response_model=store_svc.StoreOut, openapi_extra=WRITE,
+             description=store_svc.HOW,
+             summary="Store data in memory: messages from any source (email, Slack, notes…), calendar events, call "
+                     "transcripts or contacts")
+def store(kind: Literal["message", "calendar_event", "transcript", "contact"] = Body(..., embed=True),
+          items: list[dict[str, Any]] = Body(..., embed=True, min_length=1, max_length=store_svc.MAX_ITEMS,
+                                             description="1 or more items of that kind (fields: see the description)"),
+          account: str | None = Body(None, embed=True, max_length=300,
+                                     description="the account it came through (email address, calendar, Slack "
+                                                 "workspace, address book): decides the context"),
+          context: str | None = Body(None, embed=True, max_length=40,
+                                     description="where the owner said it belongs (a context id; from the "
+                                                 "connector, or asked when the memory sends the call back)"),
+          connector: str | None = Body(None, embed=True, max_length=40,
+                                       description="the connector it came through (its id from sources): its "
+                                                   "context and routing rules apply"),
+          sync_run: str | None = Body(None, embed=True, description="during a memsync: its run_id (refused once "
+                                                                    "the owner stops it)"),
+          user: str = Depends(current_user)):
+    from kb.services import sources as sources_svc
+    sources_svc.check_run(user, sync_run)
+    return store_svc.store(user, kind, items, account, context, connector)
 
 
 @router.post("/ingest/batch", operation_id="ingest_batch", response_model=ingest_svc.IngestOut,
@@ -224,6 +265,21 @@ def ask_structured(plan: QueryPlan = Body(..., embed=True), search_messages: boo
     return ask_mod.ask_structured(user, plan, search_messages, context_memory)
 
 
+@router.post("/ask_memory", operation_id="ask_memory", response_model=Material,
+             openapi_extra=mcp(read_only=True, idempotent=False), description=questions.HOW,
+             summary="Ask the memory a question: returns what it knows (things, facts, events, message passages, each "
+                     "with an id to cite); then answer and call record_answer")
+def ask_memory(question: str = Body(..., embed=True, max_length=2000,
+                                    description="the user's question, in their own words"),
+               plan: qp.Breakdown | None = Body(None, embed=True, description="the question broken down (format in "
+                                                "the description)"),
+               wide: bool = Body(False, embed=True, description="second try when nothing fitted: drop the relation / "
+                                                               "period / status filters and search all messages"),
+               context_memory: ContextMemory | None = Body(None, embed=True, description=MEMORY_HELP),
+               user: str = Depends(current_user)):
+    return questions.ask_memory(user, question, plan, wide, context_memory)
+
+
 @router.post("/retrieve", operation_id="retrieve", response_model=Material, openapi_extra=mcp(read_only=True, idempotent=False),
              summary="The material to answer a question from: the things meant, the facts that fit, encounters and "
                      "message passages, each with an id to cite — no server AI")
@@ -240,7 +296,7 @@ def retrieve(plan: QueryPlan = Body(..., embed=True, description="the question b
 
 @router.post("/answers", operation_id="record_answer", response_model=answers_mod.RecordOut,
              openapi_extra=mcp(read_only=False, idempotent=False),
-             summary="Record the answer you wrote from retrieve's material: checked, saved, and learned from")
+             summary="Record the answer you wrote from ask_memory's material: checked, saved, and learned from")
 def record_answer(material_id: str = Body(..., embed=True), answer: str = Body(..., embed=True, max_length=8000),
                   cited: list[str] = Body(..., embed=True, description="the fact / encounter / passage ids you used"),
                   confidence: float = Body(..., embed=True, ge=0, le=1),

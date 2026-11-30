@@ -98,7 +98,7 @@ def test_confirm_merge_candidate_conflict_and_reject(api, emb, kp, user):
         "resolution": Resolution(decision="merge_candidate", candidates=[(dev.id, 0.8)])})]})
     commit(cs(proposals_update=[p2]), embedder=emb)
     r = api.post(f"/api/proposals/{p2.id}/confirm", json={})
-    assert r.status_code == 409 and "merge()" in r.json()["error"]["hint"]
+    assert r.status_code == 409 and "correct (same" in r.json()["error"]["hint"]
     rej = api.post(f"/api/proposals/{p2.id}/reject", json={"reason": "wrong person"}).json()
     assert rej["status"] == "rejected" and rej["test_case_id"]
     assert (kp.record_dir("tests") / f"{rej['test_case_id']}.json").exists()
@@ -181,8 +181,8 @@ def test_correct_attribute(api, emb, kp):
     assert r["status"] == "applied"                                     # the owner's correction: at once (D-032)
     d = nodes.load_node(kp, dev.id)
     assert d.attributes["job"] == "nurse" and d.free_attributes["_history"]["job"][0]["value"] == "driver"
-    nr = api.post("/api/correct", json={"node_id": dev.id, "text": "actually he moved to Denver"}).json()
-    assert nr["tasks"][0]["kind"] == "classify_correction"
+    nr = api.post("/api/correct", json={"node_id": dev.id, "text": "actually he moved to Denver"})
+    assert nr.status_code == 422 and "changes" in nr.json()["error"]["hint"]       # words only: sent back (D-050)
 
 
 # ---------------------------------------------------------------- feed / query_schema / export / stubs
@@ -215,4 +215,5 @@ def test_review_over_mcp(server_url, emb):  # noqa: F811
     pend, conf, tools = anyio.run(_session, server_url, go)
     assert pend.structured_content["proposals"][0]["id"] == p.id
     assert not conf.is_error and conf.structured_content["status"] == "confirmed"
-    assert tools["merge"].annotations.destructive_hint is True and tools["pending"].annotations.read_only_hint is True
+    assert "merge" not in tools and "same(keep, drop)" in tools["correct"].description           # D-050
+    assert tools["pending"].annotations.read_only_hint is True

@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react'
 
 export function parse(hash = location.hash) {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
-  return { page: parts[0] || 'home', args: parts.slice(1) }
+  return { page: parts[0] || 'homeplus', args: parts.slice(1) }   // Home+ is the start page
 }
 
 export function href(page, ...args) {

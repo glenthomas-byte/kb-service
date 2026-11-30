@@ -91,7 +91,8 @@ def test_phase1_end_to_end(emb, tmp_path):
     m = json.loads(kp.manifest.read_text())
     assert m["counts"]["links"] == 5500 and m["counts"]["events"] == 2000 and m["counts"]["person"] == 31
     assert names.lookup(kp, "me")[0].id == me.id
-    assert nodes.locate(kp, me.id).with_suffix(".md").read_text().count("\n- ") <= 52   # sidecar capped (D-025)
+    assert nodes.page(kp, me_loaded).count("\n- ") <= 52                    # page capped (D-025)
+    assert not list(kp.entities.glob("*/**/*.md"))                           # pages are not stored (D-051)
 
     # 5. git: one commit per commit set plus init
     assert [c["message"] for c in git.log(kp.root, 10)] == ["user: seed events", "user: seed me",
@@ -99,7 +100,7 @@ def test_phase1_end_to_end(emb, tmp_path):
 
     # 4. rebuild twice → equivalent derived content
     r1 = rebuild("u1", embedder=emb)
-    assert r1.repairs == [] and r1.invalid == [] and r1.sidecars_rewritten == 0
+    assert r1.repairs == [] and r1.invalid == [] and r1.sidecars_removed == 0
     snap1 = _derived_snapshot(kp, emb)
     rebuild("u1", embedder=emb)
     assert _derived_snapshot(kp, emb) == snap1

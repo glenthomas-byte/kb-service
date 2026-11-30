@@ -18,6 +18,16 @@ from mcp.server.lowlevel.server import Server
 PREFIX = "/api"
 WAITING_HEADER = "X-KB-Waiting"          # set by the app on MCP calls: {kind: waiting} for the caller (D-049 item 2)
 TASK_TOOLS = {"next_tasks", "task_summary"}    # their replies say what is waiting already
+# Consolidated for AI apps (D-050, owner 2026-11-27): ask_memory, store and correct replace these over MCP. They stay
+# on the web pages, the REST API and the web's WebSocket.
+HIDDEN_FROM_AI = {
+    "retrieve", "ask", "ask_structured", "search", "query_schema", "search_messages",        # → ask_memory
+    "capture", "ingest_batch", "ingest_email", "ingest_slack", "ingest_calendar", "ingest_transcript",
+    "ingest_contacts", "propose_facts",                                                      # → store
+    "correction_schema", "merge", "split", "reject_merge",                                   # → correct
+    "node_page", "node_view", "list_messages", "not_noise",                # web only: Home+ browsing and the owner's own
+                                                              # corrections (AI apps have get_node, ask_memory)
+}
 
 
 def _resolve(schema: dict, components: dict) -> dict:
@@ -182,7 +192,7 @@ def make_server(app: FastAPI, name: str = "kb", instructions: str | None = None)
 
     def get_tools() -> dict[str, dict]:
         if not tools:
-            tools.update(build_tools(app))
+            tools.update({n: t for n, t in build_tools(app).items() if n not in HIDDEN_FROM_AI})
         return tools
 
     async def list_prompts(ctx, params):
@@ -225,10 +235,17 @@ def make_server(app: FastAPI, name: str = "kb", instructions: str | None = None)
 
 
 INSTRUCTIONS = (
-    "Personal knowledge base for the user. Use find to look things up by name or description, get_node for "
-    "everything known about one thing, schema_get for the types and relations it uses. Facts carry dates "
-    "(valid_from / valid_to) and sources; never invent facts the tools did not return. When a tool returns an "
-    "error, follow its hint.\n\n"
+    "Personal memory for the user. For any question about the user's life, work, people, plans or past, call "
+    "ask_memory with the question in the user's words and its breakdown, answer from the items it returns citing "
+    "their ids, then call record_answer. To bring data in (notes, email, Slack, calendar, transcripts, contacts) "
+    "use store; the owner's sources (Slack channels, Gmail, calendars… to pull) are kept with sources and "
+    "source_change, and the memsync prompt pulls them all and processes them (memstop stops it). When the owner "
+    "corrects something, use correct with their words and the changes. find and get_node "
+    "look up one thing by name or id; timeline lists what happened in a period. Facts carry dates (valid_from / "
+    "valid_to) and sources; never invent facts the tools did not return. When a tool returns an error, follow its "
+    "hint. The owner's life is kept in contexts (work, home, a private matter): when the memory sends a call back "
+    "asking which context something belongs to, ask the owner — never guess — and send it again with `context`."
+    "\n\n"
     "You also do this memory's thinking work: sorting new messages, finding their facts, checking duplicates. It "
     "comes as AI tasks, each with exact `instructions`, an `input` and an `output_schema`; the memory checks every "
     "result in code before keeping it. Whenever a reply includes `waiting_work`, `tasks` or `follow_up_tasks`: "

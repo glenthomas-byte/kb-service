@@ -16,6 +16,7 @@ def path(kp: KnowledgePaths) -> Path:
 
 def row(e: Entity) -> dict:
     return {"type": e.type, "name": e.name, "aliases": e.aliases, "summary": e.summary.split("\n")[0][:200],
+            "context": getattr(e, "context", None),
             "facts": sum(1 for l in e.links if l.status.value != "retracted"),
             "claims": sum(1 for l in e.links if l.status.value == "proposed") + sum(
                 len(v) for v in (e.claims or {}).values()),

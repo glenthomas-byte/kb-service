@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from kb import timeutil
 from kb.schema.models import Answer
 from kb.services.context import ctx
+from kb.services.errors import KbError
 from kb.store import entries as entries_mod
 from kb.store import files
 
@@ -42,9 +43,29 @@ class NodesOut(BaseModel):
 
 
 def list_nodes(user_id: str, type: str | None = None, q: str | None = None, sort: str = "updated", limit: int = 50,
-               cursor: str | None = None) -> NodesOut:
-    """Entries, recently changed first (or by name); `q` keeps those whose name or a nickname contains it."""
-    every = [NodeRow(id=i, **r) for i, r in entries_mod.read(ctx(user_id).kp).items()]   # D-039 item 3
+               cursor: str | None = None, context: str | None = None) -> NodesOut:
+    """Entries, recently changed first (or by name); `q` keeps those whose name or a nickname contains it;
+    `context` keeps one context's (none / "all": every context but the private ones; the owner's entry is in all)."""
+    from kb import contexts
+    from kb.store import names
+    kp = ctx(user_id).kp
+    try:
+        shown = contexts.view(kp, context)
+    except ValueError as e:
+        raise KbError("validation", str(e), "ids are in contexts") from None
+    me = {h.id for h in names.lookup(kp, "me", {"person"}, ctx(user_id).split)}
+    cx = contexts.load(kp)
+    picked = cx.canonical(context) if context and context != "all" else None
+    if picked and cx.get(picked).parent:          # a compartment (D-056): the entries its messages involve
+        inside = contexts.entities_in(kp, cx.account_keys(picked, with_private=True))
+        every = [NodeRow(id=i, **r) for i, r in entries_mod.read(kp).items() if i in inside]
+    else:
+        hidden = (cx.private() - {picked}) if picked else cx.private()
+        if picked:
+            hidden |= {x.id for x in cx.compartments(picked) if x.private}
+        gone = contexts.private_only(kp, cx, hidden)
+        every = [NodeRow(id=i, **r) for i, r in entries_mod.read(kp).items()             # D-039 item 3
+                 if (i in me or shown(r.get("context"))) and i not in gone]
     by_type: dict[str, int] = {}
     for e in every:
         by_type[e.type] = by_type.get(e.type, 0) + 1

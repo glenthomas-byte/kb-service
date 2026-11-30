@@ -1,4 +1,5 @@
-"""Entity (node) files (plan 1.5): knowledge/entities/<type>/<id>.json + <id>.md sidecar (+ <id>.links.jsonl).
+"""Entity (node) files (plan 1.5): knowledge/entities/<type>/<id>.json (+ <id>.links.jsonl). The readable page is
+built when asked for (`page`), not stored (D-051).
 
 A link is stored on both endpoint files. Nodes with more than `storage.inline_links_max` links keep them in
 <id>.links.jsonl (one per line, sorted by id), with `links_external=true` and per-type `link_counts` (D-007).
@@ -102,7 +103,7 @@ def iter_node_paths(kp: KnowledgePaths):
 # ---------------------------------------------------------------- write
 def node_files(kp: KnowledgePaths, e: Entity, manifest: KnowledgeManifest | None = None,
                names_of: dict[str, str] | None = None) -> dict[Path, bytes]:
-    """The files that represent `e` on disk: node JSON, sidecar, and links file when external."""
+    """The files that represent `e` on disk: node JSON, and links file when external."""
     inline_max = int(config.get("storage", "inline_links_max", default=2000))
     sharded = _sharded(kp, e.type, manifest)
     path = kp.node_path(e.type, e.id, sharded)
@@ -116,7 +117,6 @@ def node_files(kp: KnowledgePaths, e: Entity, manifest: KnowledgeManifest | None
         out[path.with_name(f"{e.id}.links.jsonl")] = "".join(
             json.dumps(dump(l), sort_keys=True, ensure_ascii=False) + "\n" for l in links).encode()
     out[path] = files.to_json_bytes(stored)
-    out[path.with_suffix(".md")] = render_sidecar(e.model_copy(update={"links": links}), names_of).encode()
     return out
 
 
@@ -144,15 +144,17 @@ def save_node(kp: KnowledgePaths, e: Entity, manifest: KnowledgeManifest | None 
     return written
 
 
-# ---------------------------------------------------------------- sidecar
-SIDECAR_LINKS_MAX = 50
+# ---------------------------------------------------------------- readable page (built on request, D-051)
+PAGE_LINKS_MAX = 50
 
 
-def sidecar_links(e: Entity) -> list[Link]:
-    """The links a sidecar lists: current ones first, most recent first, at most SIDECAR_LINKS_MAX (D-025)."""
+def page_links(e: Entity) -> list[Link]:
+    """The links a page lists: current ones first, most recent first, at most SIDECAR_LINKS_MAX (D-025)."""
     ordered = sorted(e.links, key=lambda l: (l.valid_to is not None or l.status != "confirmed",
                                              -(l.recorded_at.timestamp()), l.id))
-    return ordered[:SIDECAR_LINKS_MAX]
+    return ordered[:PAGE_LINKS_MAX]
+
+
 def _when(l: Link) -> str:
     end = l.valid_to or "present"
     return f"{l.valid_from or '?'} → {end}" + ("  (closed)" if l.valid_to else "")
@@ -162,10 +164,17 @@ def vector_text(e: Entity, names_of: dict[str, str] | None = None) -> str:
     """The text embedded for meaning search (plan 1.5): the entry's page, with its facts in a stable order (current
     first, then by kind and other end's name) and no running counts — so a busy entry such as the owner's is not
     embedded again with every message (Phase 13 finding); small entries embed the same content as their page."""
-    return render_sidecar(e, names_of, stable=True)
+    return render_page(e, names_of, stable=True)
 
 
-def render_sidecar(e: Entity, names_of: dict[str, str] | None = None, stable: bool = False) -> str:
+def page(kp: KnowledgePaths, e: Entity) -> str:
+    """The entry's readable page, with the names of the entries its facts and encounters point at."""
+    ids = {i for l in page_links(e) for i in (l.from_id, l.to_id)} | {s.with_id for s in e.encounter_summary}
+    names = {i: x.name for i, x in load_nodes(kp, sorted(ids - {e.id})).items()}
+    return render_page(e, names)
+
+
+def render_page(e: Entity, names_of: dict[str, str] | None = None, stable: bool = False) -> str:
     """Readable Markdown (plan 1.5); `stable` (for `vector_text`) orders facts by kind and name and drops counts."""
     names_of = names_of or {}
     lines = [f"# {e.name} ({e.type})"]
@@ -178,9 +187,9 @@ def render_sidecar(e: Entity, names_of: dict[str, str] | None = None, stable: bo
     for k, v in sorted({**e.attributes, **e.free_attributes}.items()):
         lines.append(f"- {k}: {v}")
     lines += ["", "## Links"]
-    shown = sidecar_links(e) if not stable else sorted(
+    shown = page_links(e) if not stable else sorted(
         e.links, key=lambda l: (l.valid_to is not None or l.status != "confirmed", l.type,
-                                names_of.get(l.to_id if l.from_id == e.id else l.from_id, ""), l.id))[:SIDECAR_LINKS_MAX]
+                                names_of.get(l.to_id if l.from_id == e.id else l.from_id, ""), l.id))[:PAGE_LINKS_MAX]
     for l in shown:
         out = l.from_id == e.id
         other_id, other_type = (l.to_id, l.to_type) if out else (l.from_id, l.from_type)

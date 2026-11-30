@@ -26,7 +26,7 @@ _PD = Field(None, description="partial date: 2026, 2026-07 or 2026-07-15")
 
 class NewEntity(BaseModel):
     name: str = Field(min_length=1, max_length=300)
-    type: str = Field(description="entity type from correction_schema")
+    type: str = Field(description="an entity type (person, organization, place, …)")
 
 
 Ref = Union[str, NewEntity]
@@ -247,7 +247,7 @@ def check(user_id: str, changes: Changes, answer=None, node_id: str | None = Non
         elif isinstance(o, AddFact):
             lt = registry.normalize_type(o.type, schema, "link_types")
             if lt not in schema.link_types:
-                errs.append(f"{where}: unknown relation {o.type!r} (see correction_schema)")
+                errs.append(f"{where}: unknown relation {o.type!r} (see the correct tool's description)")
                 continue
             o.type = lt
             types = []
@@ -308,7 +308,7 @@ def check(user_id: str, changes: Changes, answer=None, node_id: str | None = Non
         elif isinstance(o, (AddEvent, AddSeries)):
             k = registry.event_kind(o.kind, schema)
             if k is None:
-                errs.append(f"{where}: unknown event kind {o.kind!r} (correction_schema lists them)")
+                errs.append(f"{where}: unknown event kind {o.kind!r} (see the correct tool's description)")
             else:
                 o.kind = k
             for i in [*o.participants, *(x for x in (o.place_id, o.context_id) if x)]:
@@ -385,6 +385,30 @@ EXAMPLES = [
     {"said": "Leo is 5 now.", "changes": {"operations": [{"op": "set_detail", "node_id": "<Leo>", "key": "age",
                                                           "value": "5"}]}},
 ]
+
+
+def _ops_help() -> str:
+    import typing
+    ops = typing.get_args(typing.get_args(Operation)[0])
+    return "; ".join(f"{c.model_fields['op'].annotation.__args__[0]}("
+                     + ", ".join(f.alias or n for n, f in c.model_fields.items() if n != "op") + ")" for c in ops)
+
+
+HOW_TO = (
+    "Turn what the owner said into changes = {operations: [...]}, naming exact ids (from ask_memory's material, "
+    "get_answer or get_node). never true → retract_fact; no longer true → end_fact (+ add_fact for what replaced it); "
+    "wrong dates on a fact → fix_dates; an event happened / was cancelled → event_status; its date → event_date; a "
+    "missing event → add_event; a recurring schedule → add_series (replaces the old one) / end_series; a wrong or "
+    "missing detail → set_detail / remove_detail; 'yes, that's right' → confirm_claim; different things → not_same; "
+    "the same thing → same (merges them); one entry that is two → split; facts fine but the answer worded wrong → "
+    "answer_only. If it is unclear whether something was never true or is just no longer true, use ask_owner alone "
+    "with one short question. A new thing in add_fact / add_event can be {name, type} instead of an id. Dates ISO, "
+    "partial allowed. Operations and their fields: ")
+
+
+def tool_help() -> str:
+    """The correct tool's description for AI apps (D-050): the format, without a separate correction_schema call."""
+    return HOW_TO + _ops_help() + "."
 
 
 def schema_for(user_id: str) -> dict:

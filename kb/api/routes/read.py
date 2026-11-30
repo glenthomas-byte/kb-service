@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 
 from kb.api.deps import current_user, mcp
 from kb.services import overview as overview_svc
-from kb.services import read
+from kb.services import entry_view, read
 
 router = APIRouter(prefix="/api", tags=["read"])
 
@@ -34,6 +34,18 @@ def get_node(id: str, include_closed_links: bool = Query(False, description="inc
     return read.get_node(user, id, include_closed_links, include_encounters, as_of)
 
 
+@router.get("/nodes/{id}/page", operation_id="node_page", response_model=read.NodePageOut,
+            openapi_extra=mcp(read_only=True), summary="One entry as a readable page, built when asked for")
+def node_page(id: str, user: str = Depends(current_user)):
+    return read.node_page(user, id)
+
+
+@router.get("/nodes/{id}/view", operation_id="node_view", response_model=entry_view.EntryViewOut,
+            openapi_extra=mcp(read_only=True), summary="One entry with cards for everything linked to it (web)")
+def node_view(id: str, user: str = Depends(current_user)):
+    return entry_view.entry_view(user, id)
+
+
 @router.get("/schema", operation_id="schema_get", response_model=read.SchemaOut, openapi_extra=mcp(read_only=True),
             summary="The types of things and relations this memory uses")
 def schema_get(user: str = Depends(current_user)):
@@ -54,9 +66,12 @@ def overview(user: str = Depends(current_user)):
 def list_nodes(type: str | None = Query(None, description="e.g. person; see schema_get"),
                q: str | None = Query(None, max_length=200, description="part of a name or nickname"),
                sort: Literal["updated", "name"] = Query("updated"), limit: int = Query(50, ge=1, le=200),
-               cursor: str | None = Query(None), user: str = Depends(current_user)):
+               cursor: str | None = Query(None),
+               context: str | None = Query(None, max_length=40, description="one context's entries ('all': every "
+                                                                             "one but the private ones)"),
+               user: str = Depends(current_user)):
     """To look something up by name, nickname or meaning, find is better; this lists. Page with next_cursor."""
-    return overview_svc.list_nodes(user, type, q, sort, limit, cursor)
+    return overview_svc.list_nodes(user, type, q, sort, limit, cursor, context)
 
 
 @router.get("/answers", operation_id="list_answers", response_model=overview_svc.AnswersOut,

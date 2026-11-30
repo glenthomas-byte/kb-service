@@ -427,7 +427,7 @@ def erase(user_id: str, *, entry: str | None = None, message: str | None = None,
         try:
             src_mod.load(c.cp, message, include_removed=True)
         except KeyError:
-            raise not_found(f"message {message}", "use search_messages to look up ids") from None
+            raise not_found(f"message {message}", "ask_memory's passages carry message ids") from None
         drop = [message]
         other, mneedles = _drop_messages(c, user_id, drop, by)
         names, needles, kind, target = [], mneedles, "message", message

@@ -181,10 +181,11 @@ def gather(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
         if sid not in seen_src:
             from kb.content import sources as src_mod
             try:
-                acct = src_mod.load(c.cp, sid, include_removed=True).account
+                s_ = src_mod.load(c.cp, sid, include_removed=True)
+                acct, filed = s_.account, s_.context
             except (KeyError, OSError, ValueError):
-                acct = None
-            seen_src[sid] = scope.source_ok(acct)
+                acct = filed = None
+            seen_src[sid] = scope.source_ok(acct, filed)
         return seen_src[sid]
     out = Gathered()
     ref = _ref_day(plan)

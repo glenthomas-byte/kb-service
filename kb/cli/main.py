@@ -34,14 +34,14 @@ def init_user(user_id: str, embedder: str = EmbedOpt):
 
 
 @app.command("show-node")
-def show_node(user_id: str, node_id: str, md: bool = typer.Option(False, "--md", help="print the Markdown sidecar")):
+def show_node(user_id: str, node_id: str, md: bool = typer.Option(False, "--md", help="print the readable page")):
     from kb.schema.models import dump
     from kb.store import nodes
     from kb.store.layout import KnowledgePaths
     kp = KnowledgePaths.for_user(user_id)
     e = nodes.load_node(kp, node_id)
     if md:
-        typer.echo(nodes.locate(kp, e.id, e.type).with_suffix(".md").read_text())
+        typer.echo(nodes.page(kp, e))
     else:
         typer.echo(json.dumps(dump(e), indent=2, sort_keys=True, ensure_ascii=False))
 

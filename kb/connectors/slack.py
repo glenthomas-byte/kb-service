@@ -41,6 +41,7 @@ class SlackThread(Model):
                                                                         "message outside any thread: its own ts)")
     messages: list[SlackMessage] = Field(..., min_length=1, max_length=1000,
                                          description="the new messages of this thread, any order")
+    context: str | None = Field(None, max_length=40, description="filed under this context (a routing rule)")
 
 
 def _when(ts: str) -> datetime:
@@ -84,7 +85,7 @@ def thread_items(channel_id: str, channel_name: str, t: SlackThread) -> list[Raw
             received_at=_when(last.ts), external_id=f"{channel_id}/{t.thread_ts}/{last.ts}",
             context_ref=f"{channel_id}/{t.thread_ts}",
             author=Participant(name=first.user_name, email=first.email) if (first.user_name or first.email) else None,
-            participants=[Participant(name=n, email=e) for n, e in people if n or e]))
+            participants=[Participant(name=n, email=e) for n, e in people if n or e], context=t.context))
     return out
 
 

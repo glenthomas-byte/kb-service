@@ -44,3 +44,28 @@ async def mcp_session(url, fn):
             return await fn(s)
 
 
+
+
+class _Out:
+    def __init__(self, status, data):
+        self.is_error = status >= 400
+        self.structured_content = data if isinstance(data, dict) else {"items": data}
+        self.content = []
+
+
+def rest_tool(client, name, args):
+    """Call an action AI apps do not see over MCP (mcp_bridge.HIDDEN_FROM_AI, D-050) through the REST API instead;
+    same shape as an MCP call result (structured_content, is_error)."""
+    from kb.api.mcp_bridge import build_tools
+    t = build_tools(client.app)[name]
+    url, query, body = t["path"], {}, {}
+    for k, v in args.items():
+        w = t["where"][k]
+        if w == "path":
+            url = url.replace("{" + k + "}", str(v))
+        elif w == "query":
+            query[k] = v
+        else:
+            body[k] = v
+    r = client.request(t["method"], url, params=query, json=body or None)
+    return _Out(r.status_code, r.json())

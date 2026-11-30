@@ -4,6 +4,7 @@ search_messages: (optional) entity → its messages via the mentions index (D-02
 and meaning hits from the passage vectors, both inside the same filters → reciprocal rank fusion (k = 60).
 The word index doubles as the filter for meaning hits (dates, channel, domain, tier live there), so both lists obey
 the same filters without reading any message file."""
+import re
 from datetime import datetime
 from typing import Literal
 
@@ -24,6 +25,173 @@ RRF_K = 60
 CANDIDATES = 50                    # hits taken from each list before fusing
 ENTITY_SOURCES_MAX = 5_000         # most recent messages of an entity considered
 Tier = Literal["inbox", "staged", "archive"]
+
+
+# ---------------------------------------------------------------- list_messages (web browsing)
+BROWSE_MAX = 100_000               # passages read to group messages by channel and month
+
+
+class MessageRow(BaseModel):
+    id: str
+    channel: str
+    place: str | None = None                                  # where inside the channel: a Slack channel's name
+    tier: str
+    received_at: datetime | None = None
+    snippet: str = ""
+
+
+STAGES = {"waiting": ("inbox", "staged"), "processed": ("archive",)}   # waiting: new, or sorted with facts not taken yet
+NOISE_GLOB = "*/*/noise/*.json.zst"                           # archive/<YYYY>/<MM>/noise/: sorted as noise
+
+
+class MessagesListOut(BaseModel):
+    stages: dict[str, int] = Field(default_factory=dict)      # waiting / processed / noise → messages
+    channels: dict[str, int] = Field(default_factory=dict)    # messages per channel (inside `stage` when given)
+    places: dict[str, int] = Field(default_factory=dict)      # Slack channel name → threads, inside `channel`
+    months: dict[str, int] = Field(default_factory=dict)      # YYYY-MM → messages, inside `channel` / `place`
+    messages: list[MessageRow] = Field(default_factory=list)  # with channel and month: that month's, newest first
+    total: int = 0                                            # messages in `messages`' selection before paging
+    next_offset: int | None = None
+
+
+_SLACK_HEAD = re.compile(r"^\[#([^\]]+)\] thread started")
+_SLACK_SRC = re.compile(r"^source: slack (\S+) /", re.M)
+
+
+def _place(channel: str, text: str) -> str | None:
+    """A Slack thread's channel name, from the heading its stored text starts with (or the channel id)."""
+    if channel != "slack":
+        return None
+    m = _SLACK_HEAD.match(text)
+    if m:
+        return "#" + m.group(1)
+    m = _SLACK_SRC.search(text)
+    return m.group(1) if m else None
+
+
+def _browse_snippet(text: str) -> str:
+    lines = [x for x in text.splitlines() if x.strip()]
+    if len(lines) > 1 and lines[0].startswith("["):         # a heading such as "[#channel] thread started …"
+        lines = lines[1:]
+    text = re.sub(r"^source: \S+ \S+ / \S+\s+", "", " ".join(" ".join(lines).split()))   # Slack's pointer line
+    return text[:160]
+
+
+def list_messages(user_id: str, channel: str | None = None, month: str | None = None, limit: int = 100,
+                  offset: int = 0, stage: str | None = None, place: str | None = None,
+                  context: str | None = None) -> MessagesListOut:
+    """Messages grouped for browsing: counts per stage (waiting to be processed / processed), per channel, per Slack
+    channel name (`places`) and per month; messages when a `place` or a `month` is given, newest first.
+    Read from the word index (no message file is opened); messages sorted as noise are not in it."""
+    c = ctx(user_id)
+    cp = c.cp
+    try:
+        scope = contexts.Scope(c.kp, None if context in (None, "all") else context)
+    except ValueError as e:
+        raise KbError("validation", str(e), "ids are in contexts") from None
+    if stage == "noise":
+        return _list_noise(cp, month, limit, offset, scope)
+    words = content_store.text_index(cp)
+    rows: dict[str, MessageRow] = {}
+    names_by_id: dict[str, str] = {}                          # Slack channel id → "#name"
+    for h in words.search(None, limit=BROWSE_MAX, **scope.filters()):      # newest first, in the context(s) shown
+        r = rows.get(h.source_id)
+        if r is None:
+            r = rows[h.source_id] = MessageRow(id=h.source_id, channel=h.channel, tier=h.tier,
+                                               received_at=h.received_at, snippet=_browse_snippet(h.text))
+        if r.place is None or h.chunk_id.endswith(":0"):      # the first passage carries the thread's heading
+            r.place = _place(h.channel, h.text) or r.place
+            head, src = _SLACK_HEAD.match(h.text), _SLACK_SRC.search(h.text)
+            if head and src:
+                names_by_id[src.group(1)] = "#" + head.group(1)
+        if h.chunk_id.endswith(":0"):
+            r.snippet = _browse_snippet(h.text)
+    for r in rows.values():                                   # a thread stored without the heading: the id's name
+        if r.place in names_by_id:
+            r.place = names_by_id[r.place]
+    out = MessagesListOut()
+    for name, tiers in STAGES.items():
+        out.stages[name] = sum(r.tier in tiers for r in rows.values())
+    out.stages["noise"] = _list_noise(cp, None, 0, 0, scope).stages["noise"]
+    staged = [r for r in rows.values() if not stage or r.tier in STAGES[stage]]
+    for r in staged:
+        out.channels[r.channel] = out.channels.get(r.channel, 0) + 1
+    picked = [r for r in staged if not channel or r.channel == channel]
+    if channel:
+        for r in picked:
+            if r.place:
+                out.places[r.place] = out.places.get(r.place, 0) + 1
+        out.places = dict(sorted(out.places.items(), key=lambda kv: (-kv[1], kv[0])))
+    if place:
+        picked = [r for r in picked if r.place == place]
+    for r in picked:
+        m = r.received_at.strftime("%Y-%m") if r.received_at else "unknown"
+        out.months[m] = out.months.get(m, 0) + 1
+    out.months = dict(sorted(out.months.items(), reverse=True))
+    if month or place:
+        if month:
+            picked = [r for r in picked if (r.received_at.strftime("%Y-%m") if r.received_at else "unknown") == month]
+        out.total = len(picked)
+        out.messages = picked[offset:offset + limit]
+        out.next_offset = offset + limit if offset + limit < len(picked) else None
+    return out
+
+
+def _list_noise(cp, month: str | None, limit: int, offset: int, scope=None) -> MessagesListOut:
+    """Noise is not in the word index: months come from the archive folders, a month's messages from their files
+    (read only when the view is narrowed to a context, to know where each came from)."""
+    paths = sorted(cp.archive.glob(NOISE_GLOB), reverse=True) if cp.archive.exists() else []
+    if scope is not None and scope.narrows:
+        paths = [p for p in paths if scope.source_ok((s_ := src_mod.read_file(p)).account, s_.context)]
+    out = MessagesListOut(stages={"noise": len(paths)})
+    for p in paths:
+        m = f"{p.parent.parent.parent.name}-{p.parent.parent.name}"
+        out.months[m] = out.months.get(m, 0) + 1
+    out.channels = {"noise": len(paths)} if paths else {}
+    if month:
+        rows = [src_mod.read_file(p) for p in paths if f"{p.parent.parent.parent.name}-{p.parent.parent.name}" == month]
+        rows.sort(key=lambda s: (timeutil.to_utc(s.received_at), s.id), reverse=True)
+        out.total = len(rows)
+        out.messages = [MessageRow(id=s.id, channel=s.channel, tier=s.tier, received_at=s.received_at,
+                                   snippet=_browse_snippet(s.text)) for s in rows[offset:offset + limit]]
+        out.next_offset = offset + limit if offset + limit < len(rows) else None
+    return out
+
+
+# ---------------------------------------------------------------- not_noise (the owner corrects the sorting)
+class NotNoiseOut(BaseModel):
+    id: str
+    tier: str
+    tasks: list[str] = Field(default_factory=list)            # the fact-finding task(s) now waiting for the AI app
+    note: str = ""
+
+
+def not_noise(user_id: str, id: str, reason: str | None = None) -> NotNoiseOut:
+    """The owner says a message sorted as noise is worth remembering: it moves to sorted (staged), enters search,
+    and a fact-finding task waits for the AI app — the path a kept message takes after sorting."""
+    from kb.content.store import ContentCommitSet, commit_content
+    from kb.extract import extract
+    from kb.schema.models import Classification
+    c = ctx(user_id)
+    try:
+        s = src_mod.load(c.cp, id)
+    except KeyError:
+        raise not_found(f"message {id}") from None
+    if not s.noise:
+        raise KbError("conflict", "this message is not sorted as noise", "only noise messages can be changed this way")
+    old = s.classification
+    cl = Classification(relevant=True, kind="fact" if not old or old.kind == "noise" else old.kind,
+                        domain=old.domain if old else "personal", mentions=old.mentions if old else [],
+                        priority=old.priority if old else "normal", prompt_version="owner", model="owner",
+                        executor="owner")
+    kept = s.model_copy(update={"noise": False, "tier": "staged", "classification": cl})
+    with trace.step("content", "the owner says this message is not noise", source_id=id, reason=reason) as st:
+        commit_content(ContentCommitSet(user_id=user_id, reason=f"owner: not noise{f' ({reason})' if reason else ''}",
+                                        by="user", sources_put=[kept]), embedder=embedder())
+        tasks = extract.create_tasks(user_id, [src_mod.load(c.cp, id)])
+        st["summary"] = f"moved to sorted; {len(tasks)} fact-finding task(s) waiting"
+    return NotNoiseOut(id=id, tier="staged", tasks=[t.id for t in tasks],
+                       note="Its facts will be found by your AI app with the other waiting work.")
 
 
 # ---------------------------------------------------------------- search_messages
@@ -198,6 +366,7 @@ class SourceOut(BaseModel):
     mentions: list[MentionOut] = Field(default_factory=list)
     thread: list[str] = Field(default_factory=list)           # ids of the messages in the same thread, in order
     extraction_ids: list[str] = Field(default_factory=list)
+    account: str | None = None                                # the account it came through (e.g. slack:acme.slack.com)
 
 
 def _removal(c, source_id: str):
@@ -223,7 +392,7 @@ def get_source(user_id: str, id: str) -> SourceOut:
         if gone:                                    # removed by the owner (Phase 13): say so, and how to undo
             raise KbError("not_found", f"this message was removed on {gone.created_at:%Y-%m-%d}",
                           f"undo_proposal {gone.id} brings it back") from None
-        raise not_found(f"message {id}", "search_messages returns message ids") from None
+        raise not_found(f"message {id}", "ask_memory's passages carry message ids") from None
     ms = []
     for m in s.mentions:
         try:
@@ -235,7 +404,8 @@ def get_source(user_id: str, id: str) -> SourceOut:
                      ingested_at=s.ingested_at, reference_time=s.reference_time, context_ref=s.context_ref,
                      external_id=s.external_id, author=s.author, participants=s.participants, text=s.text,
                      classification=s.classification, noise=s.noise, disputed=s.disputed, mentions=ms,
-                     thread=src_mod.thread(c.cp, s.channel, s.context_ref), extraction_ids=s.extraction_ids)
+                     thread=src_mod.thread(c.cp, s.channel, s.context_ref), extraction_ids=s.extraction_ids,
+                     account=s.account)
 
 
 # ---------------------------------------------------------------- ingest_status

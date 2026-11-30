@@ -59,7 +59,7 @@ def _ref(o, side) -> str | None:
 def apply(user_id: str, text: str, checked: ch.Checked, answer=None, node_id: str | None = None) -> CorrectOut:
     if checked.errors:
         raise KbError("validation", "correction refused: " + "; ".join(checked.errors[:10]),
-                      "fix the operations (correction_schema) and call correct again")
+                      "fix the operations (see the correct tool's description) and call correct again")
     if checked.ask_owner:
         return CorrectOut(status="ask_owner", question=checked.ask_owner, notes=checked.notes)
     c = ctx(user_id)

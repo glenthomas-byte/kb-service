@@ -62,7 +62,7 @@ def resolve(user_id: str, p: Proposal) -> tuple[Proposal, list[dict]]:
     pairs: list[dict] = []
     alias_min, vec_min = _cfg("alias_match_min", 0.92), _cfg("vector_candidate_min", 0.80)
     emb = None
-    here = contexts.message_context(c.cp, contexts.load(c.kp), p.source_ids)
+    here = contexts.message_wall(c.cp, contexts.load(c.kp), p.source_ids)
     allow = contexts.matcher(c.kp, here, c.split)
     for pe in p.entities:
         if pe.resolution.decision == "match" and pe.resolution.matched_id and here is not None:

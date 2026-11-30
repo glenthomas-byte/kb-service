@@ -53,9 +53,6 @@ class KnowledgePaths:
         d = self.type_dir(type_) / id_[-2:] if sharded else self.type_dir(type_)
         return d / f"{id_}.json"
 
-    def sidecar_path(self, type_: str, id_: str, sharded: bool = False) -> Path:
-        return self.node_path(type_, id_, sharded).with_suffix(".md")
-
     def links_path(self, type_: str, id_: str, sharded: bool = False) -> Path:
         return self.node_path(type_, id_, sharded).with_name(f"{id_}.links.jsonl")
 

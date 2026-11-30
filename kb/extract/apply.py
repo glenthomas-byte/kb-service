@@ -171,12 +171,12 @@ def _apply_proposal(user_id: str, kp: KnowledgePaths, p: Proposal, schema: regis
     split = c.split
     decided = _decided_pairs(kp)
     cx = contexts.load(kp)
-    here = contexts.message_context(c.cp, cx, p.source_ids)          # D-044: new entries join this context
+    here = contexts.message_wall(c.cp, cx, p.source_ids)             # D-044/D-056: new entries join this wall
     for pe in p.entities:
         d = pe.resolution.decision
         if d == "merge_candidate":
             raise KbError("conflict", f"entity {pe.name!r} ({pe.ref}) may be a duplicate",
-                          "resolve it with merge() or reject_merge() first, or edit the proposal")
+                          "resolve it with correct (same / not_same) first, or edit the proposal")
         if d == "new":
             t = registry.normalize_type(pe.type, schema)
             if t not in schema.entity_types:

@@ -8,7 +8,7 @@ from kb.store.commit import commit
 from kb.store.layout import KnowledgePaths
 from kb.store.rebuild import rebuild
 from tests.conftest import cs, ent
-from tests.e2e.conftest import mcp_session
+from tests.e2e.conftest import mcp_session, rest_tool
 from tests.e2e.test_phase3 import _snapshot
 
 
@@ -28,7 +28,9 @@ def R(entities=(), links=(), invalidations=()):
 
 
 async def _note(s, text):
-    cap = (await s.call_tool("capture", {"text": text})).structured_content
+    cap = (await s.call_tool("store", {"kind": "message", "items": [{"text": text, "priority": "high"}]})
+           ).structured_content
+    cap["source_id"] = cap["items"][0]["source_id"]
     t = cap["tasks"][0]
     sub = (await s.call_tool("submit_task", {"task_id": t["id"], "result": {"items": [{
         "source_id": cap["source_id"], "relevant": True, "kind": "fact", "domain": "family", "mentions": [],
@@ -92,8 +94,8 @@ def test_phase4_end_to_end(server):
         out["pending3"] = [*(await s.call_tool("pending", {})).structured_content["proposals"],
                          *(await s.call_tool("unconfirmed", {})).structured_content["proposals"]]
         # 4. propose_facts after a search
-        hit = (await s.call_tool("search_messages", {"query": "Devi from work"})).structured_content["results"][0]
-        out["propose"] = (await s.call_tool("propose_facts", {"id": hit["source_id"], "result": R(
+        hit = (rest_tool(rest, "search_messages", {"query": "Devi from work"})).structured_content["results"][0]
+        out["propose"] = (rest_tool(rest, "propose_facts", {"id": hit["source_id"], "result": R(
             [E("n1", "Devi's team", "group")], [L(cand["Dev Patel"], "member_of", "n1", "Devi from work")])})).structured_content
         return out
     o = anyio.run(mcp_session, url, flow)
@@ -113,7 +115,7 @@ def test_phase4_end_to_end(server):
 
     # every step traced over MCP
     kinds = {t["kind"] for t in rest.get("/api/traces", params={"limit": 100}).json()}
-    assert {"capture", "submit_task", "undo_proposal", "propose_facts", "confirm"} <= kinds
+    assert {"store", "submit_task", "undo_proposal", "propose_facts", "confirm"} <= kinds
 
     # rebuild leaves knowledge and content equal
     k_before, c_before = snapshot_knowledge("u1"), _snapshot("u1")

@@ -160,7 +160,7 @@ function ChangeItem({ p, summary }) {
   )
 }
 
-function ItemDetail({ id, item, onDone }) {
+export function ItemDetail({ id, item, onDone }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [busy, run] = useAction()
@@ -199,7 +199,7 @@ function ItemDetail({ id, item, onDone }) {
 }
 
 // ---------------------------------------------------------------- a claims group
-function ClaimsDetail({ group, onDone }) {
+export function ClaimsDetail({ group, onDone }) {
   const [busy, run] = useAction()
   const [reason, setReason] = useState('')
   const [sources, setSources] = useState(null)

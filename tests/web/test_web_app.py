@@ -36,6 +36,8 @@ def _match(e):
 def site(api, user, emb):
     """A small memory — a possible duplicate, a thread with two unconfirmed claims, a recorded answer — and the
     real app serving the built web pages on a free port."""
+    from kb.api import ratelimit
+    ratelimit.reset()                     # each test starts with a fresh one-minute window (all come from 127.0.0.1)
     e = {"dev": ent("person", "Dev Patel", aliases=["Dev"]), "theo": ent("person", "Theo Brooks"),
          "acme": ent("organization", "Acme"), "league": ent("group", "Tuesday league")}
     commit(cs(user, entities_upsert=list(e.values()),
@@ -102,6 +104,7 @@ def test_clear_what_waits(site, page):
     pg = page
     pg.goto(site["url"] + "/#/review")
     pg.wait_for_selector("[data-testid=review-items] a")
+    pg.wait_for_function("() => document.querySelector('[data-testid=nav-review]').innerText.trim().endsWith('3')")
     assert pg.inner_text("[data-testid=nav-review]").split()[-1] == "3"             # 1 item + 2 claims
     pg.locator("[data-testid=review-items] a").first.click()
     pg.click("[data-testid=not-same]")
@@ -154,7 +157,7 @@ def test_follow_a_citation_and_see_requests_live(site, page):
 
 def test_every_page_loads_without_errors(site, page):
     pg = page
-    for path, ready in [("home", "[data-testid=request-list]"), ("review", "[data-testid=review-items]"), ("memory", "[data-testid=node-list]"),
+    for path, ready in [("homeplus", "[data-testid=tree]"), ("home", "[data-testid=request-list]"), ("review", "[data-testid=review-items]"), ("memory", "[data-testid=node-list]"),
                         ("timeline", "main"), ("messages", "[data-testid=note]"), ("answers", "[data-testid=answer-list]"),
                         ("activity", "[data-testid=trace-list]"), ("status", "[data-testid=count-facts]")]:
         pg.goto(site["url"] + f"/#/{path}")
@@ -162,7 +165,7 @@ def test_every_page_loads_without_errors(site, page):
         pg.wait_for_timeout(300)
         assert pg.evaluate("document.documentElement.scrollWidth") <= 1300, path
     pg.set_viewport_size({"width": 390, "height": 800})
-    for path in ["home", "review", "memory", "messages", "answers", "status"]:
+    for path in ["homeplus", "home", "review", "memory", "messages", "answers", "status"]:
         pg.goto(site["url"] + f"/#/{path}")
         pg.wait_for_timeout(600)
         assert pg.evaluate("document.documentElement.scrollWidth") <= 390, path
@@ -201,9 +204,9 @@ def test_operators_page(site, page):
 
 
 def test_home_shows_incoming_data_then_requests_and_how_one_was_searched(site, page):
-    """D-047: the start page — the stages messages move through, then every question; one opens its search flow."""
+    """D-047: the Home page — the stages messages move through, then every question; one opens its search flow."""
     pg = page
-    pg.goto(site["url"] + "/")
+    pg.goto(site["url"] + "/#/home")
     pg.wait_for_selector("[data-testid=stages]")
     assert pg.inner_text("[data-testid=stage-arrived-count]") == "3"             # three messages came in
     assert pg.inner_text("[data-testid=stage-you-count]") == "3"                 # 1 to decide, 2 unconfirmed
@@ -229,7 +232,7 @@ def test_pick_another_user(site, page, emb):
     from kb.store.users import init_user
     init_user("u2", embedder=emb)
     pg = page
-    pg.goto(site["url"] + "/")
+    pg.goto(site["url"] + "/#/home")
     pg.wait_for_selector("select[data-testid=user]")
     assert pg.inner_text("[data-testid=stage-memory-count]") == "4"
     pg.select_option("select[data-testid=user]", "u2")
@@ -238,4 +241,181 @@ def test_pick_another_user(site, page, emb):
     pg.reload()                                                               # kept in this browser
     pg.wait_for_selector("[data-testid=stages]")
     assert pg.input_value("select[data-testid=user]") == "u2"
+    assert pg.errors == []
+
+
+def test_home_plus_tree_opens_an_entry_a_message_and_an_answer(site, page):
+    """Home+ is the start page: a tree on the left (Content, Knowledge, Answers); a picked item opens raw on the right."""
+    pg, dev = page, site["e"]["dev"]
+    calls = []
+    pg.on("request", lambda r: calls.append(r.url) if "/api/" in r.url else None)
+    pg.goto(site["url"] + "/")
+    pg.wait_for_selector("[data-testid=homeplus]")
+    assert "bg-secondary" in pg.get_attribute("[data-testid=nav-homeplus]", "class")
+    pg.click("[data-testid=tree-knowledge]")
+    pg.click("[data-testid='tree-group:People and teams']")
+    pg.click("[data-testid='tree-type:person']")
+    pg.click(f"[data-testid='tree-entry:{dev.id}']")
+    pg.wait_for_selector("[data-testid=raw-title]:has-text('Dev Patel')")
+    assert pg.evaluate("location.hash") == f"#/homeplus/entry/{dev.id}"
+    assert "Acme" in pg.inner_text("[data-testid='rel-Works at']")              # the person display
+    assert pg.query_selector("[data-testid='rel-Works at'] [data-testid=card-Acme]")   # linked entries as cards
+    assert "Where does Dev work?" in pg.inner_text("[data-testid=asked]")         # the question that used it
+    acme = site["e"]["acme"]
+    pg.click("[data-testid='rel-Works at'] [data-testid=card-Acme]")               # a card opens its entry …
+    pg.wait_for_selector("[data-testid=raw-title]:has-text('Acme')")
+    pg.wait_for_selector(f"[data-testid='tree-entry:{acme.id}'].bg-secondary")    # … and the tree shows where it is
+    pg.go_back()
+    pg.wait_for_selector("[data-testid=raw-title]:has-text('Dev Patel')")
+    pg.click("[data-testid=view-readable]")
+    assert "works_at → Acme" in pg.inner_text("[data-testid=raw-body]")
+    pg.click("[data-testid=view-json]")
+    assert '"name": "Dev Patel"' in pg.inner_text("[data-testid=raw-body]")
+    pg.click("[data-testid=tree-content]")
+    assert pg.inner_text("[data-testid='tree-stage:waiting']").split()[-1] == "0"     # all three are processed
+    pg.click("[data-testid='tree-stage:processed']")
+    pg.click("[data-testid='tree-channel:processed:slack']")
+    pg.click("[data-testid=tree] [data-testid^='tree-month:processed:slack:']")
+    pg.click("[data-testid=tree] [data-testid^='tree-msg:'] >> nth=0")
+    pg.wait_for_selector("[data-testid=display-message]")
+    pg.click("[data-testid=tree-waiting]")                               # waiting for you: a decision, two claims
+    pg.click("[data-testid='tree-w:decide']")
+    pg.click("[data-testid=tree] [data-testid^='tree-item:'] >> nth=0")
+    pg.wait_for_selector("[data-testid=review-detail]")
+    pg.click("[data-testid='tree-w:claims']")
+    pg.click("[data-testid=tree] [data-testid^='tree-claims:'] >> nth=0")
+    pg.wait_for_selector("[data-testid=claim-confirm]")
+    pg.click("[data-testid=tree-answers]")
+    pg.click(f"[data-testid='tree-answer:{site['answer']}']")
+    pg.wait_for_selector("[data-testid=raw-title]:has-text('Where does Dev work?')")
+    assert "Acme." in pg.inner_text("[data-testid=raw-body]")
+    box = pg.query_selector("[data-testid=tree]").bounding_box()            # drag the edge: the tree gets wider
+    handle = pg.query_selector("[data-testid=resize]").bounding_box()
+    pg.mouse.move(handle["x"] + 4, handle["y"] + handle["height"] / 2)
+    pg.mouse.down()
+    pg.mouse.move(handle["x"] + 104, handle["y"] + handle["height"] / 2, steps=5)
+    pg.mouse.up()
+    assert pg.query_selector("[data-testid=tree]").bounding_box()["width"] > box["width"] + 80
+    pg.wait_for_timeout(1500)
+    assert len(calls) < 60, len(calls)                                     # each opening loads once (no reload loop)
+    assert pg.errors == []
+
+
+def test_home_plus_shows_a_slack_thread_with_its_channel(site, page):
+    """A Slack thread opens as a conversation with its channel, workspace, who started it and a link to Slack."""
+    from kb.connectors.slack import SlackMessage, SlackThread
+    from kb.services import connectors
+    connectors.ingest_slack("u1", "C42", "pricing", [SlackThread(thread_ts="1792092619.965289", messages=[
+        SlackMessage(ts="1792092619.965289", user_name="Dev Patel", text="Rail Company renewal is due in Nov."),
+        SlackMessage(ts="1792092624.882739", user_name="Ana Ruiz", text="on it!")])], "acme.slack.com")
+    months = site["api"].get("/api/messages", params={"channel": "slack"}).json()["months"]
+    rows = [m for mo in months for m in site["api"].get("/api/messages", params={
+        "channel": "slack", "month": mo}).json()["messages"]]
+    sid = next(m["id"] for m in rows if "renewal" in m["snippet"])
+    pg = page
+    pg.goto(site["url"] + f"/#/homeplus/message/{sid}")
+    pg.wait_for_selector("[data-testid=display-slack]")
+    assert pg.inner_text("[data-testid=slack-channel]") == "#pricing"
+    body = pg.inner_text("[data-testid=display-slack]")
+    assert "acme.slack.com" in body and "Dev Patel" in body and "on it!" in body
+    assert pg.get_attribute("text=Open in Slack", "href") == "https://acme.slack.com/archives/C42/p1792092619965289"
+    assert pg.errors == []
+
+
+def test_sources_page_and_stopping_a_sync(site, page):
+    """D-053: the Connectors tab — add a connector (everything by default), pause it; a running memsync shows on Home+ with a Stop button."""
+    pg = page
+    pg.goto(site["url"] + "/#/connectors")
+    pg.wait_for_selector("[data-testid=sync-status]")
+    pg.click("[data-testid=source-add]")
+    pg.fill("[data-testid=source-name]", "Work Slack")
+    pg.fill("[data-testid=source-workspace]", "acme.slack.com")
+    pg.fill("[data-testid=source-channels]", "#cdm_support, pricing")
+    assert "not connected" in pg.inner_text("[data-testid=server-access]")
+    pg.click("[data-testid=source-save]")
+    _toast(pg, "Connector added")
+    card = pg.inner_text("[data-testid='source-Work Slack']")
+    assert "#cdm_support, #pricing" in card and "everything" in card
+    pg.click("[data-testid='source-Work Slack'] [data-testid=source-pause]")
+    _toast(pg, "Paused")
+    pg.wait_for_selector("[data-testid='source-Work Slack'] >> text=paused")
+    _get_post = site["api"].post
+    run = _get_post("/api/sync", json={"action": "start", "by": "Claude Code"}).json()["state"]["run_id"]
+    pg.goto(site["url"] + "/#/homeplus")
+    pg.wait_for_selector("[data-testid=sync-banner]")
+    assert "memsync running in Claude Code" in pg.inner_text("[data-testid=sync-banner]")
+    pg.click("[data-testid=sync-stop]")
+    _toast(pg, "Stop requested")
+    r = _get_post("/api/store", json={"kind": "message", "sync_run": run, "items": [{"text": "x"}]})
+    assert r.status_code == 409
+    assert pg.errors == []
+
+
+def test_contexts_on_the_connectors_tab_and_home_plus(site, page):
+    """D-055: the owner adds a context and makes it private; a connector must have one; Home+ shows one context."""
+    pg = page
+    pg.goto(site["url"] + "/#/connectors")
+    pg.wait_for_selector("[data-testid=context-list]")
+    pg.fill("[data-testid=context-new-name]", "Divorce")
+    pg.click("[data-testid=context-add]")
+    _toast(pg, "Context added")
+    pg.click("[data-testid=context-divorce] [data-testid=context-private]")
+    _toast(pg, "Private")
+    pg.wait_for_selector("[data-testid=context-divorce] >> text=private")
+    pg.click("[data-testid=source-add]")
+    pg.fill("[data-testid=source-name]", "Work Slack")
+    pg.fill("[data-testid=source-workspace]", "acme.slack.com")
+    assert pg.is_disabled("[data-testid=source-save]")                    # two contexts now: one must be chosen
+    pg.select_option("[data-testid=source-context]", "personal")
+    pg.click("[data-testid=source-save]")
+    _toast(pg, "Connector added")
+    assert pg.inner_text("[data-testid='source-Work Slack'] [data-testid=source-context-badge]") == "Personal"
+    pg.goto(site["url"] + "/#/homeplus")
+    pg.wait_for_selector("[data-testid=context-pick]")
+    pg.click("[data-testid=tree-knowledge]")
+    pg.wait_for_selector("[data-testid='tree-group:People and teams']")   # everything but private: the people
+    pg.select_option("[data-testid=context-pick]", "divorce")
+    pg.click("[data-testid=tree-knowledge]") if not pg.query_selector("[data-testid='tree-knowledge'] + ul") else None
+    pg.wait_for_selector("[data-testid=tree] >> text=Nothing here yet.")  # nothing filed under it yet
+    assert not pg.query_selector("[data-testid='tree-group:People and teams']")
+    pg.reload()                                                          # the choice is kept in this browser
+    pg.wait_for_function("() => document.querySelector('[data-testid=context-pick]')?.value === 'divorce'")
+    assert pg.errors == []
+
+
+def test_compartments_and_routing_rules_on_the_connectors_tab(site, page):
+    """D-056: a private compartment under a context; a connector rule that files a lawyer's email there."""
+    pg = page
+    pg.goto(site["url"] + "/#/connectors")
+    pg.wait_for_selector("[data-testid=context-list]")
+    pg.click("[data-testid=context-personal] [data-testid=compartment-add]")
+    pg.fill("[data-testid=compartment-name]", "Divorce")
+    pg.click("[data-testid=compartment-save]")
+    _toast(pg, "Compartment added")
+    pg.wait_for_selector("[data-testid=context-divorce] >> text=compartment")
+    pg.click("[data-testid=context-divorce] [data-testid=context-private]")
+    _toast(pg, "Private")
+    pg.click("[data-testid=source-add]")
+    pg.select_option("[data-testid=source-type]", "gmail")
+    pg.fill("[data-testid=source-name]", "Personal Gmail")
+    pg.fill("[data-testid=source-account]", "glen@gmail.test")
+    pg.select_option("[data-testid=source-context]", "personal")
+    pg.click("[data-testid=source-save]")
+    _toast(pg, "Connector added")
+    card = "[data-testid='source-Personal Gmail']"
+    pg.click(f"{card} [data-testid=rule-add]")
+    pg.fill(f"{card} [data-testid=rule-from]", "@smithlaw.test")
+    pg.select_option(f"{card} [data-testid=rule-context]", "divorce")
+    pg.click(f"{card} [data-testid=rule-save]")
+    _toast(pg, "Rule added")
+    rule = pg.inner_text(f"{card} [data-testid=rule]")
+    assert "from: @smithlaw.test" in rule and "Personal › Divorce" in rule
+    sid = site["api"].get("/api/sources").json()["sources"][0]["id"]
+    out = site["api"].post("/api/store", json={"kind": "message", "account": "glen@gmail.test", "connector": sid, "items": [
+        {"source": "email", "id": "law1@x", "from": {"name": "Ann", "email": "ann@smithlaw.test"}, "subject": "Papers",
+         "when": "2026-11-02T10:00:00Z", "text": "Please sign."}]}).json()
+    assert out["routed"] == {"divorce": 1}
+    pg.goto(site["url"] + "/#/homeplus")
+    pg.wait_for_selector("[data-testid=context-pick] option[value=divorce]", state="attached")
+    assert "↳ Divorce (private)" in pg.inner_text("[data-testid=context-pick] option[value=divorce]")
     assert pg.errors == []

@@ -209,7 +209,7 @@ def _commit(kp: KnowledgePaths, cs: CommitSet, embedder: Embedder, fail_at: str 
     names_of = {eid: e.name for eid, e in work.items()}
     listed = None                                    # the entries index has every live entry's name (D-039 item 3)
     for eid, e in work.items():
-        for l in nodes.sidecar_links(e):
+        for l in nodes.page_links(e):
             other = l.to_id if l.from_id == eid else l.from_id
             if other not in names_of:
                 listed = entries_mod.read(kp) if listed is None else listed

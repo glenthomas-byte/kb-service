@@ -122,7 +122,8 @@ def test_the_service_publishes_a_prompt_to_work_through_waiting_tasks(server_url
         busy = (await s.get_prompt("process_waiting_work")).messages[0].content.text
         return listed, empty, busy
     listed, empty, busy = anyio.run(_session, server_url, go)
-    assert [p.name for p in listed] == ["process_waiting_work"] and listed[0].title == "Process waiting work"
+    assert [p.name for p in listed] == ["memstop", "memsync", "process_waiting_work"]
+    assert listed[2].title == "Process waiting work"
     assert "no tasks are waiting" in empty
     assert "Right now 2 tasks are waiting: 2 test.echo." in busy
     assert "next_tasks" in busy and "submit_task" in busy and "release_task" in busy and "{waiting}" not in busy
@@ -156,3 +157,84 @@ def test_every_reply_says_what_work_is_waiting(server_url, user, emb):
     assert busy.structured_content["matches"]                                   # the answer itself is unchanged
     assert "waiting_work" not in taken.structured_content                       # it says still_waiting itself
     assert queue.summary(user)["test.echo"] == {"waiting": 2, "claimed": 1}
+
+
+# ---------------------------------------------------------------- D-050: consolidated tools for AI apps
+def test_ai_apps_see_the_consolidated_tools(server_url):
+    """ask_memory, store and correct replace 18 tools over MCP; the web and REST keep them all."""
+    from kb.api.mcp_bridge import HIDDEN_FROM_AI
+
+    async def go(s):
+        return {t.name: t for t in (await s.list_tools()).tools}
+    tools = anyio.run(_session, server_url, go)
+    assert not HIDDEN_FROM_AI & set(tools)
+    assert {"ask_memory", "store", "correct", "record_answer", "find", "get_node", "timeline", "next_tasks"} <= set(tools)
+    assert tools["ask_memory"].input_schema["required"] == ["question"]
+    assert "mentions" in tools["ask_memory"].input_schema["properties"]["plan"]["properties"]
+    assert "works_at" in tools["ask_memory"].description
+    assert tools["store"].input_schema["required"] == ["kind", "items"]
+    assert "calendar_event: uid*" in tools["store"].description
+    assert "end_fact(link_id, ended, node_id)" in tools["correct"].description
+
+
+def test_ask_memory_sends_back_a_question_without_breakdown(server_url, emb, user):
+    """Owner 2026-11-27, option A: words only are saved and sent back asking for the breakdown; the answered call
+    replaces that first row, so Home shows the question once."""
+    from kb.services.requests import list_requests
+    _seed(emb)
+    q = "Where does Dev work?"
+
+    async def go(s):
+        bare = await s.call_tool("ask_memory", {"question": q})
+        rows_between = [r.question for r in list_requests(user).requests]
+        full = await s.call_tool("ask_memory", {"question": q, "plan": {
+            "mentions": [{"text": "Dev", "type": "person"}], "ask": {"what": "employer", "relation": "works_at"}}})
+        return bare, rows_between, full
+    bare, between, full = anyio.run(_session, server_url, go)
+    assert bare.is_error and "plan" in bare.content[0].text and "mentions" in bare.content[0].text
+    assert between == [q]                                        # saved on the first call
+    assert not full.is_error and full.structured_content["question"] == q
+    assert full.structured_content["things"] and full.structured_content["facts"]
+    assert [r.question for r in list_requests(user).requests] == [q]  # still one row
+
+
+def test_store_takes_every_kind(server_url, user):
+    async def go(s):
+        out = {}
+        out["note"] = await s.call_tool("store", {"kind": "message", "items": [
+            {"text": "Dev's daughter starts school in September.", "priority": "high"}]})
+        out["whatsapp"] = await s.call_tool("store", {"kind": "message", "account": "+15550100", "items": [
+            {"source": "whatsapp", "id": "w1", "from": "Ana", "text": "Book club moved to Thursday"}]})
+        out["email"] = await s.call_tool("store", {"kind": "message", "account": "glen@home.com", "items": [
+            {"source": "email", "id": "<m1@x>", "from": "dev@rail.co", "to": ["glen@home.com"], "subject": "Saturday",
+             "when": "2026-11-20T09:15:00Z", "text": "Still on for the game?"}]})
+        out["email_no_account"] = await s.call_tool("store", {"kind": "message", "items": [
+            {"source": "email", "id": "<m2@x>", "from": "dev@rail.co", "when": "2026-11-20T09:15:00Z", "text": "hi"}]})
+        out["calendar"] = await s.call_tool("store", {"kind": "calendar_event", "account": "primary", "items": [
+            {"uid": "e1", "title": "Book club", "start": "2026-12-03T19:00:00Z", "end": "2026-12-03T21:00:00Z"}]})
+        out["bad_calendar"] = await s.call_tool("store", {"kind": "calendar_event", "items": [{"uid": "e2"}]})
+        out["contact"] = await s.call_tool("store", {"kind": "contact", "items": [
+            {"name": "Ana Ruiz", "emails": ["ana@example.com"]}]})
+        out["again"] = await s.call_tool("store", {"kind": "message", "account": "+15550100", "items": [
+            {"source": "whatsapp", "id": "w1", "from": "Ana", "text": "Book club moved to Thursday"}]})
+        return out
+    o = anyio.run(_session, server_url, go)
+    note = o["note"].structured_content
+    assert note["stored"] == 1 and note["tasks"][0]["kind"] == "triage"        # a note just told: sorted now
+    assert o["whatsapp"].structured_content["stored"] == 1
+    assert o["again"].structured_content["duplicates"] == 1
+    em = o["email"].structured_content
+    assert em["stored"] == 1 and "email:glen@home.com" in em["cursors"]
+    assert o["email_no_account"].is_error and "account" in o["email_no_account"].content[0].text
+    assert o["calendar"].structured_content["events"] == 1
+    assert o["bad_calendar"].is_error and "start" in o["bad_calendar"].content[0].text
+    assert not o["contact"].is_error
+
+
+def test_correct_sends_back_words_without_changes(server_url, emb):
+    dev = _seed(emb)
+
+    async def go(s):
+        return await s.call_tool("correct", {"text": "Dev left Rail Company in June", "node_id": dev.id})
+    r = anyio.run(_session, server_url, go)
+    assert r.is_error and "changes" in r.content[0].text

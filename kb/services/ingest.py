@@ -67,10 +67,32 @@ def ingest(user_id: str, items: list[RawItem], interactive: bool = False, by: st
                     out.duplicates += 1
                     continue
                 account = contexts.item_account(it.account, it.context)
+                cx = contexts.load(c.kp)
+                filed = None                                   # D-056: a rule or the owner chose its context
+                if it.context and it.account:
+                    if not cx.get(it.context.strip().lower()):
+                        raise KbError("validation", f"no context called {it.context!r}",
+                                      "the owner's contexts: " + cx.menu())
+                    filed = cx.canonical(it.context.strip().lower())
                 try:
-                    here = contexts.context_for(c.kp, account) if account else None
+                    here = contexts.context_for(c.kp, account)
+                except contexts.NeedsContext as e:            # D-055: ask the owner, file nothing
+                    if not (it.context and account and not account.startswith(contexts.NAMED)):
+                        raise KbError("validation", str(e), f"ask the owner which context it belongs to — "
+                                      f"{e.menu} — then send it again with `context`") from None
+                    try:                                       # the owner said where: the account goes there
+                        here = contexts.change(c.kp, it.context.strip().lower(), accounts=[account]).id
+                    except ValueError as e2:
+                        raise KbError("validation", str(e2), "list them with contexts") from None
                 except ValueError as e:
-                    raise KbError("validation", str(e), "list them with contexts, or leave context out") from None
+                    raise KbError("validation", str(e), "list them with contexts") from None
+                if filed == here:
+                    filed = None                               # where its account files it anyway
+                elif filed:
+                    here = filed
+                here = contexts.load(c.kp).wall(here)          # people and things are matched within the wall
+                if not account:
+                    here = None                 # a note in the only context: matched against every one (D-046 item 2)
                 if here not in allow:
                     allow[here] = contexts.matcher(c.kp, here, split)
                 meta, n = mentions_mod.from_participants(c.kp, it.author, it.participants, split, allow[here])
@@ -81,7 +103,7 @@ def ingest(user_id: str, items: list[RawItem], interactive: bool = False, by: st
                            received_at=it.received_at or now, ingested_at=now, reference_time=it.reference_time,
                            context_ref=it.context_ref, author=it.author, participants=it.participants, text=it.text,
                            content_pointers=it.content_pointers, hash=h, external_id=it.external_id,
-                           account=account, mentions=meta + text)
+                           account=account, context=filed, mentions=meta + text)
                 new.append(s)
                 batch_hash[h] = s.id
                 if ext:

@@ -99,7 +99,8 @@ def merge(base: Schema, ext: Schema) -> MergedSchema:
                 base_attrs[a] = _check_attr_type(t, f"{name}.{a}")
             m.entity_types[name]["attributes"] = base_attrs
         else:
-            m.entity_types[name] = {"attributes": {a: _check_attr_type(t, f"{name}.{a}")
+            m.entity_types[name] = {"description": str(d.get("description") or ""),
+                                    "attributes": {a: _check_attr_type(t, f"{name}.{a}")
                                                    for a, t in (d.get("attributes") or {}).items()}}
     for name, d in ext.link_types.items():
         if name in m.link_types:          # the same name in the base (e.g. added there later): the owner's kinds of

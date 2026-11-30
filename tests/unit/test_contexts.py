@@ -1,6 +1,7 @@
-"""Contexts (D-044): personal and each job kept apart in one memory — decided by the account a message came through;
-matching and duplicate checks stay within a context; contacts split by email domain; questions narrowed or not;
-archived contexts left out; entries in two contexts linked, never merged."""
+"""Contexts (D-044, D-055): personal and each job kept apart in one memory — the owner makes them, the account a
+message came through decides, and anything unclear is sent back to ask; matching and duplicate checks stay within a
+context; contacts split by email domain; questions narrowed or not; archived and private contexts left out; entries
+in two contexts linked, never merged."""
 import pytest
 from typer.testing import CliRunner
 
@@ -32,6 +33,8 @@ def world(user, emb):
     e = {"dev": ent("person", "Dev Patel", aliases=["Dev"], attributes={"email": "dev@home.test"}),
          "me": ent("person", "Glen Thomas", aliases=["me"])}
     commit(cs(user, entities_upsert=list(e.values())), embedder=emb)
+    svc.change_context(user, None, new=True, name="Acme", domains=["acme.test"])          # the owner's contexts
+    svc.change_context(user, "personal", accounts=["email:glen@gmail.com", "contacts:iphone", "calendar:home"])
     return e
 
 
@@ -43,24 +46,43 @@ def test_the_account_decides_the_context(user, world):
     kp = KnowledgePaths.for_user(user)
     work = ingest(user, [RawItem(channel="email", text="Budget review moved to Friday.", account=ACME)])
     home = ingest(user, [RawItem(channel="email", text="Dinner at Mum's on Sunday.", account="email:glen@gmail.com")])
-    note = ingest(user, [RawItem(text="Remember to renew the passport.")])
     filed = ingest(user, [RawItem(text="Acme pays expenses within 30 days.", context="acme")])
     cx = contexts.load(kp)
-    assert cx.get("acme").domains == ["acme.test"] and not cx.get("acme").confirmed       # a company address: a job
-    assert cx.of_source(_src(user, work.items[0].source_id).account) == "acme"
-    assert cx.of_source(_src(user, home.items[0].source_id).account) == "personal"        # a public mail service
-    assert _src(user, note.items[0].source_id).account is None
+    assert cx.of_source(_src(user, work.items[0].source_id).account) == "acme"            # its domain is listed
+    assert ACME in cx.get("acme").accounts                                                # and remembered
+    assert cx.of_source(_src(user, home.items[0].source_id).account) == "personal"
     assert _src(user, filed.items[0].source_id).account == "context:acme"
-    assert {t.account: t.context for t in svc.list_contexts(user).to_confirm} == \
-        {ACME: "acme", "email:glen@gmail.com": "personal"}
-    ingest(user, [RawItem(channel="email", text="Second address, same job.", account="email:g.thomas@acme.test")])
-    assert contexts.load(kp).of_source("email:g.thomas@acme.test") == "acme"              # its domain is listed
+    assert [x.id for x in cx.contexts] == ["personal", "acme"]                 # D-055: the memory makes none
+    with pytest.raises(KbError, match="which context does this belong to") as e:          # unclear: asked, not filed
+        ingest(user, [RawItem(text="Remember to renew the passport.")])
+    assert "personal (Personal)" in e.value.hint and "acme (Acme)" in e.value.hint
+    with pytest.raises(KbError, match="slack:globex.slack.com is not in any context"):
+        ingest(user, [RawItem(channel="slack", text="hi", account="slack:globex.slack.com")])
+    told = ingest(user, [RawItem(channel="slack", text="hi", account="slack:globex.slack.com", context="acme")])
+    assert contexts.load(kp).of_source(_src(user, told.items[0].source_id).account) == "acme"   # the owner said
     with pytest.raises(KbError, match="no context called 'globex'"):
         ingest(user, [RawItem(text="x", context="globex")])
-    svc.change_context(user, "acme", name="Acme", confirm=True, from_="2019", to="2021")
+    svc.change_context(user, "acme", name="Acme", from_="2019", to="2021")
     out = svc.list_contexts(user)
-    assert [t.account for t in out.to_confirm] == ["email:glen@gmail.com"]
+    assert out.to_confirm == []
     assert next(x for x in out.contexts if x.id == "acme").model_dump(by_alias=True)["from"] == "2019"
+
+
+def test_private_contexts_are_left_out_unless_named(user, world):
+    svc.change_context(user, None, new=True, name="Divorce")
+    svc.change_context(user, "divorce", private=True)
+    ingest(user, [RawItem(text="Mediation about the house is on Tuesday.", context="divorce"),
+                  RawItem(text="The house gutters need cleaning on Tuesday.", context="personal")])
+    found = lambda **kw: {r.snippet.replace("<b>", "").replace("</b>", "")[:9]
+                          for r in messages.search_messages(user, "house Tuesday", **kw).results}
+    assert found() == {"The house"}                                         # not in "everything"
+    assert found(context="divorce") == {"Mediation"}                        # only when named
+    with pytest.raises(KbError, match="cannot be private"):
+        svc.change_context(user, "personal", private=True)
+    with pytest.raises(KbError, match="still holds"):
+        svc.change_context(user, "divorce", remove=True)
+    svc.change_context(user, None, new=True, name="Empty")
+    assert "empty" not in {x.id for x in svc.change_context(user, "empty", remove=True).contexts}
 
 
 def test_people_are_matched_within_the_context(user, world):
@@ -70,7 +92,7 @@ def test_people_are_matched_within_the_context(user, world):
                                  participants=[Participant(name="Glen Thomas")], account=ACME)])
     seen = {m.entity_id for m in _src(user, work.items[0].source_id).mentions}
     assert e["dev"].id not in seen and e["me"].id in seen         # personal Dev is not the Acme one; the owner is
-    note = ingest(user, [RawItem(text="Dev Patel is coming for dinner.")])
+    note = ingest(user, [RawItem(text="Dev Patel is coming for dinner.", context="personal")])
     assert e["dev"].id in {m.entity_id for m in _src(user, note.items[0].source_id).mentions}   # the owner's note
 
 
@@ -101,7 +123,6 @@ def test_new_entries_join_the_message_context_and_duplicates_stay_inside(user, w
 
 
 def test_contacts_split_by_email_domain(user, world):
-    svc.change_context(user, None, new=True, name="Acme", domains=["acme.test"])
     connectors.ingest_contacts(user, [structured.Contact(
         name="Ana Kim", emails=["ana@gmail.com", "ana.kim@acme.test"], phones=["555-0101"], organization="Acme",
         title="Engineer", birthday="1990-04-12")], account="iphone")
@@ -142,6 +163,7 @@ def test_questions_narrow_to_a_context_and_leave_archived_out(user, world):
     assert found(context="acme") == {"The Lisbon"}                          # unless asked about
     svc.change_context(user, "acme", archived=False)
 
+    svc.change_context(user, None, new=True, name="Acme Corp", accounts=["email:glen@acme-corp.test"])
     ingest(user, [RawItem(channel="email", text="Lisbon flights are booked.", account="email:glen@acme-corp.test")])
     assert found(context="acme") == {"The Lisbon"}
     svc.change_context(user, "acme-corp", join="acme")                     # the same job, another address
@@ -160,7 +182,6 @@ def test_contexts_command(user, world):
 
 def test_an_import_file_filed_under_a_context(user, world):
     from kb.connectors.file import folder
-    svc.change_context(user, None, new=True, name="Acme")
     folder(user).mkdir(parents=True, exist_ok=True)
     (folder(user) / "acme.vcf").write_text("BEGIN:VCARD\nVERSION:3.0\nFN:Ana Kim\nEND:VCARD\n")
     r = CliRunner().invoke(app, ["connectors", "run", user, "vcard", "--scope", "acme.vcf", "--context", "acme"])
@@ -183,7 +204,7 @@ def test_people_seen_only_in_a_moved_account_move_with_it(user, world):
     kp = KnowledgePaths.for_user(user)
     from kb.services import read
     person = lambda n: nodes.load_node(kp, read.find(user, n, "person").matches[0].id)
-    ingest(user, [RawItem(text="Sam Lee is coming to the barbecue.")])                 # also in the owner's note
+    ingest(user, [RawItem(text="Sam Lee is coming to the barbecue.", context="personal")])   # also in a note
     assert person("Priya Shah").context is None and person("Sam Lee").context is None
     svc.change_context(user, None, new=True, name="Consulting", accounts=[gmail])
     assert person("Priya Shah").context == "consulting"                     # only ever in that account
@@ -221,7 +242,7 @@ def test_the_conversation_remembers_a_context(user, world):
 def test_meetings_follow_the_context_they_came_from(user, world):
     """A person linked across contexts brings only the meetings of the contexts searched (D-046 item 10)."""
     from datetime import date
-    svc.change_context(user, None, new=True, name="Acme", domains=["acme.test"], accounts=["calendar:work"])
+    svc.change_context(user, "acme", accounts=["calendar:work"])
     connectors.ingest_contacts(user, [structured.Contact(name="Ana Kim", emails=["ana@gmail.com",
                                                                                  "ana.kim@acme.test"])],
                                account="iphone")
@@ -237,3 +258,19 @@ def test_meetings_follow_the_context_they_came_from(user, world):
     assert titles(retrieve(user, ana)) == ["Ana's birthday dinner", "Budget review"]
     assert titles(retrieve(user, {**ana, "constraints": {"context": "personal"}})) == ["Ana's birthday dinner"]
     assert titles(retrieve(user, {**ana, "constraints": {"context": "acme"}})) == ["Budget review"]
+
+
+def test_joining_contexts_flags_the_duplicates_the_split_made(user, world, emb):
+    """D-055 item 7: one job filed as two contexts; once joined, same-named entries go on the review list."""
+    svc.change_context(user, None, new=True, name="Acme Slack")
+    a = ent("person", "Ana Kim")
+    b = ent("person", "Ana Kim")
+    t1, t2 = ent("table", "main.sales.vw_orders"), ent("table", "vw_orders")
+    a.context, t1.context = "acme", "acme"
+    b.context, t2.context = "acme-slack", "acme-slack"
+    commit(cs(user, entities_upsert=[a, b, t1, t2]), embedder=emb)
+    out = svc.change_context(user, "acme-slack", join="acme")
+    assert [x.id for x in out.contexts] == ["personal", "acme"]
+    pend = review.pending(user, flags=["merge_candidate"]).proposals
+    assert len(pend) == 2 and all("after contexts were joined" in p.summary_line or p.kind == "merge" for p in pend)
+    assert svc.flag_duplicates(user, "acme") == 0                       # already on the list: not raised again

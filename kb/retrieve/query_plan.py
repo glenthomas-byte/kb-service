@@ -72,6 +72,11 @@ class QueryPlan(BaseModel):
     expansions: list[str] = Field(default_factory=list, description="alternative names or terms for key words")
 
 
+class Breakdown(QueryPlan):
+    """ask_memory's breakdown: the question itself is given separately (D-050)."""
+    question: str = Field("", description="not needed here: ask_memory's own `question` is used")
+
+
 # ---------------------------------------------------------------- strict JSON schema for the server's own LLM call
 _window = {"type": ["object", "null"], "additionalProperties": False, "required": ["from", "to"],
            "properties": {"from": {"type": ["string", "null"]}, "to": {"type": ["string", "null"]}}}

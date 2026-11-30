@@ -9,6 +9,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import SignInPage from '@/pages/SignInPage'
 import HomePage from '@/pages/HomePage'
+import HomePlusPage from '@/pages/HomePlusPage'
 import RequestPage from '@/pages/RequestPage'
 import { ActivityPage, TracePage } from '@/pages/ActivityPage'
 import { AnswerPage, AnswersPage } from '@/pages/AnswersPage'
@@ -17,12 +18,14 @@ import MemoryPage from '@/pages/MemoryPage'
 import MessagePage from '@/pages/MessagePage'
 import MessagesPage from '@/pages/MessagesPage'
 import ReviewPage from '@/pages/ReviewPage'
+import SourcesPage from '@/pages/SourcesPage'
 import TimelinePage from '@/pages/TimelinePage'
 import StatusPage from '@/pages/StatusPage'
 import OperatorsPage from '@/pages/OperatorsPage'
 
 // The pages (plan 11.1). `count` picks the header badge from the overview.
 const PAGES = [
+  { id: 'homeplus', label: 'Home+', Comp: HomePlusPage },
   { id: 'home',     label: 'Home', Comp: HomePage },
   { id: 'review',   label: 'To review', count: (o) => (o.waiting?.total || 0) + (o.unconfirmed_claims || 0),
     Comp: ReviewPage },
@@ -30,6 +33,7 @@ const PAGES = [
   { id: 'timeline', label: 'Timeline', Comp: TimelinePage },
   { id: 'messages', label: 'Messages', Comp: MessagesPage },
   { id: 'answers',  label: 'Answers', Comp: AnswersPage },
+  { id: 'connectors', label: 'Connectors', Comp: SourcesPage },
   { id: 'activity', label: 'Activity', Comp: ActivityPage },
   { id: 'status',   label: 'Status', count: (o) => Object.values(o.ai_tasks || {}).reduce(
     (n, by) => n + (by.waiting || 0), 0), countTitle: 'AI tasks waiting for your AI', Comp: StatusPage },
@@ -56,7 +60,7 @@ export default function App() {
       <div className="h-1 w-full bg-gradient-to-r from-fuchsia-500 via-amber-400 to-cyan-400" />
       <header className="border-b">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
-          <a href={href('home')} className="text-sm font-semibold tracking-tight">memory</a>
+          <a href={href('homeplus')} className="text-sm font-semibold tracking-tight">memory</a>
           {!needToken && (
             <nav className="flex flex-wrap gap-1" data-testid="nav">
               {pages.map((p) => {

@@ -54,6 +54,7 @@ class EmailMessage(Model):
     attachments: list[Attachment] = Field(default_factory=list, max_length=100)
 
     model_config = {**Model.model_config, "populate_by_name": True}
+    context: str | None = Field(None, max_length=40, description="filed under this context (a routing rule)")
 
 
 class Attendee(Participant):
@@ -129,7 +130,8 @@ def email_items(m: EmailMessage) -> list[RawItem]:
                 for a in m.attachments]
     return [RawItem(channel="email", text=text, received_at=m.date, reference_time=timeutil.to_utc(m.date).date()
                     .isoformat(), external_id=m.message_id, context_ref=m.thread_id or _thread_of(m.subject),
-                    author=m.sender, participants=[*m.to, *m.cc][:200], content_pointers=pointers)]
+                    author=m.sender, participants=[*m.to, *m.cc][:200], content_pointers=pointers,
+                    context=m.context)]
 
 
 # ---------------------------------------------------------------- calendar
@@ -313,7 +315,8 @@ def contact_proposal(user_id: str, k: Contact, sid: str):
     c = ctx(user_id)
     cx = contexts.load(c.kp)
     try:
-        home = cx.of_source(src_mod.load(c.cp, sid).account)
+        s_ = src_mod.load(c.cp, sid)
+        home = cx.wall(cx.of_message(s_.account, s_.context))
     except KeyError:
         home = cx.default
 

@@ -113,10 +113,11 @@ def _record(cp: ContentPaths, name: str, started, outcome: str, detail: str) -> 
 
 # ---------------------------------------------------------------- push and pull
 def with_account(items: list[RawItem], account: str | None) -> list[RawItem]:
-    """Items stamped with the account they came through (its context, D-044), unless they carry their own."""
+    """Items stamped with the account they came through (its context, D-044), unless they carry their own. An item a
+    routing rule filed under a context keeps that context and still gets the account (D-056)."""
     if not account:
         return items
-    return [it if it.account or it.context else it.model_copy(update={"account": account}) for it in items]
+    return [it if it.account else it.model_copy(update={"account": account}) for it in items]
 
 
 def push(user_id: str, key: str, items: list[RawItem], cursor: str | None, *, never_back: bool = True,

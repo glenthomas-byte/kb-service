@@ -29,7 +29,7 @@ HOW_TO = ("Answer from these items only. Lead with the direct answer, then one s
           "from others by common knowledge (lives in Boulder, Boulder is in Colorado), not stated: say so. Events: planned ones have not "
           "happened (past_plan = the date passed, not confirmed); schedules give next_dates. If a name is ambiguous, answer "
           "for each or ask which one. Then call record_answer(material_id, answer, cited, confidence). If nothing "
-          "fits, try retrieve again with wide=true. When `searched` names one context, say so in the answer. Keep "
+          "fits, ask again (ask_memory) with wide=true. When `searched` names one context, say so in the answer. Keep "
           "context_memory and pass it, unchanged, with the next question of this conversation.")
 
 
@@ -72,7 +72,7 @@ def save(user_id: str, m: Material) -> None:
 def load(user_id: str, material_id: str) -> Material:
     p = _dir(user_id) / f"{material_id}.json"
     if not p.exists():
-        raise not_found(f"material {material_id}", f"material is kept for {KEEP_DAYS} days; call retrieve again")
+        raise not_found(f"material {material_id}", f"material is kept for {KEEP_DAYS} days; ask again")
     return files.read_json(p, Material)
 
 
@@ -107,7 +107,8 @@ def _came_from(c, cx, resolved: list[Resolved], passages: list[Passage]) -> str 
     strong = [p for p in passages if p.score >= best / 2] if best > 0 else passages   # not the loose look-alikes
     for sid in dict.fromkeys(p.source_id for p in strong):
         try:
-            items.append(cx.of_source(src_mod.load(c.cp, sid).account))
+            s_ = src_mod.load(c.cp, sid)
+            items.append(cx.of_message(s_.account, s_.context))
         except (KeyError, OSError, ValueError):
             pass
     return conv.came_from(items)
@@ -133,7 +134,7 @@ def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool 
         plan, warnings = qp.normalize(raw_plan, c.schema)
     except Exception as e:
         raise KbError("validation", f"the breakdown does not fit the format: {str(e).splitlines()[0]}",
-                      "call query_schema for the format and examples") from None
+                      "see ask_memory's description for the format") from None
     if not plan.mentions and not plan.question.strip() and not plan.expansions:
         raise KbError("validation", "the breakdown names nothing and has no question text",
                       "put the question in `question` and the things it names in `mentions`")

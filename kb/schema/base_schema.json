@@ -3,12 +3,14 @@
   "entity_types": {
     "unclassified": {
       "reserved": true,
+      "description": "a thing mentioned whose kind is not known yet; held here until it is given a proper type",
       "attributes": {
         "suggested_type": "string",
         "notes": "string"
       }
     },
     "person": {
+      "description": "an individual human being: family, friends, colleagues, contacts",
       "attributes": {
         "job": "string",
         "handedness": "string",
@@ -19,12 +21,14 @@
       }
     },
     "organization": {
+      "description": "a company, institution, client, vendor or other formal body",
       "attributes": {
         "industry": "string",
         "website": "string"
       }
     },
     "place": {
+      "description": "a physical location: a home, office, venue, city or country",
       "attributes": {
         "address": "string",
         "city": "string",
@@ -32,6 +36,7 @@
       }
     },
     "event": {
+      "description": "something that happens at a time: a meeting, trip, party, deadline or milestone",
       "attributes": {
         "date": "partial_date",
         "end_date": "partial_date",
@@ -39,17 +44,20 @@
       }
     },
     "group": {
+      "description": "an informal or recurring set of people, such as a team, club, league or class",
       "attributes": {
         "schedule": "string"
       }
     },
     "document": {
+      "description": "a written or recorded item: a file, page, report, dashboard, notebook or spreadsheet",
       "attributes": {
         "uri": "string",
         "doc_type": "string"
       }
     },
     "table": {
+      "description": "a database table or view that stores data in rows",
       "attributes": {
         "database": "string",
         "schema": "string",
@@ -58,6 +66,7 @@
       }
     },
     "column": {
+      "description": "a single field in a database table or view",
       "attributes": {
         "data_type": "string",
         "nullable": "boolean",
@@ -65,6 +74,7 @@
       }
     },
     "metric": {
+      "description": "a measured or calculated number that is tracked, such as revenue, redemptions or lift",
       "attributes": {
         "definition": "string",
         "unit": "string",
@@ -72,6 +82,7 @@
       }
     },
     "business_rule": {
+      "description": "a rule or policy for how data or work must be handled, such as a definition, threshold or constraint",
       "attributes": {
         "statement": "string",
         "condition": "json",
@@ -79,12 +90,14 @@
       }
     },
     "process": {
+      "description": "a repeatable piece of work or pipeline, manual or automated, such as a job, DAG, delivery or report run",
       "attributes": {
         "schedule": "string",
         "owner": "string"
       }
     },
     "step": {
+      "description": "one stage within a process, done in order",
       "attributes": {
         "order": "integer",
         "sql_uri": "string"

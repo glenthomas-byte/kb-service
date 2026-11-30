@@ -14,9 +14,14 @@ router = APIRouter(prefix="/api/tasks", tags=["tasks"])
              openapi_extra=mcp(read_only=False, idempotent=False),
              summary="Take AI tasks waiting for you to do (your AI does the thinking; the server checks the result)")
 def next_tasks(kinds: list[str] | None = Body(None, embed=True, description="only these kinds, e.g. ['extract']"),
-               limit: int = Body(5, embed=True, ge=1, le=50), user: str = Depends(current_user)):
+               limit: int = Body(5, embed=True, ge=1, le=50),
+               sync_run: str | None = Body(None, embed=True, description="during a memsync: its run_id (refused "
+                                                                         "once the owner stops it)"),
+               user: str = Depends(current_user)):
     """Claims up to `limit` tasks, oldest first, for a limited time (lease). Do each one and call submit_task;
     call release_task for any you cannot do. `still_waiting` says how many remain."""
+    from kb.services import sources as sources_svc
+    sources_svc.check_run(user, sync_run)
     return tasks.next_tasks(user, kinds, limit)
 
 

@@ -40,6 +40,8 @@ class Context(BaseModel):
     from_: PartialDate | None = Field(None, alias="from")
     to: PartialDate | None = None
     archived: bool = False
+    private: bool = False                      # left out unless named: not in "all", not searched (D-055)
+    parent: str | None = None                  # a compartment of this wall (D-056; one level only)
     confirmed: bool = True                     # False: made for a new account, the owner has not said yet
     merged_into: str | None = None             # joined into another context; kept so old ids still resolve
 
@@ -66,6 +68,22 @@ class Contexts(BaseModel):
     def live(self) -> list[Context]:
         return [x for x in self.contexts if not x.merged_into]
 
+    def wall(self, cid: str | None) -> str:
+        """The wall (top-level context) a context belongs to: itself, or its parent for a compartment (D-056)."""
+        cid = self.canonical(cid)
+        x = self.get(cid)
+        return self.canonical(x.parent) if x and x.parent else cid
+
+    def compartments(self, wall: str) -> list[Context]:
+        w = self.canonical(wall)
+        return [x for x in self.live() if x.parent and self.canonical(x.parent) == w]
+
+    def of_message(self, account: str | None, context: str | None = None) -> str:
+        """The context a stored message is in: the one it was filed under (a rule, the owner), else its account's."""
+        if context and self.get(context):
+            return self.canonical(context)
+        return self.of_source(account)
+
     def for_account(self, account: str | None) -> str | None:
         """The live context of an account key; "context:<id>" names one directly (a note filed under it)."""
         if not account:
@@ -80,11 +98,13 @@ class Contexts(BaseModel):
         """The context a stored message is in now (no account, or one no longer listed → the default)."""
         return self.for_account(account) or self.default
 
-    def account_keys(self, cid: str) -> list[str]:
+    def account_keys(self, cid: str, with_private: bool = False) -> list[str]:
         """Every account value the word index holds for messages of this context (its own accounts, those of
-        contexts joined into it, "context:<id>" for each, and NO_ACCOUNT for the default)."""
+        contexts joined into it, "context:<id>" for each, and NO_ACCOUNT for the default). A wall includes its
+        compartments, the private ones only `with_private` (D-056)."""
         cid = self.canonical(cid)
-        ids = [x.id for x in self.contexts if self.canonical(x.id) == cid]
+        targets = {cid} | {x.id for x in self.compartments(cid) if with_private or not x.private}
+        ids = [x.id for x in self.contexts if self.canonical(x.id) in targets]
         out = [a for x in self.contexts if x.id in ids for a in x.accounts] + [NAMED + i for i in ids]
         return out + ([NO_ACCOUNT] if cid == self.default else [])
 
@@ -100,6 +120,23 @@ class Contexts(BaseModel):
 
     def archived(self) -> set[str]:
         return {x.id for x in self.live() if x.archived}
+
+    def private(self) -> set[str]:
+        return {x.id for x in self.live() if x.private}
+
+    def choosable(self) -> list[Context]:
+        """The contexts something new can be filed under: live and not archived."""
+        return [x for x in self.live() if not x.archived]
+
+    def label(self, cid: str) -> str:
+        x = self.get(self.canonical(cid))
+        if x is None:
+            return cid
+        return f"{self.get(self.canonical(x.parent)).name} › {x.name}" if x.parent and self.get(x.parent) else x.name
+
+    def menu(self) -> str:
+        """The contexts to choose from, for a question back to the owner."""
+        return ", ".join(f"{x.id} ({self.label(x.id)}{', private' if x.private else ''})" for x in self.choosable())
 
 
 def account_key(channel: str, account: str | None) -> str | None:
@@ -117,22 +154,29 @@ def item_account(account: str | None, context: str | None) -> str | None:
     return NAMED + context.strip().lower() if context and context.strip() else None
 
 
+def message_wall(cp, cx: Contexts, source_ids: list[str]) -> str | None:
+    """The wall of the message something was learned from (D-056: entries belong to walls)."""
+    here = message_context(cp, cx, source_ids)
+    return cx.wall(here) if here else None
+
+
 def message_context(cp, cx: Contexts, source_ids: list[str]) -> str | None:
     """The context of the message something was learned from; None when it has no account (the owner's own typed
     note, an answer, a correction: matched against every context, new entries in the default)."""
     from kb.content import sources as src_mod
     for sid in source_ids[:1]:
         try:
-            acct = src_mod.load(cp, sid).account
+            s = src_mod.load(cp, sid)
         except (KeyError, OSError, ValueError):
             return None
-        return cx.of_source(acct) if acct else None
+        return cx.of_message(s.account, s.context) if (s.account or s.context) else None
     return None
 
 
 def stored(cx: Contexts, cid: str | None) -> str | None:
-    """The value kept on an entry: none for the default context (as entries made before contexts)."""
-    cid = cx.canonical(cid)
+    """The value kept on an entry: its wall (D-056: people and things belong to walls); none for the default
+    context (as entries made before contexts)."""
+    cid = cx.wall(cid)
     return None if cid == cx.default else cid
 
 
@@ -176,43 +220,78 @@ def _slug(text: str, taken: set[str]) -> str:
 OWN_CONTEXT = {"slack"}        # channels whose new accounts are a job of their own (a Slack workspace)
 
 
+class NeedsContext(ValueError):
+    """Something new came in and it is not clear which context it belongs to (D-055): ask the owner."""
+
+    def __init__(self, what: str, menu: str):
+        super().__init__(f"which context does this belong to? {what}")
+        self.menu = menu
+
+
 def context_for(kp, key: str | None) -> str:
-    """The context for a message from this account key ("email:glen@acme.com"). No account (a note typed by the
-    owner) → the default. A first-seen account is placed by a rule and listed for the owner to confirm once:
-      - an email address on a listed domain → that context;
-      - an email address on a company domain → a new context of its own (a job), the domain listed under it;
-      - a Slack workspace → a new context of its own;
-      - anything else (a public mail address, a calendar, an import file, a Zoom account) → the default.
-    The owner then confirms, moves the account, or joins the new context into another."""
+    """The context for something new from this account key ("email:glen@acme.com"), or for a note (no key).
+    Contexts are the owner's (D-055): the memory never makes one. A known account → its context; an email address
+    on a domain the owner listed → that context (the account is added to it); with only one context to choose
+    from → that one (the account is added to it). Otherwise NeedsContext: the caller sends it back so the owner is
+    asked, and it comes again with `context`."""
     from kb.store import files
-    if not key:
-        return load(kp).default
-    key = key.strip().lower()
     cx = load(kp)
-    if (cid := cx.for_account(key)) is not None:
+    key = key.strip().lower() if key else None
+    if key and (cid := cx.for_account(key)) is not None:
         return cid
-    if key.startswith(NAMED):
+    if key and key.startswith(NAMED):
         raise ValueError(f"no context called {key[len(NAMED):]!r}")
+    choosable = cx.choosable()
+    _, _, account = (key or "").partition(":")
+    listed = cx.for_email(account) if key and "@" in account else None
+    if not listed and len(choosable) != 1:
+        raise NeedsContext(f"{key} is not in any context" if key else "it does not say", cx.menu())
+    if not key:
+        return choosable[0].id
     with files.UserLock(kp.root):
         cx = load(kp)                                      # again, under the lock
         if (cid := cx.for_account(key)) is not None:
             return cid
-        channel, _, account = key.partition(":")
-        dom = account.rsplit("@", 1)[1] if "@" in account else None
-        if dom and (cid := cx.for_email(account)):
-            target, why = cx.get(cid), f"its domain is listed under {cid}"
-        elif (dom and dom not in PUBLIC_MAIL) or (channel in OWN_CONTEXT and account):
-            target = Context(id=_slug(dom.split(".")[0] if dom else account.split(".")[0],
-                                      {x.id for x in cx.contexts}),
-                             name=dom or account, confirmed=False, domains=[dom] if dom else [])
-            cx.contexts.append(target)
-            why = f"new context {target.id}"
-        else:
-            target, why = cx.get(cx.default), "the default context"
+        target = cx.get(listed) if listed else cx.get(cx.choosable()[0].id)
         target.accounts.append(key)
-        cx.to_confirm.append(key)
-        _save(kp, cx, f"system: account {key} → {why}")
+        _save(kp, cx, f"system: account {key} → {target.id} "
+                      f"({'its domain is listed there' if listed else 'the only context'})")
     return target.id
+
+
+def view(kp, context: str | None):
+    """Which contexts a browsing view shows (Home+, D-055): one named context, or every one but the private ones
+    ("all" / none). Returns a test on a context id (none = the default)."""
+    cx = load(kp)
+    if context and context != "all":
+        if not cx.get(context.strip().lower()):
+            raise ValueError(f"no context called {context!r}")
+        want = cx.canonical(context.strip().lower())
+        if cx.get(want).parent:                             # a compartment: only what was filed under it
+            return lambda cid: cx.canonical(cid) == want
+        private = {x.id for x in cx.compartments(want) if x.private}
+        return lambda cid: cx.wall(cid) == want and cx.canonical(cid) not in private
+    hidden = cx.private()
+    return lambda cid: cx.canonical(cid) not in hidden and cx.wall(cid) not in hidden
+
+
+def entities_in(kp, keys: list[str] | None = None, not_keys: list[str] | None = None) -> set[str]:
+    """The entries involved in the messages indexed under these account values (or not under these)."""
+    from kb.content import store as content_store
+    from kb.content.layout import ContentPaths
+    words = content_store.text_index(ContentPaths.for_user(kp.root.parent.name))
+    hits = words.search(None, accounts=keys, not_accounts=not_keys, limit=max(words.count(), 1))
+    return {i for h in hits for i in (h.entity_ids or [])}
+
+
+def private_only(kp, cx: "Contexts", hidden: set[str]) -> set[str]:
+    """Entries known only from hidden private compartments (D-056 item 3, e.g. the lawyer in Divorce): they appear
+    in those compartments' messages and in no other message."""
+    private = [x.id for x in cx.live() if x.parent and x.private and x.id in hidden]
+    if not private:
+        return set()
+    keys = [a for p in private for a in cx.account_keys(p, with_private=True)]
+    return entities_in(kp, keys) - entities_in(kp, None, keys)
 
 
 class Scope:
@@ -225,10 +304,14 @@ class Scope:
         if context and not cx.get(context.strip().lower()):
             raise ValueError(f"no context called {context!r}")
         self.context = cx.canonical(context.strip().lower()) if context else None
-        self.hidden = set() if include_archived else cx.archived() - {self.context}
+        self.hidden = ((set() if include_archived else cx.archived()) | cx.private()) - {self.context}
+        if self.context and cx.get(self.context).parent:     # a compartment: its wall is not hidden around it
+            self.hidden.discard(cx.wall(self.context))
         self.accounts = cx.account_keys(self.context) if self.context else None
-        self.not_accounts = [a for h in sorted(self.hidden) for a in cx.account_keys(h)] or None
+        self.not_accounts = [a for h in sorted(self.hidden) for a in cx.account_keys(h, with_private=True)
+                             if not (self.context and a in (self.accounts or []))] or None
         self.me = {h.id for h in names.lookup(kp, "me", {"person"}, split)} if self.narrows else set()
+        self._kp, self._private_only = kp, None
 
     @property
     def narrows(self) -> bool:
@@ -237,15 +320,24 @@ class Scope:
     def entity_ok(self, e) -> bool:
         if not self.narrows or e.id in self.me:
             return True
-        k = entity_context(self.cx, e)
-        return (self.context is None or k == self.context) and k not in self.hidden
+        k = self.cx.wall(entity_context(self.cx, e))
+        if not ((self.context is None or k == self.cx.wall(self.context)) and k not in self.hidden):
+            return False
+        if self._private_only is None:
+            self._private_only = private_only(self._kp, self.cx, self.hidden)
+        return e.id not in self._private_only
 
-    def source_ok(self, account: str | None) -> bool:
-        """A message (or a meeting, call or schedule learned from one) by the account it came through."""
+    def source_ok(self, account: str | None, context: str | None = None) -> bool:
+        """A message (or a meeting, call or schedule learned from one): the context it was filed under, else the
+        account it came through. A wall covers its compartments except hidden ones (D-056)."""
         if not self.narrows:
             return True
-        k = self.cx.of_source(account)
-        return (self.context is None or k == self.context) and k not in self.hidden
+        k = self.cx.of_message(account, context)
+        if k in self.hidden or self.cx.wall(k) in self.hidden - {self.context}:
+            return False
+        if self.context is None:
+            return True
+        return k == self.context if self.cx.get(self.context).parent else self.cx.wall(k) == self.context
 
     def filters(self) -> dict:
         """Word-index filters for the messages in scope."""
@@ -255,7 +347,8 @@ class Scope:
 # ---------------------------------------------------------------- the owner's changes
 def change(kp, cid: str | None = None, *, new: bool = False, name: str | None = None, confirm: bool | None = None,
            archived: bool | None = None, accounts: list[str] = (), domains: list[str] = (), from_=None, to=None,
-           join: str | None = None) -> Context:
+           join: str | None = None, private: bool | None = None, remove: bool = False,
+           parent: str | None = None) -> Context:
     """Add a context (new=True) or change one: its name and dates, confirm it, archive it or bring it back, move
     accounts to it (an account is in one context only), list domains under it, or join it into another (its id
     then stands for that one: messages and entries follow without being rewritten)."""
@@ -267,6 +360,13 @@ def change(kp, cid: str | None = None, *, new: bool = False, name: str | None = 
             if cx.get(cid):
                 raise ValueError(f"there is already a context called {cid!r}")
             x = Context(id=cid, name=name or cid)
+            if parent:                                      # a compartment of a wall (D-056: one level only)
+                p = cx.get(parent.strip().lower())
+                if p is None or p.merged_into:
+                    raise ValueError(f"no context called {parent!r}")
+                if p.parent:
+                    raise ValueError(f"{p.name} is itself a compartment: compartments go one level deep")
+                x.parent = p.id
             cx.contexts.append(x)
         else:
             x = cx.get(cid)
@@ -292,6 +392,20 @@ def change(kp, cid: str | None = None, *, new: bool = False, name: str | None = 
             if archived and x.id == cx.default:
                 raise ValueError("the default context cannot be archived")
             x.archived, what = archived, [*what, "archived" if archived else "brought back"]
+        if private is not None:
+            if private and x.id == cx.default:
+                raise ValueError("the default context cannot be private")
+            x.private, what = private, [*what, "private" if private else "not private"]
+        if remove:
+            if x.id == cx.default or x.permanent:
+                raise ValueError("the default context cannot be removed")
+            if cx.compartments(x.id):
+                raise ValueError(f"{x.name} has compartments: remove or move them first")
+            if x.accounts or any(o.merged_into == x.id for o in cx.contexts) or _has_entries(kp, x.id):
+                raise ValueError(f"{x.name} still holds messages or entries: join it into another, or archive it")
+            cx.contexts = [o for o in cx.contexts if o.id != x.id]
+            _save(kp, cx, f"user: context {x.id} removed")
+            return x
         for a in accounts:
             a = a.strip().lower()
             if ":" not in a or a.startswith(NAMED):
@@ -319,6 +433,17 @@ def change(kp, cid: str | None = None, *, new: bool = False, name: str | None = 
             x.domains = []
         _save(kp, cx, f"user: context {x.id} {', '.join(what)}")
         return x
+
+
+def _has_entries(kp, cid: str) -> bool:
+    """Whether anything is filed under the context: an entry, or a message filed under it by name."""
+    from kb.content import store as content_store
+    from kb.content.layout import ContentPaths
+    from kb.store import entries
+    if any(r.get("context") == cid for r in entries.read(kp).values()):
+        return True
+    cp = ContentPaths.for_user(kp.root.parent.name)
+    return bool(content_store.text_index(cp).search(None, accounts=[NAMED + cid], limit=1))
 
 
 PUBLIC_MAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com",

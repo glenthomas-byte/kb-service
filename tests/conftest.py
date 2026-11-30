@@ -78,7 +78,9 @@ def api(user, emb, monkeypatch):
         return real_get(*keys, **kw)
     monkeypatch.setattr(config, "get", get)
     context.set_embedder(emb)
+    from kb.api import ratelimit
     from kb.api.app import create_app
+    ratelimit.reset()                     # every test starts with a fresh one-minute window (one shared caller key)
     return TestClient(create_app())
 
 

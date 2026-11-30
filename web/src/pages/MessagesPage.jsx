@@ -50,12 +50,21 @@ function Results({ query, entity }) {
 function Note() {
   const loadOverview = useKb((s) => s.loadOverview)
   const [text, setText] = useState('')
+  const [contexts, setContexts] = useState([])
+  const [context, setContext] = useState('')
+  useEffect(() => {
+    api.contexts().then((c) => {
+      const live = c.contexts.filter((x) => !x.archived)
+      setContexts(live)
+      if (live.length === 1) setContext(live[0].id)
+    }, () => null)
+  }, [])
   const [busy, setBusy] = useState(false)
   const save = async (e) => {
     e.preventDefault()
     setBusy(true)
     try {
-      const r = await api.capture({ text: text.trim() })
+      const r = await api.capture({ text: text.trim(), context: context || null })
       // the reply hands its sorting task to whoever typed the note; the web cannot do it, so give it back now
       await Promise.all((r.tasks || []).map((t) => api.releaseTask(t.id).catch(() => null)))
       toast.success(r.duplicate ? 'Already stored (the same note)' : 'Stored',
@@ -72,7 +81,18 @@ function Note() {
     <form onSubmit={save} className="space-y-2">
       <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} data-testid="note"
         placeholder="Write something to remember — e.g. Lunch with Priya; she starts at Globex in November." />
-      <Button type="submit" size="sm" disabled={!text.trim() || busy} data-testid="note-save">Store it</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {contexts.length > 1 && (
+          <select value={context} onChange={(e) => setContext(e.target.value)} data-testid="note-context"
+            title="Which part of your life it belongs to" className="h-8 rounded-md border bg-transparent px-2 text-sm">
+            <option value="" disabled>which context?</option>
+            {contexts.filter((c) => !c.parent).flatMap((w) => [w, ...contexts.filter((c) => c.parent === w.id)]).map((c) => (
+              <option key={c.id} value={c.id}>{c.parent ? '\u00a0\u00a0↳ ' : ''}{c.name}{c.private ? ' (private)' : ''}</option>))}
+          </select>
+        )}
+        <Button type="submit" size="sm" disabled={!text.trim() || busy || (contexts.length > 1 && !context)}
+          data-testid="note-save">Store it</Button>
+      </div>
     </form>
   )
 }

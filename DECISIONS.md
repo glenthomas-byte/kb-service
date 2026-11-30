@@ -813,3 +813,302 @@ done.
    - **The test compares fairly too:** besides the strict numbers it reports `*_agreement_loose`: names without
      "the" / bracket notes, and two-way links (related_to, knows, encountered) compared either way round — in the
      memory these are stored on both people already, so direction was never a difference in what is known.
+
+## D-050 — What AI apps see over MCP: consolidated tools
+
+**Status:** step 1 built 2026-11-27 (owner: "update and consolidate these as proposed"); the rest in review ·
+**Date:** 2026-11-27 · **Changes:** the MCP part of D-023
+
+D-023 published every REST endpoint as an MCP tool, 58 in all. In test 3 an AI app answered a question with `find`
+instead of `retrieve`, so the question never reached the web Home page. Reviewed with the owner 2026-11-25..27:
+fewer, job-shaped tools for AI apps; the web pages and REST keep every endpoint.
+
+Built (owner-approved):
+1. **ask_memory** replaces retrieve, ask, ask_structured, search, query_schema, search_messages over MCP: the
+   user's question plus its breakdown (format in the tool's description); runs retrieve and saves the question.
+   **Words only → sent back** with the format (owner: option A); that first call is saved for Home and replaced by
+   the answered call for the same question within 30 minutes, so Home shows it once.
+2. **store(kind, items, account)** replaces capture, ingest_batch, ingest_email, ingest_slack, ingest_calendar,
+   ingest_transcript, ingest_contacts, propose_facts. Kind set once per call: message (any source; email and
+   Slack keep their own paths and cursors), calendar_event, transcript, contact. A high-priority single note is
+   sorted at once, as capture did. Facts found only in messages come back as learn tasks from record_answer.
+3. **correct** replaces correction_schema, merge, split, reject_merge (it already has same / not_same / split);
+   the operations and their fields are in its description. **Words only → sent back** (the web always sends
+   changes; the `key=value` shorthand on an entry still works).
+
+Kept over MCP for now (not yet decided): timeline (a period question with no names gathers only the named people's
+or "me"'s events), find / get_node / get_source (the proposed look_up), review, settings and admin. Open: undo from
+chat; delete and same_person via AI apps or the web only.
+
+## D-051 — Entry pages are built when asked for, not stored as .md files
+
+**Status:** built 2026-11-28 (owner: "lets do that and remove the md files") · **Date:** 2026-11-28 ·
+**Changes:** plan 1.5 (the `<id>.md` sidecar), D-025 item 4
+
+Every save wrote `entities/<type>/<id>.md` next to the record, a readable copy for browsing the folder and for
+readable history. Nothing in the service read it: the web builds its entry page from the JSON, AI apps use
+get_node, and meaning search worked out the same text in memory. The page needs no AI (template code from the
+facts), so it is now built when asked for.
+1. **No .md is written.** `node_files` writes the record (and the links file when large) only. The 564 stored
+   copies were deleted (knowledge history commit "job: drop stored .md pages…"). `rebuild` deletes any left over
+   (`sidecars_removed`).
+2. **The page on request:** `nodes.page()` (names of linked entries looked up, at most 50 facts as before).
+   `GET /api/nodes/{id}/page` (`node_page`, web only: AI apps have get_node); the web entry page has a
+   "Readable page" section; `kb show-node --md` prints it.
+3. **Search unchanged:** the meaning vectors still embed the same page text (`vector_text`).
+4. **Lost:** readable diffs in `knowledge/.git` (JSON only now) and reading entries straight from the folder.
+
+Also 2026-11-28 (owner: "add a desc field to each entity in the schema files"): every entry type in
+`base_schema.json` has a `description` of what it is; an owner-approved new type keeps the description it was
+proposed with (`schema_propose` add_entity_type {name, description, attributes}). Shown by schema_get; not yet in
+the fact-finding instructions (that would change the extract prompt).
+
+## D-052 — Home+: the whole memory as a tree, the picked item on the right
+
+**Status:** built 2026-11-28 (owner: "add a new Home+ tab at the top and make it the default… a resizable panel on
+the left with a tree navigation… once they click on the entity, or content entry, then open the raw component on
+the right"; then custom displays, "Waiting for you", content by stage, a way to correct noise) · **Date:** 2026-11-28
+
+1. **Home+ is the start page** (`#/homeplus/<kind>/<id>`); Home stays as the next tab. The left panel is resizable
+   (width kept in this browser) and remembers which branches are open while the app is open.
+2. **The tree:** Waiting for you (decisions, unconfirmed claims by thread, new accounts to confirm) · Content
+   (Waiting to be processed / Processed → source → month → message; Noise → month → message) · Knowledge (groups
+   of types → type → entries, 200 at a time) · Answers.
+3. **The right side:** a display made for the kind — a Slack thread as a conversation (channel, workspace, who
+   started it, replies, people, a link to Slack), any other message, an entry laid out by type (its key details
+   first, relations phrased from its side, e.g. a table's Columns / Built from / Read by) — plus Readable and
+   Raw JSON. Decisions and claims open the Review page's own panels, so they are settled in place; a new account
+   is confirmed or moved to another context there.
+4. **Noise can be corrected:** "Not noise: find its facts" (`not_noise`) moves the message to sorted, puts it in
+   search and queues a fact-finding task for the AI app — the path a kept message takes after sorting; "Remove
+   it" uses delete_source (undoable).
+5. **New endpoints, web only** (hidden from AI apps): `list_messages` (by stage, channel, month; read from the
+   word index, noise from the archive folders), `not_noise`, `node_page`. `get_source` now returns `account`.
+6. Tests reset the per-minute rate limit at the start of each API and browser test (all share one caller key).
+
+## D-053 — Sources and /memsync: set up once, pull and process everything with one command
+
+**Status:** built 2026-11-30 (owner: "go ahead") ·
+**Date:** 2026-11-30 · **Changes:** how data comes in and gets processed (D-028, D-049); replaces the
+"scheduled session" and "work on every visit" ideas, which the owner turned down: they must not depend on one AI
+vendor, must not slow normal use, and an AI app is not connected at night.
+
+The owner (2026-11-30): "have the user set up and configure the tasks through an mcp call or UI… and all calls
+added to one mcp call, so after configured and the user types /memsync it would pull all configured connectors to
+exhaustion and after the pulls are done, it would also process all pulled data into entities… we could also add
+scheduled processes later, although the user would need to add auth details if it subsequently ran on the server."
+
+1. **Sources, kept in the memory.** The owner lists what to pull: Slack (workspace, channels), Gmail (account,
+   labels, skip rules), Calendar, and so on. Each source has its settings, where it left off, and **how far back to
+   start: everything by default**, changeable per source. Set up and changed on the web (a Sources page) or from
+   any AI app through an MCP call ("add #pricing to my memory sources"). Sources can be added, removed and paused.
+2. **Source types.** Built-in types for Slack, Gmail and Calendar, with their own settings forms and the handling
+   they already have (one stored message per Slack thread; email headers and Message-ID). A **general type** for
+   anything else: a name, what to read in plain words (e.g. "issues and comments in Jira project CDM"), its
+   settings and start date. No code is needed to add one: the AI app reads it with its own connection and stores
+   it as kind message with that source label (D-050). A general source used a lot can become a built-in type.
+3. **`/memsync`: one command, any AI app.** A prompt the memory publishes (like process_waiting_work): ask the
+   memory for the sources and where each left off → pull each until nothing new is left → process everything
+   pulled (sorting → facts and entries → duplicate checks) → end with a summary (pulled, kept, noise, new facts,
+   items to review). A source the app has no connection for is skipped and named in the summary. Stopping part-way
+   is safe: the next /memsync carries on from where it stopped.
+4. **Stopping: `/memstop` and a Stop button.** The memory keeps a stop flag per user, set by /memstop (from any
+   app or another window) or a Stop button on the web (shown while a sync runs). /memsync checks it after every
+   task and after every batch pulled, finishes what it holds and stops with a summary. While the flag is set the
+   memory hands out no more tasks and takes no more pulled messages for that run, so an app that ignores the
+   instruction cannot carry on. The next /memsync clears it. (In Claude Code, Esc also stops the running window.)
+5. **Server sign-in placeholders, empty.** Each source shows a "Server access" section — Slack bot token, Google
+   sign-in — marked "not needed yet: only for scheduled runs on the server". **Nothing is saved or used**: storing
+   sign-ins waits for the privacy work (encryption) and the VM.
+6. **Later, not now: schedules on the VM.** The same steps run on a timer by a worker on the VM with a local AI,
+   connecting like any AI app (D-048 owner note). Server-side pulling then needs a connector in code per source
+   plus its sign-in, built source by source.
+
+7. **The MCP connection stays as it is** (owner 2026-11-30): same address, same tools (ask_memory, store,
+   correct, next_tasks, submit_task…); nothing replaced or renamed. Added: the prompts `/memsync` and `/memstop`
+   beside process_waiting_work, and a few small tools behind them — sources (list / add / change / pause /
+   remove), stop (set the flag), sync status (running? stop requested?). /memsync does its work with the existing
+   store, next_tasks and submit_task.
+
+Settled while building (2026-11-30):
+- **Fields:** slack {workspace, channels[]} (names get a "#"); gmail {account, labels[] (empty: inbox), query,
+  skip[]}; calendar {account, calendars[] (empty: main)}; general {what, label}. Every source: name, start (all
+  or YYYY-MM-DD), paused, positions (written by the sync), last pulled, server access (placeholder).
+- **Files:** `knowledge/sources.json` (in the history, like contexts); `sync.json` beside it for the run state. A
+  run not finished after 12 hours no longer counts as running.
+- **Tools:** `sources`, `source_change`, `sync` (start / progress / finish / stop / status); `store` and
+  `next_tasks` take an optional `sync_run` and refuse it once the run is stopped or finished — calls without it
+  (the owner's other work) are never refused.
+- **Summary:** what the app reports at finish (pulled per source, skipped and why, tasks done, stopped) plus the
+  memory's own counts (tasks waiting at start and end); shown on the Sources page.
+- **Web:** a Connectors tab (owner's name for it; add / edit / pause / remove, the sync status, Stop); a running sync shows as a banner on
+  Home+ with a Stop button (checked every 15 s).
+
+## D-054 — Entry view: a card for every linked entry (first version, to iterate)
+
+**Status:** built 2026-11-30 as a first version (owner: "I need to see it — create an initial version and we can
+iterate") · **Date:** 2026-11-30
+
+On Home+ an entry shows: a header (type, context, the type's description, nicknames, summary, how many messages);
+**Needs your look** (open claims, possible duplicates about it — each opens its decision); Details; then one section
+per relation in the order that matters for its type (a table: Columns, Built from, Feeds, Read by, Written by,
+Owned by, Affected by…), each linked entry a **card** — name, type, its own summary, the one or two details that
+matter for its type (KEY in kb/services/entry_view.py), what is on the link (attributes, dates, unconfirmed) and
+how many messages it came from; six per section, then "show all"; columns as a table (short name, type,
+description). Then ended / withdrawn facts (folded), **From these messages** grouped by Slack channel or source
+(newest 60; five per group, then "show all"), and **Asked about it** (answers that used it). One web-only request,
+`node_view` (`/api/nodes/{id}/view`), returns all of it, so the page makes no request per card.
+
+## D-055 — Contexts are the owner's, sources belong to them, nothing is filed without one
+
+**Status:** built 2026-11-30 (owner: "looks good - go ahead") · **Date:** 2026-11-30 · **Changes:** D-044 items 1
+and 4, D-046 items 1, 2 and 8
+
+**Why:** the rule "a new account gets a context of its own" split one workplace into three contexts — `ibotta`
+(slack:ibotta.slack.com), `ibotta-2` (work email and calendar, ibotta.com) and `ibotta-3` (slack:ibotta, the same
+workspace written differently) — so the same colleague in Slack and in email became separate entries. The owner
+(2026-11-30): contexts should be defined by source and prompted for when unclear; two levels are enough — "a
+context could have multiple sources… you would know the type of source within the context"; and "if I'm looking
+for divorce negotiations, I don't want to see CPID calculations".
+
+**The model: two levels.**
+```
+Context (the owner creates it; can be private)
+└── Sources (connectors), each with a type: slack, email, calendar, general…
+```
+- Entries belong to the **context** (a colleague seen in Slack, email and the calendar is one entry in it).
+- Messages and calendar events carry their **source**, so a question narrows by source type ("my work calendar" =
+  every calendar source in the work context) or by one source ("my team calendar").
+- The same person in two contexts stays two entries linked as the same person (as today), never merged.
+
+1. **Contexts are created only by the owner** — on the web or by asking an AI app ("create a context called
+   Divorce, private"). The memory never makes one. A context has a name, optional dates, **private** (left out
+   unless named: not in "All", not searched, not shown to an AI app whose key is not allowed it — keys per context
+   come with the access work), archived.
+2. **Every source belongs to one context**, chosen when the connector is added (required); everything pulled
+   through it is filed there. Its type comes from the connector (Slack → slack, Gmail → email, Calendar →
+   calendar, general → general). This replaces guessing from account names.
+3. **Nothing is filed without a known context.** A `store` from an account no source covers, or a note / "create
+   an entry" that does not say where it belongs, is **sent back** with the list of contexts — "which context does
+   this belong to?" — and the AI app asks the owner and sends it again (the pattern of ask_memory and correct). An
+   app may suggest one ("I'll file this under Ibotta — OK?"); the owner decides. The owner's own entry ("me")
+   stays in every context.
+4. **Questions stay in the current context**, narrowed by source type or one source when said; another context is
+   searched only when the owner asks ("everything", or names it). Private contexts only when named.
+5. **Web: the Connectors tab manages contexts too** — a Contexts section: add, rename, mark private, archive,
+   remove (only when empty; one with data is joined into another, which moves its messages and entries, or
+   archived); each connector's form gets a required context dropdown (with "new context…"); a connector's card
+   shows its context.
+6. **Web: a context dropdown on Home+**, above the tree: each context, plus "All (not private)". The tree —
+   Waiting for you, Content, Knowledge, Answers — shows only the chosen context; private ones only when chosen.
+   The choice is kept in this browser.
+7. **One-off fix when built:** join `ibotta`, `ibotta-2` and `ibotta-3` into one context **Ibotta** (its Slack,
+   email and calendar accounts); attach the existing connectors to it; then look for the duplicate people this
+   created across Slack and email (they go on the review list as possible duplicates).
+
+Settled while building (2026-11-30):
+- **Asking:** `context_for` no longer makes contexts. An unknown account, or a note that does not say, raises
+  "which context does this belong to?" with the owner's contexts (store, capture, ingest); sent again with
+  `context`, an unknown account is added to that context. With only one context to choose from, it is used. An
+  email address on a domain the owner listed is filed there (the account is added). `store` and `capture` take
+  `context`; an account already in another context is not moved by it (conflict).
+- **Private:** left out of every question, search and browsing view unless named (Scope hides private like
+  archived; "all" never includes it). The default context cannot be private.
+- **Remove:** only when the context holds nothing — no accounts, nothing joined into it, no entries, no messages
+  filed under it by name; otherwise join it into another or archive it.
+- **Connectors:** `context` is required to add one (the only context is used when there is just one); a connector's
+  account (Slack workspace, Gmail or calendar address) is added to its context; one already in another context is
+  refused. `/memsync` passes the source's context on every store; a source without one is skipped and named.
+- **Browsing by context:** list_nodes, list_messages, pending and claim_groups take `context` (one id, or "all" =
+  every context but the private ones); the entries list now records each entry's context. Home+ has the dropdown;
+  the web's own note form asks for a context when there is more than one.
+- **Joining flags duplicates:** after a join, entries of one type whose names match (a name, nickname or the last
+  part of a dotted name) go on the review list as possible duplicates (`flag_duplicates`); nothing is merged.
+- **Applied to glen (2026-11-30):** `ibotta` renamed Ibotta and confirmed; `ibotta-2` and `ibotta-3` joined into
+  it (accounts: both Slack spellings, work email, work calendar; domain ibotta.com); the three connectors attached
+  to it; the duplicate scan raised the pairs the split had made (possible duplicates on the list: 104 in all).
+- **Still open:** how an AI app session knows its current context. For now questions keep D-046 item 8 (named →
+  that context, remembered per conversation) with private contexts always left out unless named; per-key contexts
+  come with the access work (ROADMAP component 1).
+
+## D-056 — Walls and compartments: one level of sub-contexts, and routing rules per connector
+
+**Status:** built 2026-11-30 (owner: "go ahead") · **Date:** 2026-11-30 · **Extends:** D-055
+
+**Why:** a context taken from the account is too coarse — an email about the divorce arriving in the personal inbox
+would be filed under Personal. And flat contexts split shared people: the owner's ex-partner appears in family email
+and in divorce email, and as two contexts they would become two people. The owner (2026-11-30): "I don't want it to
+fall into personal… a more flexible structure… with a hierarchy and allow for sub-contexts… we'd need to be able to
+specify criteria to automatically assign to contexts."
+
+**The model: walls and compartments (two levels, no deeper).**
+```
+Home                      ← a wall (top-level context): one set of people and things
+├── Family                ← a compartment (sub-context)
+└── Divorce (private)     ← a compartment, private
+Ibotta                    ← another wall: never mixes with Home
+```
+1. **Walls** are today's contexts. People and things belong to a wall; duplicates are matched only inside one; the
+   same person in two walls stays two entries linked as the same person (D-044, D-055).
+2. **Compartments** belong to one wall. **Messages, facts and events** carry a compartment (a fact through the
+   message it came from); **people and things are shared** across the compartments of their wall — the ex-partner
+   is one entry in Home, and what is shown about them depends on the compartment being looked at.
+3. **Private** works at both levels. A private compartment's messages, the facts and events learned from them, and
+   any entry known *only* from them (e.g. the lawyer) are left out unless the compartment is named. Asking "home"
+   shows Home and its non-private compartments.
+4. **Each message gets its own context** (wall or compartment) when it comes in, kept on the message; the account is
+   still kept (for dedupe and where a sync left off) but no longer decides alone.
+
+**Routing rules, per connector.**
+5. A connector has its **default context** (D-055) and an ordered list of **rules**, each: *when* any of — from
+   (address or domain), to / cc, label or Slack channel, subject contains, text contains (any of some words) —
+   *then* file under a context or compartment. Evaluated in code when an item comes in (no AI). The first matching
+   rule decides; no match → the default.
+6. **Disagreeing rules:** when more than one rule matches and they point to different places, the item goes to the
+   default and goes on the review list ("which context does this belong to?"), so a bulk sync is never stopped to
+   ask item by item.
+7. **Applying a rule to what is already stored:** when a rule is added or changed, the owner can apply it to the
+   connector's stored messages; matching ones are re-filed (a move across walls also moves the entries seen only in
+   them, as moving an account does — D-046 item 4).
+8. **Later:** the AI's sorting step may *suggest* a compartment ("this looks like Divorce"), which the owner confirms.
+
+**Where it shows.**
+9. **Connectors tab:** contexts can have compartments (add one under a context, make it private, rename, remove when
+   empty); each connector card gets a rules editor (add, reorder, remove, "apply to stored messages").
+10. **Home+ dropdown:** walls with their compartments indented; choosing a wall shows it and its non-private
+    compartments; choosing a compartment shows only it; private ones only when chosen.
+11. **Questions:** a context or compartment can be named ("in Divorce…"); private ones only when named. `/memsync`
+    and `store` pass the connector, so its rules apply.
+
+**What it takes:** each message gets a `context` field set at intake (rules, else the connector's default, else the
+account as now); the word index gets that field too, so the existing messages need one rebuild of the word index;
+facts and events are filtered through their messages. Nothing about today's walls changes: Personal and Ibotta stay
+as they are, with no compartments until the owner adds one.
+
+Settled while building (2026-11-30):
+- **Compartments:** a context with `parent` (one level; a compartment of a compartment is refused). Entries are
+  kept on walls (`stored` writes the wall); matching and duplicate checks use the wall. A context with
+  compartments cannot be removed until they are.
+- **A message's own context:** `Source.context` is set only when a rule (or the owner) filed it somewhere other
+  than its account's context; otherwise the account decides as before, so moving an account still re-files its
+  messages without a rewrite. Every reader uses `of_message(account, context)`.
+- **No index rebuild needed** (instead of what was proposed): the word index's account value for a message with
+  its own context is `context:<id>`, so the existing account filters cover compartments — a wall's filter includes
+  its non-private compartments, a compartment's only itself, and private ones are excluded unless named.
+- **Rules:** on the connector (`rules`), each `{when: {from|to|label|channel|subject|text: [values]}, context}`;
+  every condition given must hold, any of its values; words and phrases match whole words, case-insensitive;
+  from/to match an address, a name or a domain (`@acme.com`). **The first matching rule wins** — a different rule
+  that also matched is named in the reply's `notes` instead of going on the review list (changed from item 6: a
+  rule order is the owner's own priority, and a review item per message in a bulk sync would swamp the list).
+  `store` takes `connector` (its id) and applies its context and rules; email items may carry `labels`; a Slack
+  thread goes where its first routed message goes. A rule may send an item to another wall (the open point:
+  yes).
+- **Applying to stored messages:** `source_change` action `apply_rules` re-files the connector's stored messages
+  (found by its account); label rules are skipped there (labels are not kept on stored messages); noise is not
+  looked at. Entries are not moved for a re-filed message (a later step if needed).
+- **Hidden entries:** an entry seen only in hidden private compartments' messages (by the word index's entry ids)
+  is left out of questions and of Home+ lists; choosing a compartment lists the entries its messages involve.
+- **Web:** Connectors tab — compartments under each context (add, private, rename, join, remove), a rules editor
+  on each connector (add, reorder, remove, apply to stored messages); compartments indented in the Home+, connector
+  and note dropdowns.
+- **glen:** nothing to migrate — no compartments until the owner adds one.

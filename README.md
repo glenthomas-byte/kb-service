@@ -45,7 +45,21 @@ claude mcp add --transport http kb http://127.0.0.1:8765/mcp
 # or, without a running server:
 claude mcp add kb -- <repo>/.venv/bin/kb serve --stdio --user <user>
 ```
-Every `/api` endpoint is also an MCP tool (same name as its `operation_id`), so REST and MCP always match.
+Every `/api` endpoint is also an MCP tool (same name as its `operation_id`), except those AI apps get in
+consolidated form (D-050, `mcp_bridge.HIDDEN_FROM_AI`): `ask_memory` for questions (with a breakdown; words only
+are sent back), `store` for bringing data in (kind: message, calendar_event, transcript, contact) and `correct`
+with the changes. The web pages and REST keep every endpoint.
+
+Sources and syncing (D-053): the owner lists what to pull (Slack channels, Gmail, calendars, or anything else in
+plain words) on the web's Connectors tab or through `source_change`. Typing `/memsync` in a connected AI app pulls
+every source until nothing new is left (with the app's own connections), then processes what was pulled;
+`/memstop` or the web's Stop button stops it after the task in hand. `/process_waiting_work` still does only the
+waiting tasks.
+
+Contexts (D-055, D-056): the owner's walls (Home, a job) with one level of compartments (Home › Divorce), any of
+them private (left out unless named). Each connector files into its context, and its routing rules (from, to,
+label, channel, subject or text words → a context or compartment; first match wins) send single items elsewhere.
+Nothing is filed without a known context: the memory sends the call back to ask.
 
 Token mode (`auth.mode: token`, for remote or multiple users):
 ```
@@ -65,8 +79,8 @@ kb sweep <user>                             # run the sweep once
 kb ingest file <user> <file.jsonl>          # store JSON-lines items
 kb connectors run <user> file --scope x.jsonl   # pull from imports/<user>/x.jsonl, resuming where it stopped
 ```
-Slack (D-028): ask Claude Code to read a channel with its Slack tools and send the threads to `ingest_slack`;
-where to resume is in `ingest_status` → `cursors["slack:<channel_id>"]`. Search raw messages with
+Slack (D-028): ask Claude Code to read a channel with its Slack tools and `store` the messages (kind message,
+source slack, channel, id = ts, thread); where to resume is in `ingest_status` → `cursors["slack:<channel_id>"]`. Search raw messages with
 `search_messages` (words + meaning, optionally only those involving one entry), read one with `get_source`.
 
 ## Evaluation (plan 2.10)
@@ -149,8 +163,9 @@ user's health — counts and ages, never memory content. Both need an operator t
 (`kb tokens create ops --label monitoring --operator`); in local mode this computer can read them.
 
 ## Email, calendar, calls, contacts (Phase 8)
-Your AI reads them with its own connections and sends them: `ingest_email`, `ingest_calendar`,
-`ingest_transcript`, `ingest_contacts` (MCP tools; positions in `ingest_status` cursors). Or drop exports in
+Your AI reads them with its own connections and sends them with `store` (kind message with source email,
+calendar_event, transcript, contact; positions in `ingest_status` cursors). Over REST: `ingest_email`,
+`ingest_calendar`, `ingest_transcript`, `ingest_contacts`. Or drop exports in
 `imports/<user>/` and run an importer — it continues where it stopped, 200 records a run:
 ```
 kb connectors run <user> mbox --scope mail.mbox          # email (Gmail Takeout, Apple Mail)

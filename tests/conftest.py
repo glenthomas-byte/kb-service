@@ -1,7 +1,11 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
-from kb import config
+os.environ["KB_CONFIG_LOCAL"] = "/nonexistent/config.local.yaml"   # tests never read this machine's secrets
+
+from kb import config  # noqa: E402
 from kb.services import context
 
 from kb import timeutil
@@ -16,6 +20,8 @@ def users_root(tmp_path, monkeypatch):
     monkeypatch.setenv("KB_USERS_ROOT", str(root))
     monkeypatch.setenv("KB_BACKUPS_ROOT", str(tmp_path / "backups"))
     monkeypatch.setenv("KB_RERANKER", "fake")          # word overlap: no model download in tests
+    for name in ("ACCOUNTS", "SESSIONS", "OAUTH", "TOKENS"):   # sign-in records and keys: never the real deployment/ files
+        monkeypatch.setenv(f"KB_{name}_FILE", str(tmp_path / f"{name.lower()}.json"))
     return root
 
 

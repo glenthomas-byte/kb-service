@@ -63,6 +63,13 @@ Sharing (3) is **decided** in wave 1, because it shapes storage and permissions,
 
 ## 1. Access: sign-up, sign-in, keys
 
+**Status (2026-12-05): built as D-057.**
+- Invite-only, Google sign-in.
+- The memory signs AI apps in itself (OAuth), with contexts per app.
+- An Access page for apps, program keys and invites.
+- Waiting for: the owner's Google client and a real-Google trial, then trying Claude Code and claude.ai against a
+  hosted address.
+
 **Problem:**
 - The memory runs in local mode for one user.
 - Keys are made on the command line.

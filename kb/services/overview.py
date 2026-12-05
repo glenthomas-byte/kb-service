@@ -66,6 +66,11 @@ def list_nodes(user_id: str, type: str | None = None, q: str | None = None, sort
         gone = contexts.private_only(kp, cx, hidden)
         every = [NodeRow(id=i, **r) for i, r in entries_mod.read(kp).items()             # D-039 item 3
                  if (i in me or shown(r.get("context"))) and i not in gone]
+    from kb.services import key_reach
+    r = key_reach.reach(ctx(user_id))                # an app's contexts (D-057 step 4)
+    if r.limited:
+        ctx_of = {i: x.get("context") for i, x in entries_mod.read(kp).items()}
+        every = [e for e in every if r.entity(e.id, ctx_of.get(e.id))]
     by_type: dict[str, int] = {}
     for e in every:
         by_type[e.type] = by_type.get(e.type, 0) + 1

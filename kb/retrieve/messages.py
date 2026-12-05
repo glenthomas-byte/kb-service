@@ -118,6 +118,8 @@ def search(user_id: str, plan: qp.QueryPlan, resolved: list[Resolved], wide: boo
             seen = {h.chunk_id for h, *_ in cands}
             cands += [x for x in _search(c, query_words, query_meaning, None, filters, CANDIDATES, log)
                       if x[0].chunk_id not in seen]
+        if scope is not None and scope.limited:                     # the caller's key (D-057 step 4)
+            cands = [x for x in cands if scope.hit_ok(x[0])]
         pool = cands[:_cfg("rerank_pool", 30)]
         scores = rerank.score(plan.question + (" " + " ".join(plan.expansions) if plan.expansions else ""),
                               [h.text for h, *_ in pool])

@@ -53,12 +53,14 @@ def find(user_id: str, name: str, type: str | None = None, limit: int = 10, use_
                             for t, i, sc in hits]
             st["summary"] = f"{sum(1 for *_, sc in hits if sc >= VECTOR_MIN_SCORE)} of {len(hits)} above {VECTOR_MIN_SCORE}"
     out = []
+    from kb.services import key_reach
+    r = key_reach.reach(c)                          # an app's contexts (D-057 step 4)
     for eid, (score, method) in sorted(found.items(), key=lambda kv: (-kv[1][0], kv[0]))[:limit]:
         try:
             e = nodes.load_node(c.kp, eid, follow_merges=False)
         except nodes.NodeNotFound:
             continue
-        if e.tombstone:
+        if e.tombstone or not r.entity(e.id, e.context):
             continue
         out.append(FindMatch(id=e.id, type=e.type, name=e.name, score=score, method=method,
                              label=(e.summary or e.name)[:80]))
@@ -103,28 +105,34 @@ def get_node(user_id: str, id: str, include_closed_links: bool = False, include_
     if gone:                                        # removed by the owner (Phase 13): out of memory
         raise KbError("not_found", f"{e.name} was removed on {gone['at'][:10]}",
                       f"undo_proposal {gone.get('proposal_id')} brings it back" if gone.get("proposal_id") else None)
+    from kb.services import key_reach
+    r = key_reach.reach(c)                          # an app's contexts (D-057 step 4): outside reads as not there
+    if not r.entity(e.id, e.context):
+        raise not_found(f"entity {id}", "use find(name) to look up ids")
     with trace.step("graph", "read the entity's facts and filter them", id=e.id,
                     include_closed=include_closed_links, as_of=as_of) as st:
-        kept = [l for l in e.links if _keep(l, include_closed_links, as_of)]
+        kept = [l for l in e.links if _keep(l, include_closed_links, as_of) and r.link(l)]
         st["summary"] = f"{len(kept)} of {len(e.links)} facts kept"
-    provs = [p for l in e.links for p in l.provenance] + list(e.provenance)
+    provs = [p for l in e.links if r.link(l) for p in l.provenance] + list(e.provenance)
     recorded = sorted(p.recorded_at for p in provs)
     ent = dump(e.model_copy(update={"links": sorted(kept, key=lambda l: (l.type, l.id))}))
     recent = []
     if include_encounters:
-        recent = [ev for ev in events_mod.read_hot(c.kp) if e.id in ev.participants or ev.context_id == e.id]
+        recent = [ev for ev in events_mod.read_hot(c.kp) if (e.id in ev.participants or ev.context_id == e.id)
+                  and (not r.limited or (r.source(ev.provenance.source_id) and all(
+                      r.entity_id(x) for x in [*ev.participants, ev.context_id, ev.place_id] if x)))]
         recent = sorted(recent, key=lambda ev: timeutil.sort_key(ev.occurred_on), reverse=True)[:50]
     others = {i for l in kept for i in (l.from_id, l.to_id)} | {
         i for ev in recent for i in [*ev.participants, ev.context_id, ev.place_id] if i}
     names = {i: x.name for i, x in nodes.load_nodes(c.kp, sorted(others - {e.id})).items()}
     return NodeOut(entity=ent, redirected_from=id if e.id != id else None, names={e.id: e.name, **names},
-                   encounter_summary=e.encounter_summary if include_encounters else [],
+                   encounter_summary=e.encounter_summary if include_encounters and not r.limited else [],
                    recent_events=recent,
                    provenance_summary=ProvenanceSummary(source_count=len({p.source_id for p in provs}) + sum(
                                                             x.provenance_dropped or 0 for x in [*e.links, e]),
                                                         first_recorded=recorded[0] if recorded else None,
                                                         last_recorded=recorded[-1] if recorded else None),
-                   links_hidden=len(e.links) - len(kept))
+                   links_hidden=sum(1 for l in e.links if r.link(l)) - len(kept))
 
 
 # ---------------------------------------------------------------- node_page

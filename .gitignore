@@ -17,6 +17,9 @@ htmlcov/
 /exports/
 /backups/
 deployment/tokens.json
+deployment/accounts.json
+deployment/sessions.json
+deployment/oauth.json
 
 # Local config / secrets
 .env

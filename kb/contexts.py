@@ -19,6 +19,8 @@ knowledge/contexts.json (truth, in git):
                  "from": "2019", "to": "2021", "archived": false, "confirmed": true, "merged_into": null}],
    "to_confirm": ["email:glen@acme.com"]}"""
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -136,7 +138,8 @@ class Contexts(BaseModel):
 
     def menu(self) -> str:
         """The contexts to choose from, for a question back to the owner."""
-        return ", ".join(f"{x.id} ({self.label(x.id)}{', private' if x.private else ''})" for x in self.choosable())
+        return ", ".join(f"{x.id} ({self.label(x.id)}{', private' if x.private else ''})" for x in self.choosable()
+                         if reaches(self, x.id))                  # only those the caller's key reaches (D-057)
 
 
 def account_key(channel: str, account: str | None) -> str | None:
@@ -263,6 +266,8 @@ def view(kp, context: str | None):
     """Which contexts a browsing view shows (Home+, D-055): one named context, or every one but the private ones
     ("all" / none). Returns a test on a context id (none = the default)."""
     cx = load(kp)
+    check_named(cx, context)                                # the caller's key (D-057 step 4)
+    ok = reach(cx)
     if context and context != "all":
         if not cx.get(context.strip().lower()):
             raise ValueError(f"no context called {context!r}")
@@ -270,9 +275,11 @@ def view(kp, context: str | None):
         if cx.get(want).parent:                             # a compartment: only what was filed under it
             return lambda cid: cx.canonical(cid) == want
         private = {x.id for x in cx.compartments(want) if x.private}
-        return lambda cid: cx.wall(cid) == want and cx.canonical(cid) not in private
+        return lambda cid: (cx.wall(cid) == want and cx.canonical(cid) not in private
+                            and (ok is None or cx.canonical(cid) in ok))
     hidden = cx.private()
-    return lambda cid: cx.canonical(cid) not in hidden and cx.wall(cid) not in hidden
+    return lambda cid: (cx.canonical(cid) not in hidden and cx.wall(cid) not in hidden
+                        and (ok is None or cx.canonical(cid) in ok))
 
 
 def entities_in(kp, keys: list[str] | None = None, not_keys: list[str] | None = None) -> set[str]:
@@ -284,14 +291,85 @@ def entities_in(kp, keys: list[str] | None = None, not_keys: list[str] | None = 
     return {i for h in hits for i in (h.entity_ids or [])}
 
 
-def private_only(kp, cx: "Contexts", hidden: set[str]) -> set[str]:
+def private_only(kp, cx: "Contexts", hidden: set[str], also: set[str] = frozenset()) -> set[str]:
     """Entries known only from hidden private compartments (D-056 item 3, e.g. the lawyer in Divorce): they appear
-    in those compartments' messages and in no other message."""
-    private = [x.id for x in cx.live() if x.parent and x.private and x.id in hidden]
+    in those compartments' messages and in no other message. `also`: other compartments to treat the same (those an
+    app's key was not given, D-057 step 4)."""
+    private = [x.id for x in cx.live() if x.parent and ((x.private and x.id in hidden) or x.id in also)]
     if not private:
         return set()
     keys = [a for p in private for a in cx.account_keys(p, with_private=True)]
     return entities_in(kp, keys) - entities_in(kp, None, keys)
+
+
+# ---------------------------------------------------------------- the caller's key (D-057 step 4)
+_KEY: ContextVar[frozenset[str] | None] = ContextVar("kb_key_contexts", default=None)
+
+
+@contextmanager
+def key_limit(ids):
+    """While inside: the contexts the caller's key was given (an AI app's ticked contexts); None = no limit."""
+    t = _KEY.set(None if ids is None else frozenset(ids))
+    try:
+        yield
+    finally:
+        _KEY.reset(t)
+
+
+def key_contexts() -> frozenset[str] | None:
+    return _KEY.get()
+
+
+def reach(cx: Contexts) -> set[str] | None:
+    """The live contexts the caller's key reaches, or None when it reaches all of them (no key limit, or every
+    context ticked). A context made after the app was connected is not reached until the owner adds it."""
+    ids = _KEY.get()
+    if ids is None:
+        return None
+    ok = {cx.canonical(i) for i in ids if cx.get(i)}
+    return None if {x.id for x in cx.live()} <= ok else ok
+
+
+def reaches(cx: Contexts, cid: str | None) -> bool:
+    """A context (none = the default) is one the caller's key reaches."""
+    ok = reach(cx)
+    return ok is None or cx.canonical(cid) in ok
+
+
+def outside_key(cid) -> "Exception":
+    from kb.services.errors import KbError
+    return KbError("forbidden", f"this app may not use the context {cid!r} (or there is none)",
+                   "the owner chooses an app's contexts when connecting it; use contexts to see yours")
+
+
+def check_named(cx: Contexts, cid: str | None) -> None:
+    """A request naming a context: refused when the key does not reach it. An unknown context is refused the same
+    way, so an app cannot learn which contexts exist outside its key."""
+    if not cid or _KEY.get() is None or (cid.strip().lower() if isinstance(cid, str) else cid) == "all":
+        return
+    c = cid.strip().lower()
+    if reach(cx) is not None and (not cx.get(c) or not reaches(cx, c)):
+        raise outside_key(cid)
+
+
+def entity_reached(kp, cx: Contexts, eid: str, context: str | None, split=()) -> bool:
+    """An entry the caller's key may see: the owner's own entry, or one whose wall the key reaches and that is not
+    known only from compartments outside the key (or hidden private ones)."""
+    ok = reach(cx)
+    if ok is None:
+        return True
+    from kb.store import names
+    if eid in {h.id for h in names.lookup(kp, "me", {"person"}, split)}:
+        return True
+    if cx.wall(context) not in ok:
+        return False
+    return eid not in private_only(kp, cx, set(), {x.id for x in cx.live() if x.parent} - ok)
+
+
+def source_reached(cx: Contexts, account: str | None, context: str | None = None) -> bool:
+    """A message the caller's key may see: the context it is in is one the key was given."""
+    return reaches(cx, cx.of_message(account, context))
+
 
 
 class Scope:
@@ -301,15 +379,24 @@ class Scope:
     def __init__(self, kp, context: str | None = None, include_archived: bool = False, split=()):
         from kb.store import names
         cx = self.cx = load(kp)
+        check_named(cx, context)                             # the caller's key (D-057 step 4)
         if context and not cx.get(context.strip().lower()):
             raise ValueError(f"no context called {context!r}")
         self.context = cx.canonical(context.strip().lower()) if context else None
         self.hidden = ((set() if include_archived else cx.archived()) | cx.private()) - {self.context}
         if self.context and cx.get(self.context).parent:     # a compartment: its wall is not hidden around it
             self.hidden.discard(cx.wall(self.context))
+        self.reach = reach(cx)
+        self.by_key = ({x.id for x in cx.live()} - self.reach) if self.reach is not None else set()
+        base_hidden = set(self.hidden)
+        self.hidden |= self.by_key
+        # a compartment the key reaches inside a wall it does not: still searched
+        self.through = {k for k in (self.reach or ()) if cx.get(k).parent and k not in self.hidden
+                        and cx.wall(k) in self.by_key and cx.wall(k) not in base_hidden}
         self.accounts = cx.account_keys(self.context) if self.context else None
+        keep = {a for k in self.through for a in cx.account_keys(k)}
         self.not_accounts = [a for h in sorted(self.hidden) for a in cx.account_keys(h, with_private=True)
-                             if not (self.context and a in (self.accounts or []))] or None
+                             if not (self.context and a in (self.accounts or [])) and a not in keep] or None
         self.me = {h.id for h in names.lookup(kp, "me", {"person"}, split)} if self.narrows else set()
         self._kp, self._private_only = kp, None
 
@@ -324,7 +411,8 @@ class Scope:
         if not ((self.context is None or k == self.cx.wall(self.context)) and k not in self.hidden):
             return False
         if self._private_only is None:
-            self._private_only = private_only(self._kp, self.cx, self.hidden)
+            self._private_only = private_only(self._kp, self.cx, self.hidden,
+                                              {k for k in self.by_key if self.cx.get(k).parent})
         return e.id not in self._private_only
 
     def source_ok(self, account: str | None, context: str | None = None) -> bool:
@@ -333,11 +421,20 @@ class Scope:
         if not self.narrows:
             return True
         k = self.cx.of_message(account, context)
-        if k in self.hidden or self.cx.wall(k) in self.hidden - {self.context}:
+        if k in self.hidden or (self.cx.wall(k) in self.hidden - {self.context} and k not in self.through):
             return False
         if self.context is None:
             return True
         return k == self.context if self.cx.get(self.context).parent else self.cx.wall(k) == self.context
+
+    @property
+    def limited(self) -> bool:
+        """The caller's key does not reach every context: results are also checked one by one."""
+        return self.reach is not None
+
+    def hit_ok(self, h) -> bool:
+        """A word-index passage (its stored account value names its context)."""
+        return not self.limited or self.source_ok(getattr(h, "account", None) or None)
 
     def filters(self) -> dict:
         """Word-index filters for the messages in scope."""

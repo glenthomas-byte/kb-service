@@ -55,10 +55,12 @@ def _out(cx: cx_mod.Contexts, x: cx_mod.Context) -> ContextOut:
 def list_contexts(user_id: str) -> ContextsOut:
     c = ctx(user_id)
     cx = cx_mod.load(c.kp)
-    live = cx.live()
+    live = [x for x in cx.live() if cx_mod.reaches(cx, x.id)]      # an app sees only its own (D-057 step 4)
     todo = []
     for a in cx.to_confirm:
         cid = cx.of_source(a)
+        if not cx_mod.reaches(cx, cid):
+            continue
         todo.append(ToConfirm(account=a, context=cid, new_context=not cx.get(cid).confirmed))
     return ContextsOut(contexts=[_out(cx, x) for x in live], to_confirm=todo)
 

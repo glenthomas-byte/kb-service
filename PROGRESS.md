@@ -433,6 +433,28 @@ Home first (incoming data by stage, then questions newest first), a request's se
 matched, facts, meetings, word / meaning hits, merged, re-ranked, answer), user picker in local mode. Tests:
 tests/unit/test_requests.py (4), tests/web (8). Next: the owner reviews the pages.
 
+## Sign-up and access (D-057, roadmap #1) ☑ 2026-12-05, except the real-Google trial
+Built step by step (2026-12-03 to 12-05); the laptop stays in local mode.
+1. Accounts and invites.
+2. Sign in with Google for the web.
+3. The memory signs in AI apps (OAuth 2.1 for MCP).
+4. Contexts follow the key.
+5. The Access page.
+6. README guide ("Sign-in and access: Google mode").
+
+Details are under D-057 Progress.
+
+Tests: test_access (7), test_google_signin (18), test_oauth (20, including the official MCP client connecting by
+itself), test_key_contexts (10), test_key_contexts_api (4), test_access_page (4), and 2 browser tests.
+
+**Next:**
+- The owner creates the Google client and fills in config.local.yaml.
+- A real sign-in on localhost.
+- Connect Claude Code through the sign-in.
+
+**Known gaps** (in D-057): tools refused to limited apps; memory-wide counts in overview; contacts split by
+domain on store.
+
 ## Later phases
 Wanted (owner 2026-11-04, not scheduled): documents kept on purpose — original file kept, text into the existing
 passage store (vectors + words), a document entry, "keep this attachment" from email (D-041 item 3).

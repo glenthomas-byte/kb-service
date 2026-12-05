@@ -22,6 +22,7 @@ import SourcesPage from '@/pages/SourcesPage'
 import TimelinePage from '@/pages/TimelinePage'
 import StatusPage from '@/pages/StatusPage'
 import OperatorsPage from '@/pages/OperatorsPage'
+import AccessPage from '@/pages/AccessPage'
 
 // The pages (plan 11.1). `count` picks the header badge from the overview.
 const PAGES = [
@@ -35,6 +36,7 @@ const PAGES = [
   { id: 'answers',  label: 'Answers', Comp: AnswersPage },
   { id: 'connectors', label: 'Connectors', Comp: SourcesPage },
   { id: 'activity', label: 'Activity', Comp: ActivityPage },
+  { id: 'access',   label: 'Access', Comp: AccessPage },
   { id: 'status',   label: 'Status', count: (o) => Object.values(o.ai_tasks || {}).reduce(
     (n, by) => n + (by.waiting || 0), 0), countTitle: 'AI tasks waiting for your AI', Comp: StatusPage },
 ]
@@ -88,7 +90,7 @@ export default function App() {
               <Badge variant={wsStatus === 'open' ? 'success' : 'warning'} data-testid="ws"
                 title="Live connection: requests appear as they happen">{wsStatus === 'open' ? 'live' : wsStatus}</Badge>
             )}
-            {health?.auth === 'token' && !needToken && (
+            {(health?.auth === 'token' || health?.auth === 'google') && !needToken && (
               <Button variant="ghost" size="sm" onClick={signOut} title="Sign out of this browser">
                 <LogOut className="h-4 w-4" />
               </Button>

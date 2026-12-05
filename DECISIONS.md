@@ -1112,3 +1112,259 @@ Settled while building (2026-11-30):
   on each connector (add, reorder, remove, apply to stored messages); compartments indented in the Home+, connector
   and note dropdowns.
 - **glen:** nothing to migrate — no compartments until the owner adds one.
+
+## D-057 — Sign-up and access: invite-only, Google sign-in, the memory signs in AI apps itself
+
+**Status:** approved 2026-12-03 (owner: "go ahead", with the proposed answers to the open points: 30 days; new
+apps get all non-private contexts ticked; private compartments only when ticked). All 6 steps built by 2026-12-05;
+the real-Google trial waits for the owner's Google client. Roadmap item #1.
+
+**Agreed with the owner so far:**
+- invite-only;
+- Google is the only way to sign in;
+- the Google sign-in client lives under the owner's **personal** Google account.
+
+**Today:**
+- **Local mode** trusts anything on this laptop.
+- **Token mode** uses keys made on the command line (`kb tokens`), stored hashed in deployment/tokens.json.
+- **AI apps** have nothing they can sign in with by themselves.
+
+### What it does (plain)
+1. **Invites.** The owner adds an email address on the web (Access page). Only invited addresses can get in.
+   Invites can be withdrawn. The owner is the first account, set in the settings file.
+2. **Web sign-in.**
+   - "Sign in with Google" leads to Google's page and back to the memory.
+   - The memory checks that Google confirmed the email and that it is invited, then creates the person's memory on
+     their first sign-in.
+   - The browser stays signed in for 30 days (a secure cookie). Signing out ends it.
+3. **AI apps (Claude Code, claude.ai, others) sign in the standard MCP way.**
+   1. The app is given the memory's address.
+   2. It opens the memory's sign-in page in a browser, where the person signs in with Google (or is already signed
+      in).
+   3. A consent page shows: "Claude Code wants to use your memory", with a checkbox for each context (Personal,
+      Ibotta…). Private compartments are unticked by default.
+   4. Allow gives that app its own key, which reaches only the ticked contexts.
+   - The key lasts about **1 hour** and is renewed quietly by the app. The renewal works for about **30 days**
+     without use, or until revoked.
+   - Google is used only to learn who the person is. The memory never sees their Google password and asks Google
+     for nothing else (no mail, no calendar).
+4. **Connected apps page.**
+   - Each app shows its name, contexts, when it was connected and last used, a Revoke button and a "change
+     contexts" button.
+   - Revoking stops it at once.
+5. **Program keys** (the future VM worker, scripts).
+   - Created on the same page, named, limited to chosen contexts, with an expiry date.
+   - Shown once, then stored only as a fingerprint (as today's tokens are).
+6. **Operator.** The operator stays separate: it reads /api/admin and /metrics, never a memory. It is the owner's
+   account with an operator flag, or an operator key.
+7. **Local mode stays for development on this laptop.** A setting (`auth.mode`: local | token | google) picks the
+   mode. `token` keeps working, so nothing breaks while this is built.
+8. **Secrets.**
+   - The Google client id and secret, and the key used to sign cookies, go in a git-ignored settings file
+     (`config.local.yaml` or environment variables).
+   - They are never written to chat or the repo.
+
+**Contexts follow the key.**
+- Every request carries the contexts its key allows.
+- Searches, lists, the tree and AI tasks see only those.
+- This answers the open question "which context is an AI session in": the one(s) ticked when the app was
+  connected.
+
+**Not in this step:**
+- other sign-in providers;
+- teams or shared memories (roadmap #3);
+- paid plans;
+- email sending (an invite is just an address on a list; the owner tells the person themself).
+
+### Build plan (each step shown working before the next)
+1. **Accounts and invites (no Google yet).**
+   - An accounts file (deployment/accounts.json): email → user id, invited by, joined, operator flag.
+   - Invite add, withdraw and list in REST.
+   - Settings for the Google client, base URL and cookie key.
+   - Tests.
+2. **Google sign-in for the web.**
+   - /auth/google/start and /auth/google/callback, done the standard way (state check, Google's signed answer
+     checked, email confirmed).
+   - A session cookie; a new `google` auth mode in `current_user`; a sign-in screen in the web; sign out.
+   - Tested with a fake Google in unit tests. Tried for real on localhost with the owner's client at the end of the
+     step.
+3. **The memory as an MCP sign-in server.**
+   - The standard addresses AI apps look for:
+     - /.well-known/oauth-protected-resource;
+     - /.well-known/oauth-authorization-server;
+     - app registration (/oauth/register);
+     - /oauth/authorize with the consent page;
+     - /oauth/token (code exchange with PKCE, refresh).
+   - /mcp answers "sign in here" to an app without a key.
+   - Keys are stored only as fingerprints.
+   - Tested end to end with a scripted app, then with Claude Code on localhost.
+4. **Contexts limited by key.**
+   - The key's contexts are carried on every request and applied where the context filter already exists (lists,
+     search, retrieve, the tree, tasks).
+   - A request naming a context outside the key is refused.
+   - Tests for each place.
+5. **Connected apps and program keys page** (web): list, revoke, change contexts, create a program key; an
+   Access section for invites.
+6. **Switch over.**
+   - The owner's laptop stays on local mode.
+   - A short guide in the README for running in `google` mode (for the VM later).
+   - DECISIONS and PROGRESS updated.
+
+**What the owner does (any time before step 2's end):** creates the Google client.
+1. At console.cloud.google.com, signed in with the personal account, create a project (e.g. "kb-memory").
+2. Set up the OAuth consent screen:
+   - External;
+   - scopes openid, email and profile only;
+   - test users: themself, and later invitees.
+3. Credentials → OAuth client ID → Web application, with the redirect `http://localhost:8765/auth/google/callback`.
+4. Put the id and secret in the settings file (not in chat).
+
+**Open points for the owner:**
+- (a) How long a web sign-in lasts (proposed 30 days).
+- (b) Whether new apps get **all non-private contexts ticked** or **none ticked** by default (proposed: all
+  non-private ticked).
+- (c) Whether a program key may ever reach private compartments (proposed: only if ticked explicitly).
+
+**Progress:**
+- **Step 1 built 2026-12-03:**
+  - `kb/api/accounts.py`: accounts and invites in deployment/accounts.json (git-ignored, private file), with owner
+    and member roles.
+  - The settings' owner (`auth.owner_email`, `auth.owner_user`) is always present and cannot be withdrawn, nor can
+    the last owner.
+  - A memory name is made from the address and never reuses an existing folder.
+  - Inviting a withdrawn address again brings back its old memory.
+  - `/api/access/{accounts,invite,withdraw}`: owners only (in local mode, this computer's user); not MCP tools.
+  - Settings: `auth.base_url`, `session_days`, `session_secret` and `google.client_id/secret`, with
+    `config.local.yaml` (git-ignored) merged over config.yaml, and config.local.example.yaml as the template.
+  - tests/unit/api/test_access.py: 7 tests.
+  - Not caused by this step: two tests with fixed dates (test_gather `test_status_and_as_of` and test_series
+    `test_schedules_from_messages_and_changes`) started failing because the date passed 2026-12-01.
+- **Step 2 built 2026-12-04: Sign in with Google for the web.**
+  - The setting `auth.mode: google`.
+  - `kb/api/google.py` uses the standard code flow with PKCE, `state` and `nonce` held in a signed 10-minute
+    cookie. Google's ID token is checked against Google's published keys (PyJWT) for issuer, audience, expiry and
+    nonce, and the email must be verified by Google. Only openid, email and profile are asked for.
+  - `kb/api/sessions.py` keeps web sessions as fingerprints only in deployment/sessions.json (git-ignored). The
+    cookie is HttpOnly, SameSite=Lax, and Secure when base_url is https. A session lasts `session_days` (30).
+    Withdrawing the account or signing out ends it at once.
+  - The first sign-in marks the account joined and creates its memory.
+  - `kb/api/routes/auth.py`: /auth/google/start, /auth/google/callback, POST /auth/signout. The return address is
+    limited to this site. Refusals (not invited, not verified, stale or forged) show a short page.
+  - In google mode, keys (`Authorization: Bearer`) still work for programs. The live connection (/ws) accepts the
+    session cookie.
+  - The settings' owner is also an operator (reads /api/admin).
+  - /health now reports the same mode the checks use (`KB_AUTH_MODE` was ignored there).
+  - Web: a "Sign in with Google" screen in google mode and a sign-out button.
+  - Tests: tests/unit/api/test_google_signin.py (18, against a pretend Google that signs real tokens) and one
+    browser test.
+  - Not yet tried against the real Google: that needs the owner's client in config.local.yaml.
+- **Step 3 built 2026-12-04: the memory signs in AI apps (OAuth 2.1 for MCP), google mode only.**
+  - `kb/api/oauth.py` and `kb/api/routes/oauth.py` provide:
+    - discovery (/.well-known/oauth-protected-resource[/mcp], /.well-known/oauth-authorization-server);
+    - app registration (POST /oauth/register). Return addresses must be https, http on this computer (any port),
+      or an app's own scheme. Apps with a secret are supported.
+    - /oauth/authorize: sign in with Google first if needed, then a server-made consent page showing the app's
+      name, where it returns to, and a checkbox per context with private ones unticked. The page can't be shown
+      inside another site, and its form is tied to the browser's session. Allow, Deny, or "tick at least one".
+    - /oauth/token: PKCE S256 required. Codes last 10 minutes and are used once; a code used twice revokes its
+      keys. The key lasts `oauth.access_minutes` (60). The refresh key is rotated on every use, works for
+      `oauth.refresh_days` (30), and an old one used again revokes the grant.
+    - /oauth/revoke (RFC 7009).
+  - Everything is stored as fingerprints only in deployment/oauth.json (git-ignored).
+  - Withdrawing an account stops its apps at once.
+  - `/mcp` answers a call without a valid key with 401 and `WWW-Authenticate: Bearer resource_metadata=…`: this
+    is how AI apps find the sign-in.
+  - App keys (`kba_…`) are accepted wherever program keys are. The grant's contexts are put on the request
+    (`request.state.kb_contexts`) for step 4. **They are not applied yet:** until step 4, an app sees every
+    context.
+  - Found while testing: /mcp only answered on localhost names (the MCP library's DNS-rebinding guard). It now
+    also answers on the host of `auth.base_url`, which hosting needs.
+  - Tests:
+    - tests/unit/api/test_oauth.py: 20 tests, including one where the official MCP client library connects by
+      itself (discovers, registers, consents, gets keys, calls a tool).
+    - Sign-in records in tests now always use temporary files. An early run wrote a test-only
+      deployment/oauth.json, which was deleted.
+- **Step 4 built 2026-12-05: contexts follow the key.**
+  - An app key's ticked contexts are in force for its whole request: `KeyContexts` (kb/api/app.py, outermost,
+    plain ASGI so it holds in every thread and over /mcp's in-process calls and /ws) puts them in
+    `kb.contexts.key_limit`.
+  - An app whose ticks cover every context has no limit. A context made after an app was connected is outside
+    it until the owner adds it (step 5's "change contexts").
+  - Applied in the shared filters:
+    - `contexts.Scope`, used for questions and search: the limit adds every unticked context to the hidden ones.
+      A ticked compartment inside an unticked wall is still searched. Word-index hits are also checked one by
+      one (`TextHit.account`).
+    - `contexts.view`, used for lists and review views.
+    - `Contexts.menu`: "which context?" questions offer only the app's own contexts.
+  - Per tool, via `kb/services/key_reach.py` (Reach: entry, message, fact, task, review item):
+    - ask_memory: a context asked for, or remembered, outside the key is treated as unknown.
+    - find, list_nodes.
+    - get_node: facts shown only when both ends are reached and at least one message behind them is. The
+      owner's own entry is in every context, but its Divorce facts stay out.
+    - get_source.
+    - timeline: events, dated entries and schedules.
+    - pending, unconfirmed and claim_groups: filtered even with no context named.
+    - contexts: only the app's own.
+    - store: a named context must be the app's. With none named, every account must already be filed under one
+      of its contexts; otherwise "say which", offering its contexts.
+    - correct: every entry id named must be reached.
+    - AI tasks: next_tasks, get_task, submit_task, release_task and task_summary, and the waiting-work notes. An
+      app takes only tasks about messages it reaches, tasks made under its own limit (marked
+      `parent_ref.key_contexts`) and test tasks. So "still_waiting" means work it can actually do, and it does
+      not loop on tasks it cannot take.
+  - **Refused, outside reads as not there:** anything outside the key reads as not found, and a context named
+    outside it (or unknown) is refused the same way, so an app cannot learn what exists outside its contexts.
+  - **Refused to a limited app for now** (`key_reach.LIMITED_REFUSED`): tools that do not follow contexts yet.
+    - Whole-memory views: export, feed_read, recent_traces, get_trace, list_answers, get_answer.
+    - Changes to items picked by id: delete_node, delete_source, same_person, reextract, get_proposal, confirm,
+      reject, undo_proposal, decide_claims.
+    - The owner's admin of contexts and sources: context_change, sources, source_change, sync, run_connector.
+    - schema_propose, priors_set.
+    - They work when every context is ticked.
+  - **App keys work only with the AI tools** (what /mcp offers). The web-only routes and the Access routes are
+    refused to them.
+  - **Not covered yet** (known, small):
+    - overview, ingest_status and task counts in overview are memory-wide numbers;
+    - store of contacts can still split a contact by email domain into another context;
+    - correct with only fact, event or series ids (no entry id) is not checked beyond the entries named.
+  - Tests:
+    - tests/unit/test_key_contexts.py (10): reach, search and questions, lists and single items, the owner's
+      facts, timeline, contexts and menu, store, tasks, review lists, corrections.
+    - tests/unit/api/test_key_contexts_api.py (4): through real app keys.
+    - The real MCP client test now checks that a limited app sees only its context and is refused export.
+- **Step 5 built 2026-12-05: the Access page** (web, `#/access`, "Access" in the menu).
+  - **Connected AI apps:** name, contexts, when connected and last used.
+    - "Change contexts" uses the same checkboxes as the consent page and applies from the app's next request.
+    - The bin button disconnects the app; its keys stop at once.
+  - **Program keys:** name, contexts (non-private ticked by default) and expiry (30 days, 90 days, 1 year or
+    never).
+    - The key is shown once with a copy button and kept only as a fingerprint.
+    - Listed with prefix, contexts, made, expires and last used; revoke.
+    - A program key with contexts is limited exactly like an app's key: the middleware puts its contexts in force,
+      it uses the AI tools only, and LIMITED_REFUSED applies when it does not reach every context.
+    - Keys made with `kb tokens` have no contexts (every context), as before.
+  - **Invites (owners only):** invite an address as member or owner, see who has joined and their last sign-in,
+    withdraw. No email is sent.
+  - **Server:**
+    - kb/api/routes/keys.py: /api/access/{mine, apps/revoke, apps/contexts, keys/create, keys/revoke}, not MCP
+      tools.
+    - `oauth.grants_for / revoke_grant / set_contexts`.
+    - `tokens.create(contexts=)`, `tokens.for_user`, `tokens.revoke_own`.
+  - **Who may manage:** only the person themself (`deps.current_web_user`): signed in on the web, this computer in
+    local mode, or a full key typed into the web in token mode.
+    - An app's key, a limited key, and in google mode any key are refused: a key cannot make keys or invite.
+    - Invites (`current_owner`) now go through the same check.
+    - A member manages their own apps and keys only; someone else's reads as not there.
+  - **Found while testing:** the tests did not redirect deployment/tokens.json to a temporary file, so two test
+    keys were written to the real file. They were removed; the real "live demo" entry is untouched. KB_TOKENS_FILE
+    is now set in the test setup like the other sign-in files.
+  - Tests: tests/unit/api/test_access_page.py (4) and one browser test (15 of 15 pass).
+- **Step 6 done 2026-12-05: switch-over.**
+  - The laptop stays on local mode.
+  - README has "Sign-in and access: Google mode":
+    - the Google client steps and the settings;
+    - web sign-in, invites, connecting an AI app, contexts per app, program keys, operators;
+    - what is kept where.
+  - PROGRESS and ROADMAP updated.
+  - **Left for the owner:** create the Google client, fill in config.local.yaml, then try a real sign-in on
+    localhost in google mode, and connect Claude Code through it.

@@ -85,6 +85,9 @@ def create(user_id: str, kind: str, input: dict, parent_ref: dict | None = None)
     if k is None:
         raise KbError("validation", f"unknown task kind {kind!r}", f"known kinds: {', '.join(kinds_mod.names())}")
     text, version = k.instructions()
+    from kb import contexts
+    if (limit := contexts.key_contexts()) is not None:     # made for an app limited to these (D-057 step 4)
+        parent_ref = {**(parent_ref or {}), "key_contexts": sorted(limit)}
     t = LLMTask(id=uuid7(), user_id=user_id, kind=kind, instructions=text, prompt_version=version, input=input,
                 output_schema=k.output_schema, parent_ref=parent_ref or {}, created_at=timeutil.now_utc())
     tp = TaskPaths.for_user(user_id)
@@ -94,8 +97,9 @@ def create(user_id: str, kind: str, input: dict, parent_ref: dict | None = None)
 
 
 def claim(user_id: str, kinds: list[str] | None = None, limit: int = 5, executor: str = "client",
-          task_ids: list[str] | None = None) -> list[LLMTask]:
-    """Claim up to `limit` waiting tasks (oldest first), or exactly `task_ids`. Sets a lease."""
+          task_ids: list[str] | None = None, allow=None) -> list[LLMTask]:
+    """Claim up to `limit` waiting tasks (oldest first), or exactly `task_ids`. Sets a lease. allow: only tasks
+    it passes (an app's contexts, D-057 step 4)."""
     tp = TaskPaths.for_user(user_id)
     now = timeutil.now_utc()
     out = []
@@ -105,6 +109,8 @@ def claim(user_id: str, kinds: list[str] | None = None, limit: int = 5, executor
             if len(out) >= limit:
                 break
             if t.status != "waiting" or (kinds and t.kind not in kinds) or (task_ids and t.id not in task_ids):
+                continue
+            if allow is not None and not allow(t):
                 continue
             t.status, t.executor, t.lease_until, t.attempts = "claimed", executor, now + _lease(), t.attempts + 1
             files.write_json(tp.open_path(t.id), t)
@@ -206,13 +212,15 @@ def open_parent_ids(user_id: str, kind: str, key: str) -> set[str]:
     return out
 
 
-def summary(user_id: str) -> dict:
-    """Counts of open tasks by kind and status (e.g. "120 waiting")."""
+def summary(user_id: str, allow=None) -> dict:
+    """Counts of open tasks by kind and status (e.g. "120 waiting"); allow: only tasks it passes."""
     tp = TaskPaths.for_user(user_id)
     with files.UserLock(tp.root):
         _expire(tp, timeutil.now_utc())
         out: dict[str, dict[str, int]] = {}
         for t in _open_tasks(tp):
+            if allow is not None and not allow(t):
+                continue
             out.setdefault(t.kind, {}).setdefault(t.status, 0)
             out[t.kind][t.status] += 1
     return out

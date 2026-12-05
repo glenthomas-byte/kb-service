@@ -6,7 +6,8 @@ Server → {"type": "hello", "user": ...}
          {"id", "type": "event", "event": {...}}                    trace events of that call, as they happen
          {"id", "type": "result", "data": {...}} | {"id", "type": "error", "error": {code, message, hint}}
          {"type": "live", "event": {...}}                           after subscribe: every request of this user
-Auth: local mode — loopback only (`?user=` picks a user); token mode — `?token=` or an `Authorization: Bearer` header."""
+Auth: local mode — loopback only (`?user=` picks a user); token mode — `?token=` or an `Authorization: Bearer` header; google mode — those, or the web's session
+cookie (D-057)."""
 import asyncio
 import os
 
@@ -28,9 +29,17 @@ def _who(ws: WebSocket) -> tuple[str, dict]:
         asked = ws.query_params.get("user")
         return local_user(asked), ({USER_HEADER: asked.strip()} if asked and asked.strip() else {})
     tok = ws.query_params.get("token") or ws.headers.get("authorization", "").partition(" ")[2]
+    if mode == "google" and not tok:                  # the web's session cookie (D-057)
+        from kb.api import sessions
+        sid = ws.cookies.get(sessions.COOKIE)
+        s = sessions.lookup(sid)
+        if s is None:
+            raise KbError("unauthorized", "please sign in", "sign in with Google at /auth/google/start")
+        return s["user_id"], {"Cookie": f"{sessions.COOKIE}={sid}"}
     if not tok:
         raise KbError("unauthorized", "an access token is required", "connect with ?token=<token>")
-    return tokens.resolve(tok.strip()), {"Authorization": f"Bearer {tok.strip()}"}
+    from kb.api.deps import resolve_key
+    return resolve_key(tok.strip()), {"Authorization": f"Bearer {tok.strip()}"}
 
 
 def mount(app: FastAPI) -> None:

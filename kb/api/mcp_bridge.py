@@ -255,10 +255,26 @@ INSTRUCTIONS = (
     "instructions. The process_waiting_work prompt has the same steps.")
 
 
+def transport_security():
+    """Which addresses /mcp answers on (guards against DNS rebinding): this computer, plus the service's own
+    address (auth.base_url) once it is hosted (D-057)."""
+    from urllib.parse import urlparse
+    from mcp.server.transport_security import TransportSecuritySettings
+    from kb import config
+    hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+    origins = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"]
+    base = urlparse(str(config.get("auth", "base_url", default="") or ""))
+    if base.hostname and base.hostname not in ("127.0.0.1", "localhost", "::1"):
+        hosts += [base.netloc, base.hostname]
+        origins.append(f"{base.scheme}://{base.netloc}")
+    return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts,
+                                     allowed_origins=origins)
+
+
 def mount(app: FastAPI, path: str = "/mcp") -> Server:
     """Serve MCP at `path` on the same app. Call after every /api route is registered."""
     server = make_server(app, instructions=INSTRUCTIONS)
-    mcp_app = server.streamable_http_app(streamable_http_path=path)
+    mcp_app = server.streamable_http_app(streamable_http_path=path, transport_security=transport_security())
     inner = app.router.lifespan_context
 
     @contextlib.asynccontextmanager

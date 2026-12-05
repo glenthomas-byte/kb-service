@@ -103,10 +103,27 @@ server:                            # kb serve (plan 13.5); each also from KB__SE
 
 auth:
   mode: local                      # local: one user, no token, 127.0.0.1 only | token: bearer tokens per user
+                                   # | google: Sign in with Google for the web, keys for programs (D-057)
   local_user: glen
   rate_limit_per_minute: 120
   tokens_file: deployment/tokens.json   # hashed tokens; git-ignored
   token_days: 90                   # a token expires after this; `kb tokens rotate` (plan 13.3)
+  # Sign-up and access (D-057). Secrets (client_secret, session_secret) and owner_email go in config.local.yaml
+  # (git-ignored; see config.local.example.yaml) or KB__AUTH__... environment variables, never in this file.
+  accounts_file: deployment/accounts.json   # invites and accounts; git-ignored
+  sessions_file: deployment/sessions.json   # web sign-ins (fingerprints only); git-ignored
+  oauth_file: deployment/oauth.json         # AI apps signed in: apps, grants, keys (fingerprints only); git-ignored
+  oauth:
+    access_minutes: 60             # an AI app's key lasts this long; the app renews it quietly
+    refresh_days: 30               # renewal works this long without use, unless revoked
+  owner_email: null                # the first owner's Google address (config.local.yaml)
+  owner_user: null                 # their memory; null = local_user
+  base_url: http://localhost:8765  # where people and AI apps reach the service (sign-in links come back here)
+  session_days: 30                 # how long the web stays signed in
+  session_secret: null             # signs the web session cookie (config.local.yaml)
+  google:
+    client_id: null                # from Google Cloud → Credentials (config.local.yaml)
+    client_secret: null            # (config.local.yaml)
 
 sweep:
   every_minutes: 15                # the scheduler runs sweep(user) for every user this often (kb serve)

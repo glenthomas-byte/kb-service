@@ -393,6 +393,9 @@ def get_source(user_id: str, id: str) -> SourceOut:
             raise KbError("not_found", f"this message was removed on {gone.created_at:%Y-%m-%d}",
                           f"undo_proposal {gone.id} brings it back") from None
         raise not_found(f"message {id}", "ask_memory's passages carry message ids") from None
+    from kb import contexts
+    if not contexts.source_reached(contexts.load(c.kp), s.account, s.context):    # outside an app's contexts
+        raise not_found(f"message {id}", "ask_memory's passages carry message ids")
     ms = []
     for m in s.mentions:
         try:

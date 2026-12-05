@@ -145,6 +145,82 @@ deletes every backup and takes a fresh one, and records the erasure (kind, id, w
 `knowledge/erasures.jsonl`. Stop `kb serve` first: old index versions are cleaned, which a running server may be
 reading. Messages that mention an erased entry are kept; erase each with `--message`.
 
+## Sign-in and access: Google mode (D-057)
+Three modes, set by `auth.mode`:
+- `local`: this computer only, no sign-in. This is the default and what the laptop uses.
+- `token`: keys made with `kb tokens`.
+- `google`: for a hosted memory with invited people.
+
+In Google mode:
+- people sign in to the web with Google, and only invited addresses get in;
+- AI apps sign themselves in the standard MCP way (OAuth), with the person ticking which contexts each app may use;
+- scripts use program keys made on the web's **Access** page.
+
+**1. Make a Google sign-in client (once).**
+1. At console.cloud.google.com, with your own Google account, create a project (e.g. `kb-memory`).
+2. Set up the OAuth consent screen:
+   - External;
+   - scopes `openid`, `email` and `profile` only;
+   - add yourself and each invitee as test users.
+3. Credentials → Create credentials → OAuth client ID → Web application.
+   - Authorised redirect URI: `<base_url>/auth/google/callback`, e.g. `http://localhost:8765/auth/google/callback`
+     or `https://memory.example.com/auth/google/callback`.
+
+**2. Settings.**
+- Copy `config.local.example.yaml` to `config.local.yaml`. It is git-ignored; never commit it or paste its values
+  anywhere.
+- Fill in:
+```yaml
+auth:
+  mode: google
+  base_url: https://memory.example.com      # the address people and apps use; https when hosted
+  owner_email: you@gmail.com                # the first owner: always allowed in, also the operator
+  owner_user: <your memory's folder name>   # keeps your existing memory (default: auth.local_user)
+  session_secret: <long random text>        # python -c "import secrets; print(secrets.token_urlsafe(48))"
+  google:
+    client_id: <from step 1>
+    client_secret: <from step 1>
+```
+- The same settings can come from the environment instead, e.g. `KB__AUTH__MODE=google`,
+  `KB__AUTH__GOOGLE__CLIENT_SECRET=…`. A different local file can be named with `KB_CONFIG_LOCAL`.
+- Then restart `kb serve`.
+- Cookies are marked Secure when `base_url` is https.
+- When hosted, the server must be reached at `base_url` (behind the TLS proxy in `deployment/`). /mcp answers on
+  that host and on localhost.
+
+**3. Use it.**
+- **Web:** open `base_url` and press "Sign in with Google". You stay signed in for `auth.session_days` (30);
+  the button at the top right signs out.
+- **Invite people:** on the **Access** page → Invites, as member or owner.
+  - No email is sent; tell them the address.
+  - Their memory is made at their first sign-in.
+  - Withdrawing signs them out and stops their apps at once.
+- **Connect an AI app:** give it the address of `/mcp`. The app opens a browser, you sign in, tick its contexts
+  (private ones start unticked) and press Allow. For Claude Code:
+  ```
+  claude mcp add --transport http kb https://memory.example.com/mcp
+  ```
+  - The app gets its own key, which lasts an hour (`auth.oauth.access_minutes`) and renews quietly. Renewal
+    works for `auth.oauth.refresh_days` (30) without use.
+  - The Access page lists connected apps. There you can change an app's contexts or disconnect it.
+- **What an app may see:** only its ticked contexts. Anything else reads as not there. A context made later is
+  not added to existing apps.
+  - An app limited to some contexts cannot use the tools that do not follow contexts yet
+    (`kb/services/key_reach.py` `LIMITED_REFUSED`: export, feed, traces, sources and sync, context changes,
+    deletes, review decisions by id). They work when every context is ticked.
+- **Program keys:** Access → Program keys. Each has a name, contexts and an expiry, and is shown once. Send it
+  as `Authorization: Bearer …`.
+  - A key limited to contexts behaves like an app's key.
+  - Keys from `kb tokens create` reach every context, as before.
+- **Operators:** the owner from the settings reads /api/admin and /metrics while signed in. An operator key
+  (`kb tokens create … --operator`) works too.
+
+**What is kept, and where:** deployment/accounts.json, sessions.json and oauth.json, all git-ignored and
+readable by the owner only.
+- Web sessions, app keys, codes and client secrets are stored only as fingerprints.
+- Google is asked only who the person is (email and name). The memory never sees a Google password, mail or
+  calendar.
+
 ## Running it elsewhere (Phase 13)
 Every setting in `config.yaml` can be set from the environment: `KB__<SECTION>__<KEY>=<value>`, e.g.
 `KB__AUTH__MODE=token`, `KB__SERVER__HOST=0.0.0.0`, `KB__STORAGE__USERS_ROOT=/data/users`. `GET /ready` says

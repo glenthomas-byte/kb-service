@@ -11,7 +11,7 @@ export const useKb = create((set, get) => ({
   // ---------------------------------------------------------------- server and sign-in
   health: null,            // { status, version, auth }
   backendDown: false,
-  needToken: false,        // token mode and no (valid) token in this browser
+  needToken: false,        // token mode and no (valid) token in this browser; google mode and not signed in
   signInError: null,
   user: null,
   operator: false,         // signed in with an operator token: only the Operators page (plan 13.3)
@@ -85,7 +85,10 @@ export const useKb = create((set, get) => ({
     return true
   },
 
-  signOut: () => {
+  signOut: async () => {
+    if (get().health?.auth === 'google') {                 // ends the server's session; the cookie is cleared too
+      try { await api.signOut() } catch { /* signed out here anyway */ }
+    }
     clearToken()
     disconnect()
     set({ needToken: true, overview: null, user: null, live: [], operator: false })

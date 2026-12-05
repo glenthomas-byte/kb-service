@@ -419,3 +419,57 @@ def test_compartments_and_routing_rules_on_the_connectors_tab(site, page):
     pg.wait_for_selector("[data-testid=context-pick] option[value=divorce]", state="attached")
     assert "↳ Divorce (private)" in pg.inner_text("[data-testid=context-pick] option[value=divorce]")
     assert pg.errors == []
+
+
+def test_google_sign_in_screen_and_sign_out(site, page, user, tmp_path, monkeypatch):
+    """D-057 step 2: in google mode the web asks to sign in with Google; with a session it opens the memory, and
+    the sign-out button ends the session."""
+    from kb import config
+    from kb.api import sessions
+    monkeypatch.setenv("KB_AUTH_MODE", "google")
+    monkeypatch.setenv("KB_ACCOUNTS_FILE", str(tmp_path / "accounts.json"))
+    monkeypatch.setenv("KB_SESSIONS_FILE", str(tmp_path / "sessions.json"))
+    real_get = config.get
+    monkeypatch.setattr(config, "get", lambda *k, **kw: "owner@example.com" if k == ("auth", "owner_email")
+                        else user if k == ("auth", "owner_user") else real_get(*k, **kw))
+    pg = page
+    pg.goto(site["url"] + "/#/review")
+    pg.wait_for_selector("[data-testid=google-signin]")
+    href = pg.get_attribute("[data-testid=google-signin]", "href")
+    assert href.startswith("/auth/google/start?next=") and "review" in href
+    # as if Google sent the person back: a session for the owner
+    sid = sessions.create(user, "owner@example.com")
+    pg.context.add_cookies([{"name": sessions.COOKIE, "value": sid, "url": site["url"]}])
+    pg.reload()
+    pg.wait_for_selector("[data-testid=nav]")
+    assert pg.inner_text("[data-testid=user]") == user
+    pg.click("button[title='Sign out of this browser']")
+    pg.wait_for_selector("[data-testid=google-signin]")
+    assert sessions.lookup(sid) is None
+    assert [e for e in pg.errors if "401" not in e] == []
+
+
+def test_access_page_keys_and_invites(site, page, user):
+    """D-057 step 5: the Access page — make a program key (shown once, Personal ticked), revoke it; invite someone."""
+    from kb.api import accounts, tokens
+    pg = page
+    pg.on("dialog", lambda d: d.accept())                          # the "are you sure" questions
+    pg.goto(site["url"] + "/#/access")
+    pg.wait_for_selector("[data-testid=access-page]")
+    assert "No apps connected" in pg.inner_text("[data-testid=access-page]")
+    pg.click("[data-testid=key-new]")
+    pg.fill("[data-testid=key-name]", "nightly worker")
+    pg.click("[data-testid=key-create]")
+    key = pg.inner_text("[data-testid=key-value]")
+    assert key.startswith("kb_")
+    rec = tokens.lookup(key)
+    assert rec["label"] == "nightly worker" and rec["contexts"] == ["personal"]
+    pg.wait_for_selector("[data-testid=key-row]:has-text('nightly worker')")
+    pg.click("[data-testid=key-revoke]")
+    _toast(pg, "Key revoked")
+    assert tokens.for_user(user) == []
+    pg.fill("[data-testid=invite-email]", "friend@example.com")
+    pg.click("[data-testid=invite-send]")
+    pg.wait_for_selector("[data-testid=invite-row]:has-text('friend@example.com')")
+    assert accounts.for_email("friend@example.com").state == "invited"
+    assert pg.errors == []

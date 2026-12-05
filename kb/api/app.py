@@ -12,13 +12,55 @@ from kb.api import mcp_bridge
 from kb.api.deps import current_operator
 from kb.api.tracing import TraceMiddleware
 from kb.api import ws
-from kb.api.routes import (admin, connectors, contexts, messages, priors, read, requests, review, sources, tasks,
-                           timeline, traces)
+from kb.api.routes import (access, admin, auth, connectors, contexts, keys, messages, oauth, priors, read,
+                           requests, review, sources, tasks, timeline, traces)
 from kb.jobs import scheduler
 from kb.logging import get_logger
 from kb.services.errors import KbError
 
 log = get_logger(__name__)
+
+
+def _www_authenticate() -> str:
+    """With app sign-in on (google mode), a refused key points the app at where to sign in (RFC 9728)."""
+    from kb.api.deps import auth_mode
+    if auth_mode() == "google":
+        from kb.api.routes.oauth import resource_metadata_url
+        return f'Bearer resource_metadata="{resource_metadata_url()}"'
+    return "Bearer"
+
+
+class KeyContexts:
+    """D-057 step 4: a request with an AI app's key (kba_…), or a program key limited to some contexts (step 5),
+    runs with that key's contexts in force
+    (kb.contexts.key_limit), so every search, list and check below sees only them. Plain ASGI, so the limit holds
+    for the whole request (and a WebSocket's whole connection) in every thread it uses."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode("latin-1")
+            scheme, _, key = auth.partition(" ")
+            if scope["type"] == "websocket" and not key:
+                from urllib.parse import parse_qs
+                key = (parse_qs(scope.get("query_string", b"").decode()).get("token") or [""])[0]
+                scheme = "bearer"
+            key = key.strip()
+            if scheme.lower() == "bearer" and key.startswith(("kba_", "kb_")):
+                from starlette.concurrency import run_in_threadpool
+                from kb import contexts
+                from kb.api import oauth, tokens
+                try:
+                    limit = (await run_in_threadpool(oauth.lookup, key))["contexts"] if key.startswith("kba_") \
+                        else (await run_in_threadpool(tokens.lookup, key)).get("contexts")
+                except KbError:
+                    limit = None                   # refused by the route's own check, with the right status
+                if limit is not None:              # an app's key, or a program key limited to some contexts
+                    with contexts.key_limit(limit):
+                        return await self.app(scope, receive, send)
+        return await self.app(scope, receive, send)
 
 
 def create_app() -> FastAPI:
@@ -29,7 +71,7 @@ def create_app() -> FastAPI:
     async def kb_error(_: Request, e: KbError):
         headers = {"Retry-After": str(e.retry_after)} if getattr(e, "retry_after", None) else None
         if e.code == "unauthorized":
-            headers = {**(headers or {}), "WWW-Authenticate": "Bearer"}
+            headers = {**(headers or {}), "WWW-Authenticate": _www_authenticate()}
         return JSONResponse(status_code=e.status, content={"error": e.to_dict()}, headers=headers)
 
     @app.exception_handler(RequestValidationError)
@@ -44,7 +86,8 @@ def create_app() -> FastAPI:
 
     @app.get("/health", include_in_schema=False)
     def health():
-        return {"status": "ready", "version": __version__, "auth": config.get("auth", "mode", default="local")}
+        from kb.api.deps import auth_mode
+        return {"status": "ready", "version": __version__, "auth": auth_mode()}
 
     @app.get("/ready", include_in_schema=False)
     def ready():
@@ -72,6 +115,24 @@ def create_app() -> FastAPI:
     app.add_middleware(TraceMiddleware)
 
     @app.middleware("http")
+    async def mcp_sign_in(request: Request, call_next):
+        """google mode (D-057 step 3): /mcp needs a key before anything else, so an AI app without one (or with an
+        expired one) is told, by a plain 401, where to sign in — that is how MCP clients find the sign-in."""
+        from kb.api.deps import auth_mode
+        if request.url.path.rstrip("/") == "/mcp" and auth_mode() == "google":
+            scheme, _, key = request.headers.get("authorization", "").partition(" ")
+            try:
+                if scheme.lower() != "bearer" or not key.strip():
+                    raise KbError("unauthorized", "sign in to use this memory", "connect the app to start signing in")
+                from starlette.concurrency import run_in_threadpool
+                from kb.api.deps import resolve_key
+                await run_in_threadpool(resolve_key, key.strip())
+            except KbError as e:
+                return JSONResponse(status_code=e.status, content={"error": e.to_dict()},
+                                    headers={"WWW-Authenticate": _www_authenticate()} if e.status == 401 else None)
+        return await call_next(request)
+
+    @app.middleware("http")
     async def waiting_work(request: Request, call_next):
         """MCP calls (D-049 item 2): tell the MCP layer how many AI tasks wait for this caller, so its reply can say
         so. Only for the caller's own user, after the route has worked out who that is."""
@@ -85,6 +146,8 @@ def create_app() -> FastAPI:
             except Exception as e:                       # never fail a call over the note
                 log.warning("waiting-work note failed", error=f"{type(e).__name__}: {e}")
         return response
+
+    app.add_middleware(KeyContexts)             # outermost: the app's contexts hold for everything above
     app.include_router(read.router)
     app.include_router(tasks.router)
     app.include_router(review.router)
@@ -97,6 +160,10 @@ def create_app() -> FastAPI:
     app.include_router(contexts.router)
     app.include_router(requests.router)
     app.include_router(sources.router)
+    app.include_router(access.router)
+    app.include_router(keys.router)
+    app.include_router(auth.router)
+    app.include_router(oauth.router)
     ws.mount(app)
     mount_web(app)                              # the web app at / (D-037 item 3)
     mcp_bridge.mount(app)                       # last: MCP is generated from the routes above

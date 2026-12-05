@@ -1,5 +1,7 @@
 """Configuration: config.yaml at the deployment root (path from KB_CONFIG), merged over built-in defaults;
 per-user threshold overrides in users/<id>/knowledge/config.yaml. KB_USERS_ROOT overrides storage.users_root.
+config.local.yaml next to it (path: KB_CONFIG_LOCAL; git-ignored) is merged over it: secrets and this machine's
+own settings (D-057).
 
 Any setting can come from the environment (plan 13.5): KB__<SECTION>__<KEY>=<value>, e.g. KB__AUTH__MODE=token,
 KB__SERVER__HOST=0.0.0.0, KB__STORAGE__USERS_ROOT=/data/users; values are read as YAML (numbers, true/false, lists)."""
@@ -27,6 +29,10 @@ def load(path: str | Path | None = None, *, reload: bool = False) -> dict[str, A
         return _cache
     p = Path(path or os.environ.get("KB_CONFIG", ROOT / "config.yaml"))
     cfg = yaml.safe_load(p.read_text()) if p.exists() else {}
+    if path is None:                      # secrets and this machine's own settings, git-ignored (D-057)
+        local = Path(os.environ.get("KB_CONFIG_LOCAL") or p.with_name("config.local.yaml"))
+        if local.exists():
+            cfg = _merge(cfg or {}, yaml.safe_load(local.read_text()) or {})
     for k, v in sorted(os.environ.items()):
         if k.startswith("KB__") and len(parts := k[4:].lower().split("__")) >= 2:
             node = cfg

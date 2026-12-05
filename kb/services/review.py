@@ -165,6 +165,8 @@ def _item(p: Proposal, c: UserCtx, channel: str | None) -> PendingItem:
 
 def _in_view(c: UserCtx, shown, p: Proposal) -> bool:
     """A review item's context: of the message it came from, else of the entry it is about (D-055 views)."""
+    if isinstance(shown, _KeyView):
+        return shown.r.proposal(p)
     from kb import contexts as cx_mod
     cx = cx_mod.load(c.kp)
     if p.source_ids:
@@ -184,12 +186,27 @@ def _in_view(c: UserCtx, shown, p: Proposal) -> bool:
 
 def _view(c: UserCtx, context: str | None):
     from kb import contexts as cx_mod
+    if context is None and cx_mod.reach(cx_mod.load(c.kp)) is not None:
+        return _key_view(c)                          # an app limited to some contexts (D-057 step 4)
     if context is None:
         return None
     try:
         return cx_mod.view(c.kp, context)
     except ValueError as e:
         raise KbError("validation", str(e), "ids are in contexts") from None
+
+
+class _KeyView:
+    """The review items an app limited to some contexts may see: _in_view asks `shown` about a context id; this
+    answers about whole items through key_reach instead."""
+
+    def __init__(self, c: UserCtx):
+        from kb.services import key_reach
+        self.r = key_reach.reach(c)
+
+
+def _key_view(c: UserCtx) -> "_KeyView":
+    return _KeyView(c)
 
 
 def pending(user_id: str, kinds: list[str] | None = None, flags: list[str] | None = None,
@@ -1170,6 +1187,8 @@ def correct(user_id: str, text: str, answer_id: str | None = None, node_id: str 
     c = ctx(user_id)
     if not answer_id and not node_id and changes is None:
         raise KbError("validation", "give answer_id or node_id")
+    from kb.services import key_reach
+    key_reach.check_entries_named(c, node_id, changes)       # an app's contexts (D-057 step 4)
     if changes is not None:
         from kb.correct import apply as apply_mod
         from kb.correct import changes as ch

@@ -45,6 +45,7 @@ class TextHit:
     domain: str = ""
     text: str = ""                    # the whole passage
     entity_ids: list[str] | None = None   # entries the passage involves
+    account: str = ""                 # the account value it is indexed under (names its context)
 
 
 def _schema() -> tantivy.Schema:
@@ -151,7 +152,7 @@ class TextIndex:
         return TextHit(chunk_id=d["chunk_id"][0], source_id=d["source_id"][0], score=round(score, 4), snippet=snippet,
                        channel=d["channel"][0], received_at=d["received_at"][0], tier=d["tier"][0],
                        domain=(d.get_all("domain") or [""])[0], text=d["text"][0],
-                       entity_ids=list(d.get_all("entity_ids") or []))
+                       entity_ids=list(d.get_all("entity_ids") or []), account=(d.get_all("account") or [""])[0])
 
     def search(self, query: str | None, since: datetime | None = None, until: datetime | None = None,
                channels: list[str] | None = None, domain: str | None = None, source_ids: list[str] | None = None,

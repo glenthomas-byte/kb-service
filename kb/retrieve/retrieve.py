@@ -144,8 +144,8 @@ def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool 
         given = conv.ContextMemory.model_validate(dict(memory) if memory else {})
         mem = None if wide else given.model_copy()                # a second, wider try leaves it as it was
         asked = (plan.constraints.context or "").strip().lower() or None
-        if asked and asked != conv.ALL and not cx.get(asked):
-            warnings.append(f"no context called {asked!r}: every context was searched")
+        if asked and asked != conv.ALL and (not cx.get(asked) or not contexts.reaches(cx, asked)):
+            warnings.append(f"no context called {asked!r}: every context was searched")    # (or not this app's)
             asked = None
         outranked, notes, thing = False, [], None
         with trace.step("context", "which context to search", asked=plan.constraints.context,
@@ -159,7 +159,7 @@ def retrieve(user_id: str, raw_plan: dict | qp.QueryPlan, search_messages: bool 
                 why = f"{here} only (you said)"
                 if mem:
                     conv.remember(mem, here, "owner")
-            elif mem and mem.context and cx.get(mem.context):
+            elif mem and mem.context and cx.get(mem.context) and contexts.reaches(cx, mem.context):
                 here = cx.canonical(mem.context)
                 if (thing := _outranks(c, plan, wide, here)) is not None:
                     why = f"every context: {thing!r} is not in {here}, so the remembered context was cleared"

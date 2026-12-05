@@ -81,7 +81,15 @@ def timeline(user_id: str, since: str | None = None, until: str | None = None, k
                 want_kinds.add(n)
             else:
                 out.notes.append(f"unknown event kind {k!r} ignored")
+    from kb.services import key_reach
+    r = key_reach.reach(c)                        # an app's contexts (D-057 step 4)
     ids = _entity_ids(c, entity)
+    if r.limited and ids is not None:
+        ids = {i for i in ids if r.entity_id(i)}
+
+    def reached(source_ids, people) -> bool:
+        return not r.limited or (bool(source_ids) and any(r.source(x) for x in source_ids)
+                                 and all(r.entity_id(x) for x in people if x))
     names: dict[str, str] = {}
 
     def name(i):
@@ -101,6 +109,8 @@ def timeline(user_id: str, since: str | None = None, until: str | None = None, k
                     continue
                 if ids is not None and not (ids & set(ev.participants) or ev.context_id in ids or ev.place_id in ids):
                     continue
+                if not reached([ev.provenance.source_id], [*ev.participants, ev.context_id, ev.place_id]):
+                    continue
                 st_ = "planned" if ev.status == "happened" and d > today else ev.status   # cannot have happened yet
                 if status and st_ not in status:
                     continue
@@ -119,6 +129,8 @@ def timeline(user_id: str, since: str | None = None, until: str | None = None, k
                 except nodes.NodeNotFound:
                     continue
                 for l in e.links:
+                    if r.limited and not r.link(l):
+                        continue
                     other = l.to_id if l.from_id == e.id else l.from_id
                     try:
                         o = nodes.load_node(c.kp, other)
@@ -141,6 +153,8 @@ def timeline(user_id: str, since: str | None = None, until: str | None = None, k
                 if s.status != "active" or (want_kinds and s.kind not in want_kinds):
                     continue
                 if ids is not None and not (ids & set(s.participants) or s.context_id in ids or s.place_id in ids):
+                    continue
+                if not reached([p.source_id for p in s.provenance], [*s.participants, s.context_id, s.place_id]):
                     continue
                 for d in series_mod.dates(s, max(lo, today), hi):        # schedules project forward only
                     out.items.append(Item(date=d.isoformat(), at=rules.parse(s.rule).at,

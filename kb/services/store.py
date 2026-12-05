@@ -219,6 +219,32 @@ def file_under(user_id: str, kind: str, items: list, account: str | None, contex
                 items[i] = m.model_copy(update={"context": want})
 
 
+def _check_key(user_id: str, kind: str, items: list, account: str | None, context: str | None, rules) -> None:
+    """An app limited to some contexts (D-057 step 4) adds only to those: a context it names must be one of them,
+    and with none named, every account must already be filed under one of them (a new account, or a note without
+    one, needs the context said, from those)."""
+    from kb import contexts
+    from kb.services.context import ctx
+    cx = contexts.load(ctx(user_id).kp)
+    if contexts.reach(cx) is None:
+        return
+    for cid in [context, *(getattr(m, "context", None) for m in items), *(getattr(r, "context", None) for r in rules)]:
+        contexts.check_named(cx, cid)
+    if context:
+        return
+    say = KbError("validation", "say which context this belongs to (send it again with `context`)",
+                  "this app's contexts: " + cx.menu())
+    keys = _keys(kind, items, account)
+    if not keys and not all(getattr(m, "context", None) for m in items):
+        raise say
+    for k in keys:
+        have = cx.for_account(k)
+        if have is None:
+            raise say
+        if not contexts.reaches(cx, have):
+            raise contexts.outside_key(have)
+
+
 def store(user_id: str, kind: str, items: list[dict], account: str | None = None,
           context: str | None = None, connector: str | None = None) -> StoreOut:
     if kind not in KINDS:
@@ -235,6 +261,7 @@ def store(user_id: str, kind: str, items: list[dict], account: str | None = None
         if src is None:
             raise KbError("validation", f"unknown connector {connector!r}", "connector ids are listed with sources")
         context, rules = context or src.context, src.rules
+    _check_key(user_id, kind, parsed, account, context, rules)
     if context:
         file_under(user_id, kind, parsed, account, context)
     out = StoreOut(kind=kind)

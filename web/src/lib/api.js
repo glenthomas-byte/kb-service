@@ -42,6 +42,7 @@ const del = (path, params) => request(path + qs(params), { method: 'DELETE' })
 // One function per tool the pages use (the operation ids of the REST API).
 export const api = {
   health:          ()                 => request('/health'),
+  signOut:         ()                 => request('/auth/signout', { method: 'POST' }),
   overview:        ()                 => get('/api/overview'),
   adminUsers:      ()                 => get('/api/admin/users'),
   users:           ()                 => get('/api/users'),
@@ -89,4 +90,13 @@ export const api = {
   taskSummary:     ()                 => get('/api/tasks/summary'),
   releaseTask:     (id)               => post(`/api/tasks/${id}/release`),
   runConnector:    (name, scope)      => post(`/api/connectors/${name}/run`, { scope }),
+  // access (D-057 step 5): connected apps, program keys, invites
+  accessMine:      ()                 => get('/api/access/mine'),
+  appRevoke:       (id)               => post('/api/access/apps/revoke', { id }),
+  appContexts:     (id, contexts)     => post('/api/access/apps/contexts', { id, contexts }),
+  keyCreate:       (body)             => post('/api/access/keys/create', body),
+  keyRevoke:       (prefix)           => post('/api/access/keys/revoke', { prefix }),
+  accounts:        ()                 => get('/api/access/accounts'),
+  invite:          (email, role)      => post('/api/access/invite', { email, role }),
+  withdraw:        (email)            => post('/api/access/withdraw', { email }),
 }

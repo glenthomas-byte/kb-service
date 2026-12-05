@@ -4,7 +4,7 @@
 // stops a running sync. Server sign-ins are placeholders only: nothing is stored. Shown as the Connectors tab
 // (owner 2026-11-30); the API keeps the name sources. Address: #/connectors.
 // Contexts (D-055) are managed here too: the owner's parts of life (work, home, a private matter); every connector
-// belongs to one, and what it brings is filed there.
+// belongs to one, and what it brings is filed there. Never-store rules (D-059) sit by level, below the contexts.
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Pause, Play, Plus, Trash2 } from 'lucide-react'
@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { Empty, ErrorAlert, Loading, Section } from '@/components/kb'
 import { SyncStatus } from '@/components/sync'
+import { NeverStore } from '@/components/neverstore'
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : 'never')
 const TYPES = { slack: 'Slack', gmail: 'Gmail', calendar: 'Calendar', general: 'Other (in plain words)' }
@@ -309,6 +310,7 @@ export default function SourcesPage() {
     <div className="space-y-4">
       <Section title="Sync"><SyncStatus onChange={load} /></Section>
       <Section title={`Contexts (${cx.length})`}><Contexts contexts={cx} sources={out.sources} onChanged={load} /></Section>
+      <Section title="Never store"><NeverStore key={cx.map((c) => c.id + c.name).join()} /></Section>
       <Section title={`Connectors (${out.sources.length})`} right={!adding && (
         <Button size="sm" onClick={() => { setAdding(true); setEditing(null) }} data-testid="source-add"><Plus className="h-4 w-4" /> Add a connector</Button>)}>
         <div className="space-y-3" data-testid="source-list">

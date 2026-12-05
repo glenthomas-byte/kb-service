@@ -41,10 +41,12 @@ class CorrectOut(BaseModel):
 
 
 def _store_words(user_id: str, text: str, mentioned: list[str]) -> str:
+    from kb.ingest import scrub
+    text, removed = scrub.clean(text)                                         # D-058: secrets never stored
     c = ctx(user_id)
     now = timeutil.now_utc()
     s = Source(id=uuid7(), tier="archive", channel="correction", priority="high", received_at=now, ingested_at=now,
-               text=text, hash=src_mod.source_hash(f"{text}|{now.isoformat()}"),
+               text=text, hash=src_mod.source_hash(f"{text}|{now.isoformat()}"), secrets_removed=removed,
                mentions=[SourceMention(entity_id=i, how="extracted") for i in dict.fromkeys(mentioned)])
     commit_content(ContentCommitSet(user_id=user_id, reason="the owner's correction", by="user", sources_put=[s]),
                    embedder=embedder())

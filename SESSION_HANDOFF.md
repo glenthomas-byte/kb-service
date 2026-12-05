@@ -13,6 +13,17 @@ Read this first in a new session. It covers where the work stands, the owner's r
 - **UI redesign** is a KEY later task.
 - **Git.** Commit and push only when the owner says so. The repo is private: https://github.com/glenthomas-byte/kb-service.
 
+## Latest (2026-12-05)
+- D-057 (sign-up and access) committed and pushed as 8add399.
+- **Privacy, roadmap §2 — built, NOT committed yet:**
+  - D-058 secrets never stored (`kb/ingest/scrub.py`).
+  - D-059 never-store rules (`kb/services/never_store.py`, the Connectors tab's "Never store" section,
+    `suggest_never_store` tool).
+- Tests: 550 passed plus the 2 known date-bound failures; 16 of 16 browser tests.
+- **Next on the overview list:** §2.3 per-user encryption, §2.4 erasure from the web, §2.5 the company data stance;
+  then §3 sharing (decide). Discuss one decision at a time before building.
+- Owner's own task still open: the Google client + config.local.yaml, then a real Google sign-in.
+
 ## Current state
 - **Server:** running in screen `kb` on 127.0.0.1:8765 (local auth, user `glen`), started by `MemSys/r`.
 - **Code:** pushed at commit `3e7a08a`, and the working tree is clean. That push included this whole codebase and the web UI (web/src; web/dist is built by `kb web build`).

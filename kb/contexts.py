@@ -215,7 +215,7 @@ def _save(kp, cx: Contexts, message: str) -> None:
 def _slug(text: str, taken: set[str]) -> str:
     base = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:32] or "context"
     out, n = base, 2
-    while out in taken:
+    while out in taken or out == "everywhere":     # the never-store level above the walls (D-059)
         out, n = f"{base}-{n}", n + 1
     return out
 

@@ -126,13 +126,17 @@ def push(user_id: str, key: str, items: list[RawItem], cursor: str | None, *, ne
     from kb.services.ingest import ingest
     c = ctx(user_id)
     items = with_account(items, account)
-    out = {"stored": 0, "duplicates": 0, "triage_tasks_waiting": 0, "items": []}
+    out = {"stored": 0, "duplicates": 0, "triage_tasks_waiting": 0, "secrets_removed": 0, "not_stored": 0,
+           "items": [], "notes": []}
     for i in range(0, len(items), PAGE_MAX):
         o = ingest(user_id, items[i:i + PAGE_MAX], interactive=False, by="import")
         out["stored"] += o.stored
         out["duplicates"] += o.duplicates
         out["triage_tasks_waiting"] += o.triage_tasks_waiting
+        out["secrets_removed"] += o.secrets_removed
+        out["not_stored"] += o.not_stored
         out["items"] += o.items
+        out["notes"] += o.notes
     out["cursor"] = set_cursor(c.cp, key, cursor, never_back=never_back)
     return out
 

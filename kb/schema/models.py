@@ -240,6 +240,7 @@ class Source(Model):
     noise: bool = False
     manifest_path: str = ""                   # path relative to content/, set by the content store
     chunks: list["Chunk"] = []                # passages (D-016), set when archived
+    secrets_removed: list[str] = []           # D-058: kinds of secret code removed before saving (never the secret)
     removed_at: Timestamp | None = None       # removed by the owner (Phase 13): out of every index; kept 14 days for
                                               # undo under content/removed/, then cut to id + hash (not imported again)
 
@@ -330,7 +331,7 @@ class Invalidation(Model):
 
 class Proposal(Model):
     id: Id
-    kind: Literal["extraction", "correction", "merge", "split", "schema", "import", "claim"]
+    kind: Literal["extraction", "correction", "merge", "split", "schema", "import", "claim", "never_store"]
     origin: Literal["message", "answer", "user", "import", "job"] = "message"   # D-021: learned from a question = answer
     source_ids: list[Id]
     entities: list[ProposedEntity] = []

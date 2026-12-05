@@ -12,8 +12,8 @@ from kb.api import mcp_bridge
 from kb.api.deps import current_operator
 from kb.api.tracing import TraceMiddleware
 from kb.api import ws
-from kb.api.routes import (access, admin, auth, connectors, contexts, keys, messages, oauth, priors, read,
-                           requests, review, sources, tasks, timeline, traces)
+from kb.api.routes import (access, admin, auth, connectors, contexts, keys, messages, never_store, oauth, priors,
+                           read, requests, review, sources, tasks, timeline, traces)
 from kb.jobs import scheduler
 from kb.logging import get_logger
 from kb.services.errors import KbError
@@ -160,6 +160,8 @@ def create_app() -> FastAPI:
     app.include_router(contexts.router)
     app.include_router(requests.router)
     app.include_router(sources.router)
+    app.include_router(never_store.router)          # suggest_never_store first: before the web's /{rule_id}
+    app.include_router(never_store.web)
     app.include_router(access.router)
     app.include_router(keys.router)
     app.include_router(auth.router)

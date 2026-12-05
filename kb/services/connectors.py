@@ -18,6 +18,9 @@ class SlackIngestOut(BaseModel):
     triage_tasks_waiting: int
     cursor: str | None                           # latest message ts stored for this channel: resume after it
     items: list[IngestItemOut] = Field(default_factory=list)
+    secrets_removed: int = 0                     # D-058
+    not_stored: int = 0                          # D-059
+    notes: list[str] = Field(default_factory=list)
 
 
 def ingest_slack(user_id: str, channel_id: str, channel_name: str,
@@ -57,6 +60,9 @@ class StructuredIngestOut(BaseModel):
     proposals: int = 0                           # import proposals made (contacts)
     cursor: str | None = None                    # resume after this next time
     items: list[IngestItemOut] = Field(default_factory=list)
+    secrets_removed: int = 0                     # D-058
+    not_stored: int = 0                          # D-059
+    notes: list[str] = Field(default_factory=list)
 
 
 def ingest_email(user_id: str, account: str, messages: list) -> StructuredIngestOut:

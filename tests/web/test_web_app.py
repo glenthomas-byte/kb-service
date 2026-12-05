@@ -473,3 +473,42 @@ def test_access_page_keys_and_invites(site, page, user):
     pg.wait_for_selector("[data-testid=invite-row]:has-text('friend@example.com')")
     assert accounts.for_email("friend@example.com").state == "invited"
     assert pg.errors == []
+
+
+def test_never_store_rules_on_the_connectors_tab_and_a_suggestion_in_review(site, page, user):
+    """D-059: add a rule at a level (try it first), switch on a starter list (its level must be chosen), remove a
+    rule; accept an AI app's suggestion in review after changing its level."""
+    from kb.services import never_store as ns
+    pg = page
+    pg.on("dialog", lambda d: d.accept())
+    pg.goto(site["url"] + "/#/connectors")
+    pg.wait_for_selector("[data-testid=never-store]")
+    pg.click("[data-testid=never-add-everywhere]")
+    pg.fill("[data-testid=never-form-name]", "League")
+    pg.fill("[data-testid=never-form-text]", "Tuesday league")
+    assert pg.locator("[data-testid=never-form-level]").input_value() == "everywhere"
+    pg.click("[data-testid=never-form-try]")
+    assert "Would have caught 1 of" in pg.inner_text("[data-testid=never-tried]")     # reads only
+    pg.click("[data-testid=never-form-save]")
+    _toast(pg, "Rule on")
+    pg.wait_for_selector("[data-testid=never-level-everywhere] [data-testid=never-rule]:has-text('League')")
+    pg.click("[data-testid=never-use-health]")                                            # a starter list
+    assert pg.locator("[data-testid=never-form-level]").input_value() == ""              # no level until chosen
+    assert pg.is_disabled("[data-testid=never-form-save]")
+    pg.select_option("[data-testid=never-form-level]", "personal")
+    pg.click("[data-testid=never-form-save]")
+    pg.wait_for_selector("[data-testid=never-level-personal] [data-testid=never-rule]:has-text('Health')")
+    assert {(r.name, r.level, r.starter) for r in ns.list_rules(user).rules} == {
+        ("League", "everywhere", None), ("Health", "personal", "health")}
+    pg.click("[data-testid=never-level-everywhere] [data-testid=never-remove]")
+    pg.wait_for_selector("[data-testid=never-level-everywhere] [data-testid=never-rule]", state="detached")
+    s = ns.suggest(user, "HR", "personal", {"text": ["disciplinary"]}, reason="keep work HR out", suggested_by="Claude")
+    pg.goto(site["url"] + f"/#/review/item/{s.proposal_id}")
+    pg.wait_for_selector("[data-testid=never-suggestion]")
+    assert "Claude suggests" in pg.inner_text("[data-testid=never-suggestion]")
+    pg.wait_for_selector("[data-testid=never-level] option[value=everywhere]", state="attached")
+    pg.select_option("[data-testid=never-level]", "everywhere")
+    pg.click("[data-testid=never-accept]")
+    _toast(pg, "Rule on")
+    assert ("HR", "everywhere") in {(r.name, r.level) for r in ns.list_rules(user).rules}
+    assert pg.errors == []

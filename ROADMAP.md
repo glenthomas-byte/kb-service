@@ -100,11 +100,12 @@ with no command line.
 - Full erasure is command-line only.
 - Work Slack and email hold sensitive content.
 
-**Phase 2.1: secrets never stored.**
+**Phase 2.1: secrets never stored.** **Status (2026-12-05): built as D-058.**
 - Before a message is stored, code finds and masks passwords, API keys, tokens and card numbers (pattern rules).
 - The original is never written.
 
-**Phase 2.2: "never store" rules.**
+**Phase 2.2: "never store" rules.** **Status (2026-12-05): built as D-059** (rules per level: Everywhere, a
+context, a compartment; AI apps only suggest).
 - Per user, by source, channel, sender or topic (e.g. HR, health, legal).
 - Matching messages are dropped at `store`, with a count shown.
 

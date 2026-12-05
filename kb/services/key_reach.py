@@ -118,6 +118,9 @@ class Reach:
         """A review item: the message it came from, else the entries it is about."""
         if not self.limited:
             return True
+        if p.kind == "never_store":                   # D-059: the level it is for; everywhere only for every context
+            lv = (p.target or {}).get("level")
+            return lv != "everywhere" and self.context(lv)
         if p.source_ids:
             return all(self.source(s) for s in p.source_ids)
         ids = [i for i in (p.target or {}).values() if isinstance(i, str)]

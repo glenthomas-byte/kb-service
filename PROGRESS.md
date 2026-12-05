@@ -455,6 +455,33 @@ itself), test_key_contexts (10), test_key_contexts_api (4), test_access_page (4)
 **Known gaps** (in D-057): tools refused to limited apps; memory-wide counts in overview; contacts split by
 domain on store.
 
+## Secrets never stored (D-058, roadmap §2.1) ☑ 2026-12-05
+- Code removes keys and passwords from every new message before it is saved (`kb/ingest/scrub.py`, called in
+  `ingest`); a marker takes each one's place and the original is never written.
+- Also cleaned: calendar titles and locations, call titles, contact notes and titles, the owner's correction words.
+- Replies say how many were removed (ingest, store, Slack and email pushes); the message page and Home+ show it.
+- Messages stored before are left alone (owner's choice).
+- Tests: test_scrub (34, including a check that the made-up secrets appear nowhere on disk, history included).
+- **Known gap:** a correction that sets a detail on an entry (e.g. a value typed as a "wifi password" detail) is
+  not cleaned; only messages and the fields saved beside them are.
+
+## Never-store rules (D-059, roadmap §2.2) ☑ 2026-12-05
+Built in 4 steps, each shown to the owner.
+1. The rules and the check at the doorway (`kb/services/never_store.py`, called in `ingest` after the context is
+   known, before secrets are removed): levels Everywhere / context / compartment; counts only; replies say what was
+   dropped (ingest, store, Slack and email pushes, notes). A dropped calendar message makes no timeline entry.
+2. AI apps suggest (`suggest_never_store`, the one new AI tool): a review item the owner accepts (level and
+   conditions can be changed) or rejects on the web. confirm/reject, and every rules route, refuse AI apps.
+3. The web: the "Never store" section on the Connectors tab (by level, add / edit / remove, counts), starter lists
+   (Health, HR, Legal, Money; off), "Try it"; the review item for a suggestion.
+4. Docs.
+
+Tests: test_never_store (20), test_never_store_api (3), one browser test (16 of 16 pass). The list of AI tools
+(D-050) now includes suggest_never_store.
+
+**Known gaps** (in D-059): label conditions cannot be tried on stored messages; topics are matched by phrases only;
+a rule whose context is removed stays listed but no longer applies.
+
 ## Later phases
 Wanted (owner 2026-11-04, not scheduled): documents kept on purpose — original file kept, text into the existing
 passage store (vectors + words), a document entry, "keep this attachment" from email (D-041 item 3).

@@ -65,6 +65,9 @@ export default function MessagePage() {
       <Section title={`${s.channel} · ${day(s.received_at)}`} right={
         <span className="flex gap-1">
           {s.noise && <Badge variant="outline">noise</Badge>}
+          {s.secrets_removed?.length > 0 && <Badge variant="outline" data-testid="secrets-removed"
+            title={`Removed before saving: ${[...new Set(s.secrets_removed)].join(', ')}. The originals were never stored.`}>
+            secrets removed: {s.secrets_removed.length}</Badge>}
           {s.disputed && <Badge variant="destructive" title="The owner said part of it was wrong">disputed</Badge>}
           <Badge variant="outline">{s.tier === 'archive' ? 'done' : s.tier === 'staged' ? 'sorted' : 'new'}</Badge>
           <RemoveButton what="message" id={s.id} name="this message" />

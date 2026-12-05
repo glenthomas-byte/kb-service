@@ -92,6 +92,8 @@ class StoreOut(BaseModel):
     events: int = 0                              # timeline entries written (calendar, calls)
     proposals: int = 0                           # person proposals made (contacts)
     triage_tasks_waiting: int = 0
+    secrets_removed: int = 0                     # D-058: keys and passwords removed before saving
+    not_stored: int = 0                          # D-059: dropped by never-store rules
     cursors: dict[str, str] = Field(default_factory=dict)   # resume after these next time (email / slack / calendar)
     items: list[IngestItemOut] = Field(default_factory=list)
     tasks: list[Any] = Field(default_factory=list)          # AI tasks to do now (a high-priority note)
@@ -115,11 +117,13 @@ def _parse(kind: str, items: list[dict]) -> list:
 
 def _add(out: StoreOut, r, cursor_key: str | None = None) -> None:
     d = r.model_dump() if hasattr(r, "model_dump") else dict(r)
-    for k in ("stored", "duplicates", "events", "proposals", "triage_tasks_waiting"):
+    for k in ("stored", "duplicates", "events", "proposals", "triage_tasks_waiting", "secrets_removed",
+              "not_stored"):
         setattr(out, k, getattr(out, k) + int(d.get(k) or 0))
     out.items += [IngestItemOut.model_validate(x) for x in d.get("items") or []]
     out.tasks += d.get("tasks") or []
     out.how_to = d.get("how_to") or out.how_to
+    out.notes += [n for n in d.get("notes") or [] if n not in out.notes]
     if cursor_key and d.get("cursor"):
         out.cursors[cursor_key] = d["cursor"]
 
@@ -143,7 +147,8 @@ def _messages(user_id: str, items: list[MessageItem], account: str | None, out: 
         for i, m in emails:
             _need(m, i, "id", "from", "when")
         msgs = [EmailMessage(message_id=m.id, thread_id=m.thread, subject=m.subject or "", sender=m.sender, to=m.to,
-                             cc=m.cc, date=m.when, text=m.text, attachments=m.attachments, context=routes[i])
+                             cc=m.cc, date=m.when, text=m.text, attachments=m.attachments, context=routes[i],
+                             labels=m.labels)
                 for i, m in emails]
         _add(out, connectors.ingest_email(user_id, account, msgs), f"email:{account}")
     if slacks:
@@ -166,7 +171,7 @@ def _messages(user_id: str, items: list[MessageItem], account: str | None, out: 
         raw = [RawItem(channel=m.source, text=(f"{m.subject}\n\n{m.text}" if m.subject else m.text),
                        received_at=m.when, reference_time=m.about_time, external_id=m.id, context_ref=m.thread,
                        author=m.sender, participants=[*m.to, *m.cc][:200], priority=m.priority,
-                       context=routes[i] or m.context,
+                       context=routes[i] or m.context, labels=m.labels, channel_name=m.channel_name,
                        account=f"{m.source}:{account}" if account else None) for i, m in rest]
         interactive = len(raw) == 1 and raw[0].priority == "high"     # a note the user just gave: sort it now
         for k in range(0, len(raw), MAX_BATCH):

@@ -23,3 +23,7 @@ class RawItem(Model):
                                 "'<channel>:<account>' (email:glen@acme.com): decides its context (D-044)")
     context: str | None = Field(None, max_length=40, description="file it under this context instead "
                                 "(a note about work typed by the owner)")
+    labels: list[str] = Field(default_factory=list, max_length=50, description="email labels, for never-store rules "
+                              "(D-059); not stored")
+    channel_name: str | None = Field(None, max_length=200, description="the channel's name, for never-store rules "
+                                     "(D-059); not stored")

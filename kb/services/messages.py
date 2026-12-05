@@ -367,6 +367,7 @@ class SourceOut(BaseModel):
     thread: list[str] = Field(default_factory=list)           # ids of the messages in the same thread, in order
     extraction_ids: list[str] = Field(default_factory=list)
     account: str | None = None                                # the account it came through (e.g. slack:acme.slack.com)
+    secrets_removed: list[str] = Field(default_factory=list)  # D-058: kinds removed before saving (never the secret)
 
 
 def _removal(c, source_id: str):
@@ -408,7 +409,7 @@ def get_source(user_id: str, id: str) -> SourceOut:
                      external_id=s.external_id, author=s.author, participants=s.participants, text=s.text,
                      classification=s.classification, noise=s.noise, disputed=s.disputed, mentions=ms,
                      thread=src_mod.thread(c.cp, s.channel, s.context_ref), extraction_ids=s.extraction_ids,
-                     account=s.account)
+                     account=s.account, secrets_removed=s.secrets_removed)
 
 
 # ---------------------------------------------------------------- ingest_status

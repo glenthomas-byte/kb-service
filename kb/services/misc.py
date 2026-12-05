@@ -24,6 +24,7 @@ class CaptureOut(BaseModel):
     duplicate: bool = False
     tasks: list[LLMTask] = Field(default_factory=list)      # AI tasks for the caller to do now (triage)
     how_to: str | None = None
+    notes: list[str] = Field(default_factory=list)          # e.g. not stored: a never-store rule matched (D-059)
 
 
 def capture(user_id: str, text: str, channel: str = "chat", priority: Literal["high", "normal"] = "high",
@@ -40,7 +41,8 @@ def capture(user_id: str, text: str, channel: str = "chat", priority: Literal["h
                    content_pointers=content_pointers or [], context=context)
     r = ingest(user_id, [item], interactive=True)
     one = r.items[0]
-    return CaptureOut(source_id=one.source_id, tier=one.tier, duplicate=one.duplicate, tasks=r.tasks, how_to=r.how_to)
+    return CaptureOut(source_id=one.source_id, tier=one.tier, duplicate=one.duplicate, tasks=r.tasks, how_to=r.how_to,
+                      notes=r.notes)
 
 
 class FeedOut(BaseModel):

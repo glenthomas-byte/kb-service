@@ -13,7 +13,7 @@ from kb.store.layout import KnowledgePaths
 from tests.conftest import NOW, cs, ent, link
 from tests.e2e.conftest import mcp_session, rest_tool
 
-EXPECTED_TOOLS = {"ask_memory", "claim_groups", "confirm", "context_change", "contexts", "correct", "create_test_task", "decide_claims", "delete_node", "delete_source", "export", "feed_read", "find", "get_answer", "get_node", "get_proposal", "get_source", "get_task", "get_trace", "ingest_status", "list_answers", "list_nodes", "next_tasks", "overview", "pending", "priors_get", "priors_set", "recent_traces", "record_answer", "reextract", "reject", "release_task", "run_connector", "same_person", "schema_get", "schema_propose", "source_change", "sources", "store", "submit_task", "sync", "task_summary", "timeline", "unconfirmed", "undo_proposal"}  # D-050: HIDDEN_FROM_AI are web/REST only
+EXPECTED_TOOLS = {"ask_memory", "claim_groups", "confirm", "context_change", "contexts", "correct", "create_test_task", "decide_claims", "delete_node", "delete_source", "export", "feed_read", "find", "get_answer", "get_node", "get_proposal", "get_source", "get_task", "get_trace", "ingest_status", "list_answers", "list_nodes", "next_tasks", "overview", "pending", "priors_get", "priors_set", "recent_traces", "record_answer", "reextract", "reject", "release_task", "run_connector", "same_person", "schema_get", "schema_propose", "source_change", "sources", "store", "submit_task", "suggest_never_store", "sync", "task_summary", "timeline", "unconfirmed", "undo_proposal"}  # D-050: HIDDEN_FROM_AI are web/REST only
 
 
 def test_phase2_end_to_end(server):

@@ -1368,3 +1368,172 @@ the real-Google trial waits for the owner's Google client. Roadmap item #1.
   - PROGRESS and ROADMAP updated.
   - **Left for the owner:** create the Google client, fill in config.local.yaml, then try a real sign-in on
     localhost in google mode, and connect Claude Code through it.
+
+## D-058 — Secrets are never stored: code removes keys and passwords from messages before saving
+
+**Status:** approved and built 2026-12-05 (owner: "go ahead"). The owner agreed the choices below (what counts as a
+secret: "yes, looks good"; messages already stored: option c, leave them alone). Roadmap §2 Privacy, phase 2.1;
+partly lifts D-011 (privacy deferred).
+
+**Why:** work Slack and email will sit on a hosted server. People paste keys and passwords into messages; once
+saved, they would be in the message, the search index, the history (undo) and the backups, and only a history
+rewrite could remove them.
+
+### What it does (plain)
+1. **One check at the doorway.** Every message enters through `ingest` (AI apps, connectors, the web). Before
+   anything is saved, code (no AI, no cost) scans the message text, and its subject when it has one.
+2. **Always removed** (a recognisable shape, so few false alarms):
+   - API keys and tokens of known services: Slack, GitHub, AWS, Google, Stripe, OpenAI, Anthropic and similar;
+   - private key blocks ("BEGIN … PRIVATE KEY");
+   - sign-in tokens (JWTs: the long three-part tokens);
+   - passwords inside web addresses (`https://user:password@host`);
+   - card numbers, only when they pass the card-number checksum.
+3. **Removed only when labelled:** a value after "password:", "pwd =", "passcode", "secret:", "api key:",
+   "token:" and similar.
+4. **Left alone:** phone numbers, email addresses, home addresses, dates of birth: the memory needs them to know
+   who people are. Personal topics (HR, health) belong to the "never store" rules (roadmap phase 2.2).
+   National insurance / social security and bank account numbers are not included for now.
+5. **A marker in its place:** each one becomes `[secret removed: <kind>]`, e.g. `[secret removed: API key]`; the
+   rest of the message is kept, so its meaning survives.
+6. **The original is never written anywhere:** not the message, the search index, the history or the backups.
+   There is no undo, on purpose.
+7. **Messages already stored are left as they are** (owner's choice c). Only new messages are protected; the
+   existing memory is not scanned or cleaned. Cleaning old messages properly needs history rewriting, which comes
+   with erasure from the web (roadmap phase 2.4).
+
+### Details (decided by me, shown to the owner)
+- **Duplicates:** the repeat check compares the cleaned text, so the same message sent twice is still one.
+- **AI apps are told:** the store/ingest reply says how many secrets were removed (e.g. "1 secret removed"), so
+  an app does not retry or think something failed.
+- **Visible in Home+:** a cleaned message records the count and kinds (never the secret) and shows
+  "secrets removed: 1".
+- **Tests** use made-up keys only, and check that the original appears nowhere: message, search index, history.
+
+### Build (when approved, about half a day)
+1. A new code file with the rules and the replacement (kb/ingest/secrets.py or similar), with unit tests per kind,
+   including near-misses that must be left alone.
+2. The doorway change in `ingest`, before the duplicate check and before saving; the count on the message and in
+   the reply.
+3. The Home+ note on a cleaned message.
+4. README, PROGRESS and ROADMAP updated.
+
+### Progress
+- **Built 2026-12-05.**
+  - `kb/ingest/scrub.py`: the rules; `clean(text)` gives the cleaned text and the kinds removed.
+  - `ingest` cleans each item before the repeat check and before saving; `Source.secrets_removed` holds the
+    kinds (never the secret). The count is in the ingest, store, Slack and email/calendar replies, with a note
+    ("2 secrets removed before saving (API key, password)").
+  - Also cleaned, because they are saved beside the message: calendar titles and locations (timeline events),
+    call titles, contact notes and job titles (import proposals), and the owner's correction words.
+  - Request traces keep only the method and path, never message text, so nothing else needed changing.
+  - The message page and Home+ show "secrets removed: N" (the kinds on hover).
+  - Tests: tests/unit/ingest/test_scrub.py (34): each kind, near-misses left alone, and a check that made-up
+    secrets appear nowhere on disk after saving (messages, index, history objects).
+- **Known gap:** a correction that sets a detail on an entry (an operation's value) is not cleaned; only messages
+  and the fields saved beside them are.
+
+## D-059 — Never-store rules: messages matching the owner's rules are dropped before saving
+
+**Status:** approved 2026-12-05 (owner: "ok - go ahead") and built the same day in 4 steps. The owner agreed each
+choice below (code only: "a for now is good"; rules by context within the hierarchy, with an Everywhere level:
+"yes"; AI apps may suggest: "b is better"; starter lists off: "a"; old messages left alone: "a"; every rule needs
+a confirmed context). Roadmap §2 Privacy, phase 2.2.
+
+**Why:** some things should not be in the memory at all (HR matters, health, a legal case, a noisy channel).
+Once saved, a message is in the search index, the history and the backups, and only a history rewrite removes it.
+
+### What it does (plain)
+1. **Code only, at the doorway.** A rule matches with the same conditions as routing rules (D-056): from, to,
+   email label, Slack channel, subject, words or phrases in the text. Phrases match whole, ignoring capitals.
+   Within one condition any value counts; when a rule has several conditions, all must hold. No AI judges topics
+   (AI only sees a message after it is saved, which would break "never stored"). An AI check that flags what got
+   through can come later, once erasing from the web exists (roadmap 2.4).
+2. **Rules belong to a level, within the context hierarchy:**
+   - **Everywhere:** above the walls; covers every message, in any context, including walls made later.
+   - **A wall** (a top-level context such as Personal or Ibotta): covers that context and all its compartments.
+   - **A compartment:** covers only that compartment.
+   A message is checked against its own context's rules, the wall above it, and Everywhere.
+3. **Every rule needs a confirmed level, never guessed** (as for messages, D-055):
+   - On the web, a rule cannot be saved until its level is chosen; there is no default.
+   - An AI app suggesting a rule must name the context; when it cannot tell, it asks the owner first.
+   - Switching on a starter list also asks for its level.
+4. **The order at the doorway:** work out the message's context (its account and the routing rules) → check the
+   never-store rules for that context → remove secrets (D-058) → save. When the context is unclear the memory
+   already asks the owner and stores nothing until answered, so nothing slips through in between.
+5. **Who manages them:** only the owner, on the web, in a rules section per context in the Connectors tab (where
+   contexts are managed), plus an Everywhere section.
+   - **AI apps may only suggest a rule.** It arrives in the review list ("Suggested rule: never store
+     #hr-private, in Ibotta"); the owner accepts, edits (including its level) or rejects it. Accepting confirms
+     the rule and its level; nothing applies until then.
+   - An app can suggest rules only for contexts its key reaches (D-057), and Everywhere only when it reaches every
+     context.
+   - A rule silently drops messages, so an app could otherwise stop part of the memory filling, or undo the
+     owner's protection.
+6. **Starter lists, offered but off.** Health, HR, Legal and Money, written as phrases rather than single words
+   where possible (so "pipeline health check" is not caught). The owner switches one on, chooses its level, and
+   can edit its phrases before or after.
+7. **"Try it."** Before switching a rule on, the owner can see how many already-stored messages it would have
+   caught, with a few example subjects. It only reads; nothing is dropped or changed.
+8. **Messages already stored are left as they are.** "Try it" shows which match; removing them properly waits
+   for erasing from the web (roadmap 2.4), which can then offer "erase the stored messages this rule matches".
+
+### Details (decided by me, shown to the owner)
+- **What is kept when a message is dropped:** a count per rule and the date it last matched. Nothing about the
+  message: no sender, subject or words.
+- **AI apps are told:** the reply says "2 messages not stored: rule 'HR' matched", so they do not retry.
+- **Syncing moves on:** a connector's position moves past dropped messages, so they are not fetched again.
+- **Everything arriving is checked:** messages, notes, calendar events, call transcripts and contacts. A dropped
+  calendar message makes no timeline entry; a dropped contact makes no import proposal.
+- **The owner's own typed notes are checked too:** the reply says when one was dropped.
+
+### Build (when approved, about 1½–2 days)
+1. The rules (stored per memory with their level), the check at the doorway after the context is known, the
+   counts, and the replies.
+2. The "suggest a rule" AI tool and its review item (accept, edit level or wording, reject), limited to the key's
+   contexts.
+3. The web: a rules section per context and for Everywhere in the Connectors tab; the starter lists; "try it".
+4. Tests (each level, the order with routing, suggestions, nothing of a dropped message left on disk), README,
+   PROGRESS and ROADMAP.
+
+### Progress
+- **Step 1 done 2026-12-05: the rules and the check.**
+  - `kb/services/never_store.py`: rules in knowledge/never_store.json (in git), counts in never_store_counts.json
+    (state: a count and a date per rule, nothing about messages).
+  - `ingest` checks after the message's context is known (account and routing rules) and before secrets are
+    removed and anything is saved; a dropped item comes back as tier "not_stored" with the rule's name.
+  - Fields: people from the item's headers; labels and the channel name are passed along with the item (RawItem
+    `labels`, `channel_name`, not stored); the subject and Slack channel are read from the first line the
+    connectors write.
+  - Replies: `not_stored` and a note in ingest, store, the Slack and email/calendar pushes and capture.
+    Connector positions still move past dropped messages; a dropped calendar or contact item makes no timeline
+    entry or proposal.
+  - No context may be called "everywhere".
+- **Step 2 done 2026-12-05: AI apps suggest, the owner decides.**
+  - The AI tool `suggest_never_store` (name, level, conditions, reason): a review item of kind never_store. The
+    level is required and must be inside the app's contexts (D-057); Everywhere only for an app with every
+    context. The same suggestion again returns the waiting one.
+  - The generic confirm/reject refuse it; accepting or rejecting is on the web only
+    (/api/never-store/suggestions/{id}/accept|reject, not MCP tools), as are listing, adding, changing and removing
+    rules: refused over MCP and to app or limited keys.
+  - Accepting can change the name, level and conditions; the rule records "suggested by <app>, confirmed by the
+    owner".
+  - A limited app sees only suggestions for its contexts in the review list.
+- **Step 3 done 2026-12-05: the web.**
+  - The "Never store" section of the Connectors tab (web/src/components/neverstore.jsx): Everywhere, then each
+    context and its compartments, each with its rules (conditions, dropped count, last matched, who suggested),
+    add / edit / remove.
+  - The form needs a level chosen by the owner (a level's own button fills it in; otherwise "choose…").
+  - "Try it" (/api/never-store/try): stored messages in that level the rule would have caught, with up to 5
+    examples; reads only.
+  - Starter lists Health, HR, Legal, Money (phrases), off; "Use…" fills the form with the level left empty.
+  - The review item for a suggestion (ReviewPage): who suggested it and why; name, conditions and level editable;
+    Accept the rule / No.
+- **Step 4 done 2026-12-05:** README, PROGRESS, ROADMAP.
+- Tests: tests/unit/test_never_store.py (20), tests/unit/api/test_never_store_api.py (3), one browser test.
+- **Known gaps:**
+  - Label conditions cannot be tried on stored messages (labels are not kept); "Try it" says so.
+  - Topics are matched by phrases only (by design for now); an AI check for what gets through waits for erasing
+    from the web (roadmap 2.4).
+  - A rule on a context that is later removed stays listed ("(gone)") but no longer applies; a joined context's
+    rules follow it into the context it joined.
+  - The server's own connector runs (D-042, unused) do not report the dropped count.

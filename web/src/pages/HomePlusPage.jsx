@@ -237,6 +237,9 @@ function More({ node, depth, selected, onPick }) {
   )
 }
 
+// D-058: secrets removed before saving (the kinds only, never the secret).
+const secretsNote = (kinds) => `secrets removed: ${kinds.length}`
+
 // ---------------------------------------------------------------- the right side
 // Entries and messages: a display made for their kind, with the readable text and the raw record one click away.
 const LOADERS = {
@@ -246,7 +249,8 @@ const LOADERS = {
   message: (id) => api.source(id).then((s) => ({
     title: s.channel === 'slack' && parseSlack(s.text).channel ? `#${parseSlack(s.text).channel}` : `${nice(s.channel)} message`,
     sub: [day(s.received_at), s.author?.name || s.author?.email,
-      s.noise ? 'noise' : s.tier === 'archive' ? 'processed' : 'waiting to be processed']
+      s.noise ? 'noise' : s.tier === 'archive' ? 'processed' : 'waiting to be processed',
+      s.secrets_removed?.length && secretsNote(s.secrets_removed)]
       .filter(Boolean).join(' · '), display: <SourceDisplay s={s} />, readable: s.text, raw: s, noise: s.noise,
     link: href('message', id), linkLabel: 'Open the message page' })),
   answer: (id) => api.answer(id).then((a) => ({

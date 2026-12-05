@@ -115,6 +115,10 @@ def _summary_line(p: Proposal, c: UserCtx | None = None) -> str:
         return f"claim: {_name(c, t.get('node_id'))} {t['attribute']} = {t.get('value')!r} (unconfirmed)"
     if p.kind == "claim":
         return f"claim: {_fact_line(c, t.get('node_id'), t.get('link_id'))} (unconfirmed)"
+    if p.kind == "never_store":
+        from kb import contexts as cx_mod
+        from kb.services import never_store
+        return never_store.suggestion_line(cx_mod.load(c.kp) if c is not None else None, t)
     if p.kind == "schema":
         ch = p.schema_change or {}
         k = next(iter(ch), "change")
@@ -169,6 +173,9 @@ def _in_view(c: UserCtx, shown, p: Proposal) -> bool:
         return shown.r.proposal(p)
     from kb import contexts as cx_mod
     cx = cx_mod.load(c.kp)
+    if p.kind == "never_store":                       # D-059: the level it is for (everywhere: every view)
+        lv = (p.target or {}).get("level")
+        return True if lv == "everywhere" else shown(lv)
     if p.source_ids:
         try:
             s_ = src_mod.load(c.cp, p.source_ids[0])
@@ -508,6 +515,9 @@ def confirm(user_id: str, proposal_id: str, edits: ProposalEdits | None = None, 
                              "git_sha": _sha_for(c, p.id)})
     if p.status != "open":
         raise KbError("conflict", f"proposal {p.id} is {p.status}", "only open proposals can be confirmed")
+    if p.kind == "never_store":
+        raise KbError("forbidden", "a suggested never-store rule is decided by the owner on the web",
+                      "tell the owner it is waiting in their review list")
     now = timeutil.now_utc()
     if p.kind == "schema":
         try:
@@ -742,6 +752,9 @@ def reject(user_id: str, proposal_id: str, reason: str | None = None, save_test_
         return RejectOut(proposal_id=p.id, status="rejected")
     if p.status != "open":
         raise KbError("conflict", f"proposal {p.id} is {p.status}", "only open proposals can be rejected")
+    if p.kind == "never_store":
+        raise KbError("forbidden", "a suggested never-store rule is decided by the owner on the web",
+                      "tell the owner it is waiting in their review list")
     if p.kind == "claim" and p.target:
         _settle_claim(c, p, False, by, reason)
         return RejectOut(proposal_id=p.id, status="rejected")

@@ -25,6 +25,7 @@ from pydantic import Field
 
 from kb import timeutil
 from kb.connectors.slack import TEXT_MAX
+from kb.ingest import scrub
 from kb.ingest.raw import RawItem
 from kb.schema.models import ContentPointer, Model, PartialDate, Participant, Timestamp
 from kb.services.context import ctx, embedder
@@ -52,6 +53,7 @@ class EmailMessage(Model):
     date: Timestamp
     text: str = Field("", max_length=200_000, description="the plain-text body (quoted replies may be cut)")
     attachments: list[Attachment] = Field(default_factory=list, max_length=100)
+    labels: list[str] = Field(default_factory=list, max_length=50, description="its labels (never-store rules)")
 
     model_config = {**Model.model_config, "populate_by_name": True}
     context: str | None = Field(None, max_length=40, description="filed under this context (a routing rule)")
@@ -131,7 +133,7 @@ def email_items(m: EmailMessage) -> list[RawItem]:
     return [RawItem(channel="email", text=text, received_at=m.date, reference_time=timeutil.to_utc(m.date).date()
                     .isoformat(), external_id=m.message_id, context_ref=m.thread_id or _thread_of(m.subject),
                     author=m.sender, participants=[*m.to, *m.cc][:200], content_pointers=pointers,
-                    context=m.context)]
+                    context=m.context, labels=m.labels)]
 
 
 # ---------------------------------------------------------------- calendar
@@ -207,6 +209,7 @@ def calendar_events(user_id: str, pairs: list[tuple[CalendarEvent, str]]) -> lis
     now = timeutil.now_utc()
     out, write = [], []
     for e, sid in pairs:
+        e = e.model_copy(update={"title": scrub.text(e.title), "location": scrub.text(e.location)})   # D-058
         kinds = c.schema.event_kinds
         kind = e.kind if e.kind in kinds and e.kind != "run" else "meeting"
         day = _day(e.start)
@@ -272,6 +275,7 @@ def call_event(user_id: str, t: CallTranscript, sid: str) -> str:
     from kb.services.review import _commit
     from kb.store.commit import CommitSet
     c = ctx(user_id)
+    t = t.model_copy(update={"title": scrub.text(t.title)})                 # D-058
     eid = str(uuid.uuid5(_NS, f"{user_id}/call/{t.call_id}"))
     ev = Event(id=eid, kind="call", occurred_on=timeutil.local_date(t.started_at).isoformat(),
                at=_time(t.started_at), title=(t.title or None) and t.title[:200],
@@ -306,6 +310,7 @@ def contact_proposal(user_id: str, k: Contact, sid: str):
     phone, birthday and note go on the entry in the address book's context (or the first); the organisation and
     title on the entry of the first email outside it (a work address), else the same one. Matching stays within
     each context."""
+    k = k.model_copy(update={"note": scrub.text(k.note), "title": scrub.text(k.title)})   # D-058
     from kb import contexts
     from kb.content import sources as src_mod
     from kb.ids import uuid7
@@ -392,7 +397,8 @@ def after(user_id: str, kind: str, objs: list, groups: list[list], items: list) 
         firsts.append(items[pos] if g else None)
         pos += len(g)
     done = {"events": 0, "proposals": 0}
-    fresh = [(o, f.source_id) for o, f in zip(objs, firsts) if f is not None and not f.duplicate]
+    fresh = [(o, f.source_id) for o, f in zip(objs, firsts)
+             if f is not None and not f.duplicate and f.source_id]          # dropped by a never-store rule: nothing
     if kind == "calendar" and fresh:
         done["events"] = len(calendar_events(user_id, fresh))
     elif kind == "transcript":

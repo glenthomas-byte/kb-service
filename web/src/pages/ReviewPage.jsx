@@ -160,6 +160,58 @@ function ChangeItem({ p, summary }) {
   )
 }
 
+// D-059: a never-store rule an AI app suggested. Accepting confirms the rule and its level; both can be changed first.
+export const FIELD_LABELS = { from: 'from', to: 'to', label: 'label', channel: 'channel', subject: 'subject has', text: 'text has' }
+const splitValues = (s) => s.split(',').map((x) => x.trim()).filter(Boolean)
+
+function NeverStoreItem({ p, onDone }) {
+  const t = p.target || {}
+  const [levels, setLevels] = useState(null)
+  const [name, setName] = useState(t.name || '')
+  const [level, setLevel] = useState(t.level || '')
+  const [when, setWhen] = useState(() => Object.fromEntries(Object.entries(t.when || {}).map(([k, v]) => [k, v.join(', ')])))
+  const [busy, run] = useAction()
+  useEffect(() => { api.neverRules().then((r) => setLevels(r.levels)).catch(() => setLevels([])) }, [])
+  const changes = () => ({ name, level, when: Object.fromEntries(Object.entries(when).map(([k, v]) => [k, splitValues(v)])) })
+  return (
+    <div className="space-y-3 text-sm" data-testid="never-suggestion">
+      <p><b>{t.suggested_by || 'An AI app'}</b> suggests: never store messages matching this rule.
+        {t.reason && <span className="text-muted-foreground"> Why: “{t.reason}”</span>}</p>
+      <label className="block">Name
+        <Input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-72" data-testid="never-name" />
+      </label>
+      <div className="space-y-1">
+        {Object.keys(when).map((k) => (
+          <label key={k} className="flex items-center gap-2">
+            <span className="w-24 text-muted-foreground">{FIELD_LABELS[k] || k}</span>
+            <Input value={when[k]} onChange={(e) => setWhen({ ...when, [k]: e.target.value })} className="flex-1"
+              data-testid={`never-when-${k}`} />
+          </label>
+        ))}
+        <p className="text-xs text-muted-foreground">Several values: separate with commas (any of them counts).</p>
+      </div>
+      <label className="block">Applies to
+        <select value={level} onChange={(e) => setLevel(e.target.value)} data-testid="never-level"
+          className="ml-2 h-8 rounded-md border bg-transparent px-2 text-sm">
+          {(levels || []).map((l) => <option key={l.id} value={l.id}>{l.compartment ? '\u00a0\u00a0' : ''}{l.label}</option>)}
+        </select>
+      </label>
+      <p className="text-xs text-muted-foreground">Accepting confirms the rule and where it applies. Matching messages are dropped
+        before saving from then on; messages already stored are not changed.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={!!busy || !level || !name.trim()} data-testid="never-accept"
+          onClick={() => run('accept', () => api.neverAccept(p.id, changes()), 'Rule on: matching messages will not be stored', onDone)}>
+          <Check className="h-4 w-4" /> Accept the rule
+        </Button>
+        <Button variant="secondary" disabled={!!busy} data-testid="never-reject"
+          onClick={() => run('reject', () => api.neverReject(p.id, 'the owner said no (web)'), 'Declined', onDone)}>
+          <X className="h-4 w-4" /> No
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function ItemDetail({ id, item, onDone }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -177,7 +229,8 @@ export function ItemDetail({ id, item, onDone }) {
   return (
     <Section title={item ? item.summary_line.split(':')[0] : p.kind} right={<Flags flags={p.flags} />}>
       <div className="space-y-4" data-testid="review-detail">
-        {p.kind === 'merge' ? <MergeItem p={p} onDone={onDone} /> : (
+        {p.kind === 'merge' ? <MergeItem p={p} onDone={onDone} />
+          : p.kind === 'never_store' ? <NeverStoreItem p={p} onDone={onDone} /> : (
           <>
             {p.kind === 'schema' ? <SchemaItem p={p} /> : <ChangeItem p={p} summary={item?.summary_line} />}
             <div className="flex flex-wrap gap-2">

@@ -83,6 +83,31 @@ Slack (D-028): ask Claude Code to read a channel with its Slack tools and `store
 source slack, channel, id = ts, thread); where to resume is in `ingest_status` → `cursors["slack:<channel_id>"]`. Search raw messages with
 `search_messages` (words + meaning, optionally only those involving one entry), read one with `get_source`.
 
+**Secrets are never stored (D-058).** Before a message is saved, code (no AI) replaces keys and passwords with a
+marker such as `[secret removed: API key]`; the original is never written (message, search index, history,
+backups), so there is no undo. Always removed: known services' API keys and tokens, private key blocks, sign-in
+tokens (JWTs), passwords inside web addresses, card numbers that pass the checksum. Removed only when labelled:
+"password:", "pwd =", "passcode", "api key:", "secret:", "token:"… Phone numbers, emails, addresses and birthdays
+are kept. The `store` reply says how many were removed (`secrets_removed`, and a note); the message page and Home+
+show "secrets removed: N". Messages stored before D-058 are left as they are. Rules: `kb/ingest/scrub.py`.
+
+**Never-store rules (D-059).** The owner's rules for messages that are dropped at the doorway, before anything is
+saved; only a count per rule and the date it last matched are kept.
+- **Matching (code only):** the routing-rule conditions — from, to, Gmail label, Slack channel, subject, text.
+  Phrases match whole, ignoring capitals; any value of a condition counts; all the conditions given must hold.
+- **Levels:** Everywhere (every context, new ones too), a context (with its compartments) or one compartment. A
+  message is checked against its own context, the wall above it and Everywhere, after its context is worked out
+  and before secrets are removed and it is saved.
+- **Managed by the owner on the web:** the "Never store" section of the Connectors tab. Every rule needs a level
+  chosen by the owner. "Try it" shows how many stored messages a rule would have caught (reads only). Starter lists
+  (Health, HR, Legal, Money) are offered, off until switched on.
+- **AI apps can only suggest:** the `suggest_never_store` tool (a name, a level, conditions; the app asks the owner
+  where if unsure). The suggestion waits in the review list; the owner accepts it (changing its level or
+  conditions if they like) or says no. Apps cannot list, change or decide rules.
+- Replies say what was dropped (`not_stored`, and a note "1 message not stored: never-store rule 'HR' matched").
+  Messages stored before a rule are left as they are.
+- Rules: `knowledge/never_store.json` (in history); counts: `never_store_counts.json` (state only).
+
 ## Evaluation (plan 2.10)
 `tests/mcp/evaluation.xml` — 10 questions answerable only by combining tools; `tests/e2e/test_evaluation.py` checks
 the answers are reachable. To test a real agent (uses your Claude account):

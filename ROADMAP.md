@@ -109,7 +109,7 @@ context, a compartment; AI apps only suggest).
 - Per user, by source, channel, sender or topic (e.g. HR, health, legal).
 - Matching messages are dropped at `store`, with a count shown.
 
-**Phase 2.3: per-user encryption.** PLANNED as D-060 (proposed 2026-12-12; built switched off; locked folder per memory; awaiting approval).
+**Phase 2.3: per-user encryption.** BUILT, switched off, as D-060 (2026-12-14; macOS locked folders; Linux and cloud key services in step 5).
 - Each memory is encrypted with its own key, held in a key service; operators cannot read content.
 - Backups stay encrypted.
 

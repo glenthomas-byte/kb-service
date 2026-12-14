@@ -46,8 +46,10 @@ Read this first in a new session. It covers where the work stands, the owner's r
     - The plan is written as **D-060 (PROPOSED)** in DECISIONS.md, with the off switch, how data isn't lost,
       testing before switch-on, and the build steps.
     - **2026-12-14: decision 2 = (a), a locked folder per memory. D-060 APPROVED.** Steps 1 (key layer), 2 (locked folder,
-      macOS disk images) and 3 (locked backups, restore, drills) are built, not committed; see D-060 Progress. Next:
-      step 4 (tests to death list, speed benchmark, docs), once the owner says go. Linux fscrypt moved to step 5.
+      macOS disk images) and 3 (locked backups, restore, drills) are built, not committed; see D-060 Progress. Step 4 done too
+      (all committed except step 4's results: see below). Linux fscrypt moved to step 5.
+      **Step 4 results (owner to decide):** reads unchanged; writes +50%, rebuild +21%, restore +88% on macOS disk
+      images; the locked image grew to 564 MB against 46 MB plain (needs image compacting). Not switched on.
       Found: Glen's saved counts leave out events, so the restore drill reports a difference (also on plain backups).
     - Once approved, build step by step, switched off, showing each step.
 - **After §2.3:** §2.4 erasure from the web, §2.5 company data stance, then §3 sharing (decide).

@@ -482,6 +482,24 @@ Tests: test_never_store (20), test_never_store_api (3), one browser test (16 of 
 **Known gaps** (in D-059): label conditions cannot be tried on stored messages; topics are matched by phrases only;
 a rule whose context is removed stays listed but no longer applies.
 
+## Per-user encryption (D-060, roadmap §2.3) ☑ built 2026-12-14, switched OFF
+Built in 4 steps, each shown to the owner; `encryption.mode` stays "off" until the owner has tested it thoroughly.
+1. Keys (`kb/crypt/keyservice.py`, `datakeys.py`): a data key per memory, stored only locked by the key service
+   (local-file for testing) and by a recovery key shown once; kept in working memory 5 minutes; "locked" when the
+   key service is away.
+2. The locked folder (`kb/crypt/lockedfolder.py`): an encrypted disk image per memory on macOS, opened at its usual
+   folder; switching on and off is a checked move with a backup first.
+3. Locked backups (`kb/crypt/lockfile.py`, `kb/jobs/backup.py`): restore through the key service or the recovery
+   key; weekly drill; `kb encryption drill`.
+4. Whole suite with every memory locked (545 pass; 3 expected backup-name failures, 2 known date-bound ones);
+   speed comparison; docs.
+
+Tests: test_datakeys (10), test_lockedfolder (7), test_locked_backups (5).
+
+**Results to decide on:** reads unchanged; writes (taking facts) +50%, rebuild +21%, restore +88% on macOS disk
+images; a locked memory's image grew to 564 MB against 46 MB plain (images don't give back deleted space). Linux
+(fscrypt) and AWS/Google key services not built (step 5).
+
 ## Later phases
 Wanted (owner 2026-11-04, not scheduled): documents kept on purpose — original file kept, text into the existing
 passage store (vectors + words), a document entry, "keep this attachment" from email (D-041 item 3).

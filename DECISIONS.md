@@ -1751,4 +1751,27 @@ Advanced mode is **not** in this build.
   - **Found, not caused by this (also on plain backups):** the drill reports a difference on Glen's memory. Its
     saved counts leave out its 974 timeline events, and a restore counts them, so `compare` sees "counts differ" and
     the weekly drill would fail for this memory. Not fixed yet; the owner to decide.
+- **Step 4 done 2026-12-14: the testing list, the speed comparison, docs.**
+  - **The whole suite with every memory locked** (`KB_TEST_ENCRYPTION=on`):
+    - 545 passed. The 5 failures are the 2 known date-bound tests and 3 tests that look for plain backup file names
+      (expected when backups are locked).
+    - 16 of 16 browser tests pass.
+    - No disk images were left open.
+  - **Nothing readable on disk** (closed folder and backups), the key service away, only the recovery key left,
+    restore on a new key service: covered by the step 1–3 tests and the runs on a copy of Glen's memory.
+    The key service's deletion delay can only be tried on AWS or Google (step 5).
+  - **Speed** (benchmark, 2,000 messages, same seed, off then on, macOS disk image;
+    bench/reports/d060-compare-2026-12-14.md). The limit was no more than 10% slower.
+    - **Reading is within the limit:** search, find, retrieve and get_node p50 are unchanged (−7% to +0%).
+    - **Over the limit:**
+      - Taking a message's facts (writes: history commits, vectors): **+50%** (220 → 329 ms).
+      - get_node p95: +14%, under 1 ms.
+      - Rebuild: +21% (2.8 → 3.4 s).
+      - Restore: +88% (2.5 → 4.7 s), which includes about 2 s to make the new disk image.
+    - **Disk: the locked memory used 564 MB against 46 MB plain.** A disk image keeps the space of deleted files
+      (the daily compaction frees space inside it, but the image does not shrink), so it needs compacting itself.
+    - Probably particular to macOS disk images, which are slow for many small synced writes. Linux fscrypt is
+      in-kernel and expected to cost a few percent, but that is unmeasured until step 5.
+  - **Not switched on:** the speed limit is not met on this Mac. The owner to decide what next.
+  - README: a "Per-user encryption" section. PROGRESS and ROADMAP updated.
 

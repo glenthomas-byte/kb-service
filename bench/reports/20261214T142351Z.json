@@ -1,0 +1,111 @@
+{
+ "started_at": "2026-12-14T14:23:51.369592Z",
+ "seed": 7,
+ "stages": [
+  {
+   "messages": 2000,
+   "entries": 155,
+   "added": 2000,
+   "entries_commit_s": 1.4,
+   "ingest_ms_per_message": 17.6,
+   "facts_ms_per_message": 329.0,
+   "compact_s": 4.7,
+   "compact_mb": [
+    112.1,
+    24.6
+   ],
+   "queries": {
+    "find (name)": {
+     "p50_ms": 0.3,
+     "p95_ms": 0.7,
+     "max_ms": 1.1,
+     "n": 30
+    },
+    "find (meaning)": {
+     "p50_ms": 10.8,
+     "p95_ms": 15.9,
+     "max_ms": 16.9,
+     "n": 30
+    },
+    "search_messages (words + meaning)": {
+     "p50_ms": 11.1,
+     "p95_ms": 13.2,
+     "max_ms": 14.6,
+     "n": 30
+    },
+    "search_messages (an entry's)": {
+     "p50_ms": 0.8,
+     "p95_ms": 1.2,
+     "max_ms": 3.1,
+     "n": 30
+    },
+    "retrieve (a question)": {
+     "p50_ms": 45.4,
+     "p95_ms": 67.6,
+     "max_ms": 77.6,
+     "n": 30
+    },
+    "get_node": {
+     "p50_ms": 4.5,
+     "p95_ms": 7.3,
+     "max_ms": 50.9,
+     "n": 30
+    },
+    "timeline (90 days)": {
+     "p50_ms": 0.1,
+     "p95_ms": 0.1,
+     "max_ms": 0.1,
+     "n": 7
+    },
+    "list_nodes (first page)": {
+     "p50_ms": 0.7,
+     "p95_ms": 0.7,
+     "max_ms": 0.7,
+     "n": 7
+    }
+   },
+   "disk_bytes": {
+    "knowledge": 20123648,
+    "knowledge/.git": 7127040,
+    "knowledge/indexes": 655360,
+    "content": 15282176,
+    "content/indexes": 6496256,
+    "tasks": 9162752,
+    "answers": 430080,
+    "content/indexes/mentions": 1368064,
+    "content/indexes/source_index.jsonl": 856064,
+    "content/indexes/text": 778240,
+    "content/indexes/vectors": 3493888,
+    "knowledge/indexes/entries.json": 65536,
+    "knowledge/indexes/ids.json": 8192,
+    "knowledge/indexes/names": 253952,
+    "knowledge/indexes/open_proposals.json": 4096,
+    "knowledge/indexes/vectors": 323584
+   },
+   "peak_memory_mb": {
+    "after storing": 873.6,
+    "after compaction": 873.6,
+    "after lookups": 873.6,
+    "after rebuild": 873.6,
+    "after backup": 873.6,
+    "after restore": 873.6
+   },
+   "measured_at": "2026-12-14T14:35:33.262746Z",
+   "rebuild_s": 3.4,
+   "backup_s": 0.4,
+   "restore_s": 4.7,
+   "max_rss_mb": 873.6
+  }
+ ],
+ "sessions": [
+  {
+   "from": 0,
+   "to": 2000,
+   "started_at": "2026-12-14T14:23:51.454877Z",
+   "ended_at": "2026-12-14T14:35:42.134789Z"
+  }
+ ],
+ "locked": true,
+ "machine": "Darwin 25.5.0 arm64",
+ "embedding_model": "BAAI/bge-small-en-v1.5"
+}

@@ -246,6 +246,38 @@ readable by the owner only.
 - Google is asked only who the person is (email and name). The memory never sees a Google password, mail or
   calendar.
 
+## Per-user encryption (D-060): built, switched OFF
+Each memory can be locked with its own key, so a copied disk, folder or backup can't be read. It's **switched off**
+(`encryption.mode: "off"`) until the owner has tested the platform thoroughly. Nothing below changes a memory
+unless an operator switches it on.
+
+- **Keys.** Each memory has a data key, stored only locked, in `<users_root>/<user>.keys.json`:
+  - once by the **key service**, which is how it opens day to day;
+  - once by a **recovery key**, shown once and never stored, so the memory still opens if the key service account
+    is lost.
+  The key service is `local-file` for testing (a main key in `deployment/keyservice.key`, git-ignored, marked
+  "testing only" on Status). AWS KMS and Google Cloud KMS come when the memory is hosted.
+- **The locked folder.** On macOS a switched-on memory is an encrypted disk image, `<user>.sparsebundle`, opened at
+  its usual folder on first use. Entries, history, messages and search indexes work unchanged. Linux (fscrypt) is
+  not built yet. If the key service can't be reached, the memory is "locked" and nothing is written for it; the
+  other memories carry on.
+- **Backups** of a locked memory are locked too (`*.locked` plus `keys.json`), and restore into a new locked memory
+  with a new recovery key. The weekly drill restores the newest one through the key service.
+- **Status** has an "Encryption" section: on or off, the key service, whether it's reachable, and when the recovery
+  key was made.
+
+The operator's commands, while testing (stop `kb serve` first):
+```
+kb encryption status <user>
+kb encryption on <user>          # needs encryption.mode: standard; prints the recovery key ONCE
+kb encryption off <user>         # back to a plain folder; its image and key are deleted
+kb encryption drill <user>       # the newest backup restored with the recovery key (asked), compared, removed
+kb encryption recover <user>     # open with the recovery key, lock again with the current key service
+kb restore <backup> --as <new> --with-recovery-key
+kb bench --to 2000 --fresh --locked     # the benchmark with encryption on (its own data: bench/data-locked/)
+KB_TEST_ENCRYPTION=on pytest -m "not web"   # the whole suite again, every test memory locked
+```
+
 ## Running it elsewhere (Phase 13)
 Every setting in `config.yaml` can be set from the environment: `KB__<SECTION>__<KEY>=<value>`, e.g.
 `KB__AUTH__MODE=token`, `KB__SERVER__HOST=0.0.0.0`, `KB__STORAGE__USERS_ROOT=/data/users`. `GET /ready` says

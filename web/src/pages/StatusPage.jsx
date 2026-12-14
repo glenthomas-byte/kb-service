@@ -164,8 +164,31 @@ export default function StatusPage() {
           Backups kept: {o.backups.count}{o.backups.latest && ` · latest ${o.backups.latest}`}
         </p>
       </Section>
+      <Section title="Encryption"><Encryption e={o.memory_encryption || {}} /></Section>
       <Section title="Connectors" className="lg:col-span-2"><Connectors c={o.connectors} onRan={loadOverview} /></Section>
       <Section title="Vocabulary" className="lg:col-span-2"><Vocabulary /></Section>
+    </div>
+  )
+}
+
+
+// This memory's own encryption (D-060): built switched off; shown here, changed only by the operator for now.
+function Encryption({ e }) {
+  const on = !!e.locked_folder?.on
+  return (
+    <div className="space-y-1 text-sm" data-testid="memory-encryption">
+      <p>
+        <Badge variant={on ? 'success' : 'outline'}>{on ? 'on' : 'off'}</Badge>
+        <span className="ml-2 text-muted-foreground">
+          {on ? 'this memory is locked with its own key' : 'this memory is not locked with its own key (switched off until tested)'}
+        </span>
+      </p>
+      {e.service && <p className="text-xs text-muted-foreground">Key service: {e.service}
+        {e.testing_only && <b className="text-warning"> · testing only</b>}
+        {e.has_key && e.reachable !== null && ` · ${e.reachable ? 'reachable' : 'not reachable'}`}</p>}
+      {e.has_key && <p className="text-xs text-muted-foreground">Data key made
+        {e.recovery_key_made_at && ` · recovery key made ${new Date(e.recovery_key_made_at).toLocaleDateString()}`}</p>}
+      {e.problem && <p className="text-xs text-destructive">{e.problem}</p>}
     </div>
   )
 }

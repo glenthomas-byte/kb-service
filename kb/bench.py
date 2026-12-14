@@ -109,14 +109,23 @@ def _message(w: World, i: int, day) -> tuple:
 
 # ---------------------------------------------------------------- measuring
 @contextmanager
-def _env(root: Path):
-    old = {k: os.environ.get(k) for k in ("KB_USERS_ROOT", "KB_BACKUPS_ROOT")}
+def _env(root: Path, locked: bool = False):
+    """The benchmark's own folders; `locked` (D-060): encryption on, with its own test key file, in that folder."""
+    keys = ("KB_USERS_ROOT", "KB_BACKUPS_ROOT", "KB_KEY_FILE", "KB__ENCRYPTION__MODE")
+    old = {k: os.environ.get(k) for k in keys}
     os.environ["KB_USERS_ROOT"], os.environ["KB_BACKUPS_ROOT"] = str(root / "users"), str(root / "backups")
+    if locked:
+        os.environ["KB_KEY_FILE"], os.environ["KB__ENCRYPTION__MODE"] = str(root / "keyservice.key"), "standard"
+    config.load(reload=True)
     try:
         yield
     finally:
+        if locked:
+            from kb.crypt import lockedfolder
+            lockedfolder.close_all()
         for k, v in old.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        config.load(reload=True)
 
 
 def _rss_mb() -> float:
@@ -198,6 +207,10 @@ def _fresh(seed: int, emb) -> dict:
     from kb.schema.models import Entity
     from kb.store.commit import CommitSet, commit
     from kb.store.users import init_user
+    locked = config.get("encryption", "mode", default="off") == "standard"
+    if locked:                                                  # D-060: the benchmark user in a locked folder
+        from kb.crypt import lockedfolder
+        lockedfolder.prepare_new("bench")
     init_user("bench", embedder=emb)
     now = timeutil.now_utc()
     me = Entity(id=_id(), type="person", name="Me Owner", aliases=["me"], schema_version="1.3.0",
@@ -206,23 +219,27 @@ def _fresh(seed: int, emb) -> dict:
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
     return {"world": World(rng=random.Random(seed), me=me), "done": 0, "start_day": now - timedelta(days=3 * 365),
             "segment": {"messages": 0, "ingest_s": 0.0, "facts_s": 0.0, "entries_s": 0.0}, "stamp": stamp,
-            "report": {"started_at": timeutil.iso(now), "seed": seed, "stages": [], "sessions": [],
+            "report": {"started_at": timeutil.iso(now), "seed": seed, "stages": [], "sessions": [], "locked": locked,
                        "machine": subprocess.run(["uname", "-mrs"], capture_output=True, text=True).stdout.strip(),
                        "embedding_model": emb.model_name}}
 
 
 def run(to: int, out_dir: Path, *, measure_at: list[int] | None = None, samples: int = 30,
-        rebuild_up_to: int = 100_000, seed: int = 7, fresh: bool = False, log=print) -> dict:
+        rebuild_up_to: int = 100_000, seed: int = 7, fresh: bool = False, locked: bool = False,
+        data_name: str | None = None, log=print) -> dict:
     """Grow the benchmark user to `to` messages, carrying on from where the last session stopped (state saved after
     every batch of 100), and measure at each size in `measure_at` (default: `to`). Stop it at any time: the next run
     continues from the last saved batch. `fresh` starts again from nothing."""
     from kb.embed.base import get_embedder
     from kb.services import context
+    global DATA, STATE
+    DATA = config.ROOT / "bench" / (data_name or ("data-locked" if locked else "data"))   # each run its own user
+    STATE = DATA / "state.pkl"
     if fresh:
         shutil.rmtree(DATA, ignore_errors=True)
     DATA.mkdir(parents=True, exist_ok=True)
     marks = sorted({*(measure_at or []), to})
-    with _env(DATA):
+    with _env(DATA, locked):
         emb = get_embedder()
         context.set_embedder(emb)
         state = pickle.loads(STATE.read_bytes()) if STATE.exists() else _fresh(seed, emb)
@@ -339,7 +356,8 @@ def _maintenance(user: str, emb, peak: dict) -> dict:
     backup_mod.restore(b["path"], "bench-restored", embedder=emb)
     out["restore_s"] = round(time.perf_counter() - t0, 1)
     peak["after restore"] = _rss_mb()
-    shutil.rmtree(config.users_root() / "bench-restored", ignore_errors=True)
+    from kb.store.layout import remove_user
+    remove_user("bench-restored")                               # a locked restore has its own image and key
     return out
 
 
@@ -349,7 +367,8 @@ def markdown(r: dict) -> str:
     head = "| | " + " | ".join(f"{n:,} messages" for n in sizes) + " |\n|---|" + "---|" * len(sizes)
     row = lambda label, f: f"| {label} | " + " | ".join(f(s) for s in r["stages"]) + " |"
     lines = [f"# Scale benchmark — {r['started_at'][:16]}Z", "",
-             f"{r['machine']} · embeddings {r.get('embedding_model')} · seed {r['seed']}", "", "## Writing", "", head,
+             f"{r['machine']} · embeddings {r.get('embedding_model')} · seed {r['seed']}"
+             f"{' · ENCRYPTION ON (locked folder, D-060)' if r.get('locked') else ''}", "", "## Writing", "", head,
              row("entries", lambda s: f"{s['entries']:,}"),
              row("store a message (ingest)", lambda s: f"{s['ingest_ms_per_message']} ms"),
              row("take its facts", lambda s: f"{s['facts_ms_per_message']} ms"),
@@ -373,3 +392,38 @@ def markdown(r: dict) -> str:
         lines += ["## Sessions", ""] + [f"- {x['from']:,} → {x['to']:,} messages: {x['started_at'][:16]}Z → "
                                         f"{(x.get('ended_at') or 'stopped')[:16]}" for x in r["sessions"]] + [""]
     return "\n".join(lines)
+
+
+def compare(off: dict, on: dict, limit_pct: float = 10.0) -> str:
+    """Encryption off against on (D-060), at the sizes both measured: each timing's change, and whether it is within
+    the agreed limit (no more than `limit_pct` slower)."""
+    a = {s["messages"]: s for s in off["stages"]}
+    b = {s["messages"]: s for s in on["stages"]}
+    lines = ["# Encryption off vs on (D-060)", "",
+             f"Limit agreed in advance: no more than {limit_pct:g}% slower. Same seed ({off['seed']}), same machine "
+             f"({off['machine']}).", ""]
+    worst = []
+    for n in sorted(set(a) & set(b)):
+        x, y = a[n], b[n]
+        rows = [("store a message (ingest)", x["ingest_ms_per_message"], y["ingest_ms_per_message"]),
+                ("take its facts", x["facts_ms_per_message"], y["facts_ms_per_message"])]
+        rows += [(f"{q} (p50)", x["queries"][q]["p50_ms"], y["queries"][q]["p50_ms"]) for q in x["queries"]]
+        rows += [(f"{q} (p95)", x["queries"][q]["p95_ms"], y["queries"][q]["p95_ms"]) for q in x["queries"]]
+        rows += [(k.replace("_s", ""), x[k] * 1000, y[k] * 1000) for k in ("rebuild_s", "backup_s", "restore_s")
+                 if k in x and k in y]
+        lines += [f"## {n:,} messages", "", "| | off | on | change | within limit |", "|---|---|---|---|---|"]
+        for label, u, v in rows:
+            if u < 1.0 and v < 1.0:                             # below a millisecond: noise, not a cost
+                lines.append(f"| {label} | {u:.1f} ms | {v:.1f} ms | — | yes (under 1 ms) |")
+                continue
+            pct = (v - u) / u * 100 if u else 0.0
+            ok = pct <= limit_pct
+            worst.append((pct, label, n))
+            fmt = (lambda t: f"{t / 1000:.1f} s") if label in ("rebuild", "backup", "restore") else (lambda t: f"{t:.1f} ms")
+            lines.append(f"| {label} | {fmt(u)} | {fmt(v)} | {pct:+.1f}% | {'yes' if ok else '**NO**'} |")
+        lines.append("")
+    over = [w for w in worst if w[0] > limit_pct]
+    lines.append(f"**{'Within the limit' if not over else f'{len(over)} over the limit'}.** "
+                 + (f"Worst: {max(worst)[1]} {max(worst)[0]:+.1f}%." if worst else ""))
+    return "\n".join(lines) + "\n"
+

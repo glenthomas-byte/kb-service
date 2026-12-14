@@ -8,6 +8,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from kb import config, timeutil
 from kb.logging import get_logger
+from kb.services.errors import KbError
 
 log = get_logger(__name__)
 FIRST_RUN_SECONDS = 30
@@ -19,9 +20,19 @@ def users() -> list[str]:
     if not root.exists():
         return []
     from kb.jobs.backup import SCRATCH_PREFIX
-    from kb.store.layout import content_dir
-    return sorted(p.name for p in root.iterdir() if not p.name.startswith((SCRATCH_PREFIX, "quality-"))  # scratch
-                  and (p / "knowledge").is_dir() and (content_dir(p.name) / "manifest.json").exists())
+    from kb.store.layout import content_dir, user_root
+    from kb.crypt.lockedfolder import locked_users
+    names = {p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")} | set(locked_users())
+    out = []
+    for name in sorted(names):
+        if name.startswith((SCRATCH_PREFIX, "quality-")) or name.endswith(".sparsebundle"):   # scratch, images
+            continue
+        try:                                     # a locked memory opens here (D-060); its key service may be away
+            if (user_root(name) / "knowledge").is_dir() and (content_dir(name) / "manifest.json").exists():
+                out.append(name)
+        except KbError as e:
+            log.warning("memory not opened", user=name, error=e.message)
+    return out
 
 
 def sweep_all() -> dict[str, str]:

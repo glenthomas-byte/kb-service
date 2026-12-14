@@ -134,6 +134,7 @@ class OverviewOut(BaseModel):
     contexts: dict[str, Any] = {}            # live, archived, new accounts to confirm (D-044)
     schema_version: str
     encryption_warning: str | None = None     # the data folder not on an encrypted volume (plan 13.6)
+    memory_encryption: dict[str, Any] = {}    # this memory's own encryption (D-060): mode, key service, reachable
 
 
 def _contexts(c) -> dict[str, Any]:
@@ -175,4 +176,13 @@ def overview(user_id: str) -> OverviewOut:
                     "last_runs": last_runs},
         contexts=_contexts(c),
         schema_version=c.schema.schema_version,
-        encryption_warning=encryption.warning(str(config.users_root())))
+        encryption_warning=encryption.warning(str(config.users_root())),
+        memory_encryption=_memory_encryption(user_id))
+
+
+def _memory_encryption(user_id: str) -> dict[str, Any]:
+    from kb.crypt import datakeys, lockedfolder
+    try:
+        return {**datakeys.status(user_id), "locked_folder": lockedfolder.state(user_id)}
+    except Exception as e:                       # Status never fails over this
+        return {"mode": "unknown", "problem": f"{type(e).__name__}: {e}"}

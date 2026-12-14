@@ -328,13 +328,70 @@ def backup_cmd(user_id: str):
     print(json.dumps(backup(user_id), indent=2))
 
 
+encryption_app = typer.Typer(no_args_is_help=True, help="Per-user encryption (D-060): the operator's, while testing")
+app.add_typer(encryption_app, name="encryption")
+
+
+@encryption_app.command("status")
+def encryption_status(user_id: str):
+    """Is this memory locked with its own key, and can its key service be reached."""
+    from kb.crypt import datakeys, lockedfolder
+    print(json.dumps({**datakeys.status(user_id), "locked_folder": lockedfolder.state(user_id)}, indent=2))
+
+
+@encryption_app.command("on")
+def encryption_on(user_id: str):
+    """Move a memory into its locked folder (server stopped; needs encryption.mode: standard). Prints the recovery
+    key once."""
+    from kb.crypt import lockedfolder
+    recovery = lockedfolder.switch_on(user_id)
+    typer.echo(f"{user_id} is now locked with its own key.\n\nRecovery key (shown once, never stored; print it or "
+               f"save it somewhere safe):\n\n    {recovery}\n")
+
+
+@encryption_app.command("off")
+def encryption_off(user_id: str):
+    """Move a locked memory back to a plain folder (server stopped)."""
+    from kb.crypt import lockedfolder
+    lockedfolder.switch_off(user_id)
+    typer.echo(f"{user_id} is a plain folder again; its image and data key are deleted.")
+
+
+@encryption_app.command("recover")
+def encryption_recover(user_id: str):
+    """Open a memory with its recovery key and lock its key again with the key service in use now."""
+    from kb.crypt import datakeys
+    datakeys.recover(user_id, typer.prompt("Recovery key", hide_input=True))
+    typer.echo(f"{user_id} opened with its recovery key and locked again by the current key service.")
+
+
+@encryption_app.command("drill")
+def encryption_drill(user_id: str):
+    """The owner's recovery drill: the newest backup restored with the recovery key into a scratch memory, compared,
+    then removed. (The weekly drill does the same through the key service.)"""
+    from kb.jobs.backup import restore_check
+    typer.echo(restore_check(user_id, recovery_key=typer.prompt("Recovery key", hide_input=True)))
+
+
+@encryption_app.command("close")
+def encryption_close(user_id: str):
+    """Close a locked memory's folder now (it opens again on next use)."""
+    from kb.crypt import lockedfolder
+    lockedfolder.close(user_id)
+    typer.echo(f"{user_id} closed.")
+
+
 @app.command("restore")
 def restore_cmd(backup_dir: str, as_user: str = typer.Option(..., "--as", help="the new user id"),
-                embedder: str = EmbedOpt):
-    """A new user from a backup folder: history, messages and every index rebuilt; checked against the backup."""
+                embedder: str = EmbedOpt,
+                with_recovery_key: bool = typer.Option(False, "--with-recovery-key",
+                                                       help="a locked backup: open it with its recovery key (asked)")):
+    """A new user from a backup folder: history, messages and every index rebuilt; checked against the backup.
+    A locked backup (D-060) restores into a new locked memory; its new recovery key is printed once."""
     from kb.jobs.backup import BackupError, restore
+    recovery = typer.prompt("Recovery key", hide_input=True) if with_recovery_key else None
     try:
-        r = restore(backup_dir, as_user, embedder=_emb(embedder))
+        r = restore(backup_dir, as_user, embedder=_emb(embedder), recovery_key=recovery)
     except BackupError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1)
@@ -422,14 +479,16 @@ def bench_cmd(to: int = typer.Option(10000, help="grow the benchmark user to thi
               measure_at: str = typer.Option("", help="also measure on the way, e.g. 30000,50000 (always at --to)"),
               samples: int = typer.Option(30, help="timed calls per kind of question"),
               rebuild_up_to: int = typer.Option(100000, help="time rebuild / backup / restore up to this size"),
-              fresh: bool = typer.Option(False, help="start again from nothing (deletes bench/data)")):
+              fresh: bool = typer.Option(False, help="start again from nothing (deletes bench/data)"),
+              locked: bool = typer.Option(False, help="encryption on: the benchmark user in a locked folder (D-060), "
+                                                      "its own data in bench/data-locked")):
     """The scale benchmark (plan 13.1), resumable: grows a synthetic lifelog user to --to messages, carrying on
     from the last session (progress saved every 100 messages; stop it at any time). Report in bench/reports/."""
     from kb import bench
     from kb.config import ROOT
     marks = [int(x) for x in measure_at.split(",") if x.strip()]
     r = bench.run(to, ROOT / "bench" / "reports", measure_at=marks, samples=samples, rebuild_up_to=rebuild_up_to,
-                  fresh=fresh, log=typer.echo)
+                  fresh=fresh, locked=locked, log=typer.echo)
     if r.get("stages"):
         typer.echo(bench.markdown(r))
 

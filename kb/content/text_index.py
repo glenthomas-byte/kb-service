@@ -199,6 +199,15 @@ class TextIndex:
         return self.ix.searcher().num_docs
 
 
+def forget_under(root: Path) -> None:
+    """Drop the open indexes under `root` (a memory being moved or its locked folder closed, D-060): they read their
+    files through memory maps, which break when the files go away; the next TextIndex opens them afresh."""
+    root = Path(root)
+    with _open_lock:
+        for p in [p for p in _open if p == root or root in p.parents]:
+            _open.pop(p, None)
+
+
 def reset(path: Path) -> None:
     """Delete the index (rebuild); the next TextIndex(path) starts empty."""
     with _open_lock:

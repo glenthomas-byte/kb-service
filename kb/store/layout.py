@@ -2,6 +2,7 @@
 
 This module owns the knowledge area; kb.content.layout owns the content area.
 """
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,7 +12,14 @@ KNOWLEDGE_GITIGNORE = "indexes/\n.lock\n*.tmp.*\n"
 
 
 def user_root(user_id: str) -> Path:
-    return config.users_root() / user_id
+    """users/<id>. A memory switched to encryption (D-060) is opened here on first use: its locked folder appears at
+    this path, or KbError "locked" when its key service cannot be reached."""
+    root = config.users_root()
+    p = root / user_id
+    if (root / f"{user_id}.sparsebundle").exists() and not os.path.ismount(p):
+        from kb.crypt import lockedfolder
+        lockedfolder.open_folder(user_id)
+    return p
 
 
 def content_dir(user_id: str) -> Path:
@@ -21,8 +29,12 @@ def content_dir(user_id: str) -> Path:
 
 
 def remove_user(user_id: str) -> None:
-    """Delete a user's folder and, when it lives elsewhere, their content area."""
+    """Delete a user's folder and, when it lives elsewhere, their content area (and a locked memory's image and
+    data key, D-060)."""
     import shutil
+    if (config.users_root() / f"{user_id}.sparsebundle").exists():
+        from kb.crypt import lockedfolder
+        lockedfolder.remove(user_id)
     shutil.rmtree(content_dir(user_id), ignore_errors=True)
     shutil.rmtree(user_root(user_id), ignore_errors=True)
 

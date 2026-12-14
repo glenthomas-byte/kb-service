@@ -20,6 +20,7 @@ deployment/tokens.json
 deployment/accounts.json
 deployment/sessions.json
 deployment/oauth.json
+deployment/keyservice.key
 
 # Local config / secrets
 .env
@@ -38,3 +39,5 @@ prototype/logs/
 imports/
 quality/*/runs/
 /bench/data/
+/bench/data-locked/
+/bench/data-d060-*/

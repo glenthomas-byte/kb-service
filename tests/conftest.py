@@ -22,7 +22,42 @@ def users_root(tmp_path, monkeypatch):
     monkeypatch.setenv("KB_RERANKER", "fake")          # word overlap: no model download in tests
     for name in ("ACCOUNTS", "SESSIONS", "OAUTH", "TOKENS"):   # sign-in records and keys: never the real deployment/ files
         monkeypatch.setenv(f"KB_{name}_FILE", str(tmp_path / f"{name.lower()}.json"))
+    monkeypatch.setenv("KB_KEY_FILE", str(tmp_path / "keyservice.key"))   # the test key service: never deployment/
     return root
+
+
+LOCKED_RUN = os.environ.get("KB_TEST_ENCRYPTION") == "on"
+# D-060 "test it to death": KB_TEST_ENCRYPTION=on runs the whole suite again with every memory a test makes inside a
+# locked folder (macOS disk images). The encryption tests themselves, and storage.content_root (not supported with
+# encryption yet), are left out of that run.
+LOCKED_RUN_SKIPS = ("test_datakeys.py", "test_lockedfolder.py", "test_locked_backups.py", "test_content_root.py")
+
+
+@pytest.fixture(autouse=True)
+def locked_memories(monkeypatch, users_root):
+    if not LOCKED_RUN:
+        yield
+        return
+    import sys
+    from kb.crypt import datakeys, lockedfolder
+    from kb.store import users as users_mod
+    monkeypatch.setenv("KB__ENCRYPTION__MODE", "standard")
+    config.load(reload=True)
+    real = users_mod.init_user
+
+    def locked_init(user_id, *, embedder):
+        if not lockedfolder.is_on(user_id) and not lockedfolder.folder(user_id).exists():
+            lockedfolder.prepare_new(user_id)
+        return real(user_id, embedder=embedder)
+    monkeypatch.setattr(users_mod, "init_user", locked_init)
+    for name, mod in list(sys.modules.items()):              # test modules that imported it by name
+        if name.startswith("tests.") and getattr(mod, "init_user", None) is real:
+            monkeypatch.setattr(mod, "init_user", locked_init)
+    yield
+    lockedfolder.close_all()
+    datakeys.forget()
+    monkeypatch.delenv("KB__ENCRYPTION__MODE")
+    config.load(reload=True)
 
 
 @pytest.fixture
@@ -92,6 +127,11 @@ def api(user, emb, monkeypatch):
 
 def pytest_collection_modifyitems(config, items):
     """Browser tests (marker web, D-037 item 5) run only when asked for: pytest -m web."""
+    if LOCKED_RUN:
+        skip_locked = pytest.mark.skip(reason="left out of the encryption-on run (D-060)")
+        for item in items:
+            if item.fspath.basename in LOCKED_RUN_SKIPS:
+                item.add_marker(skip_locked)
     if "web" in (config.getoption("markexpr") or ""):
         return
     skip = pytest.mark.skip(reason="browser test: run with pytest -m web")

@@ -1,4 +1,4 @@
-# Session handoff (written 2026-12-02)
+# Session handoff (written 2026-12-02, updated 2026-12-10)
 
 Read this first in a new session. It covers where the work stands, the owner's rules, what is waiting and what comes next.
 
@@ -13,20 +13,55 @@ Read this first in a new session. It covers where the work stands, the owner's r
 - **UI redesign** is a KEY later task.
 - **Git.** Commit and push only when the owner says so. The repo is private: https://github.com/glenthomas-byte/kb-service.
 
-## Latest (2026-12-05)
-- D-057 (sign-up and access) committed and pushed as 8add399.
-- **Privacy, roadmap §2 — built, NOT committed yet:**
-  - D-058 secrets never stored (`kb/ingest/scrub.py`).
-  - D-059 never-store rules (`kb/services/never_store.py`, the Connectors tab's "Never store" section,
-    `suggest_never_store` tool).
-- Tests: 550 passed plus the 2 known date-bound failures; 16 of 16 browser tests.
-- **Next on the overview list:** §2.3 per-user encryption, §2.4 erasure from the web, §2.5 the company data stance;
-  then §3 sharing (decide). Discuss one decision at a time before building.
-- Owner's own task still open: the Google client + config.local.yaml, then a real Google sign-in.
+## Latest (2026-12-10) — pick up here
+- **Committed and pushed:** D-058 (secrets never stored) and D-059 (never-store rules), as **93212a4**. The working tree
+  is clean. The server is NOT running (laptop restart): start it again with `MemSys/r` when needed.
+- Tests at that push: 550 passed plus the 2 known date-bound failures; 16 of 16 browser tests.
+- **NOW: privacy item 3 (§2.3, per-user encryption). Discussion only: nothing written in DECISIONS, nothing built.**
+  - Owner's instruction: "I want to build it, but I don't want to enable it until I have thoroughly tested the
+    platform to death." So it gets built behind an **off switch** (off by default).
+  - Proposed approach (the owner has **not yet confirmed** it; ask first). There are **two modes**, chosen per user:
+    - **Standard (build now, switched off):**
+      - A key service holds the key. This is envelope encryption: a main key in the key service, a data key per
+        memory, and the data key stored locked next to the memory and in its backups.
+      - Operators can't read content without the key service.
+      - Protection against losing data: the key service's deletion delay, a recovery key, and a recovery drill.
+      - Key service choices: a local key file for testing, then AWS KMS or Google Cloud KMS adapters (or Vault).
+        The key service is just a guarded "lock/unlock this data key" endpoint. The cloud KMS services ARE that
+        service, so nothing needs to be built in-house.
+    - **Advanced (later, possibly per context):**
+      - Only the user holds the key: a passphrase or a device.
+      - New messages are locked with the user's public key, so they can arrive while the user is away.
+      - Processing and search wait until the user unlocks.
+      - A recovery key plus a second device are mandatory. If the user loses everything, the data is gone for good.
+    - When to use which: Standard is for most people (losing data would be devastating). Advanced is for people who
+      put "nobody else can ever read it" above "never lose it".
+  - **Speed (owner asked):**
+    - Data is unlocked as it is read and searched in working memory. Encryption is hardware-fast, a few percent.
+    - The key is cached for a few minutes, so there is one key-service call per session.
+    - Measure with the scale benchmark, switch off vs on, against an agreed limit (e.g. no more than 10% slower)
+      before it is ever switched on.
+  - **2026-12-12:**
+    - The owner agreed the two-mode approach ("ok - that works").
+    - The plan is written as **D-060 (PROPOSED)** in DECISIONS.md, with the off switch, how data isn't lost,
+      testing before switch-on, and the build steps.
+    - **2026-12-14: decision 2 = (a), a locked folder per memory. D-060 APPROVED.** Steps 1 (key layer), 2 (locked folder,
+      macOS disk images) and 3 (locked backups, restore, drills) are built, not committed; see D-060 Progress. Next:
+      step 4 (tests to death list, speed benchmark, docs), once the owner says go. Linux fscrypt moved to step 5.
+      Found: Glen's saved counts leave out events, so the restore drill reports a difference (also on plain backups).
+    - Once approved, build step by step, switched off, showing each step.
+- **After §2.3:** §2.4 erasure from the web, §2.5 company data stance, then §3 sharing (decide).
+- Owner's own task still open: the Google client + config.local.yaml, then a real Google sign-in and connecting
+  Claude Code.
+- **Known gaps** are recorded in DECISIONS:
+  - D-058: set_detail values in corrections are not scrubbed.
+  - D-059: label conditions can't be tried; rules match phrases only; server connector runs don't report the
+    dropped count.
+- Making the repo public (answered, nothing to do): it would need the work email and work content cleaned out first.
 
 ## Current state
-- **Server:** running in screen `kb` on 127.0.0.1:8765 (local auth, user `glen`), started by `MemSys/r`.
-- **Code:** pushed at commit `3e7a08a`, and the working tree is clean. That push included this whole codebase and the web UI (web/src; web/dist is built by `kb web build`).
+- **Server:** not running since the 2026-12-10 laptop restart. Start it with `MemSys/r` (screen `kb`, 127.0.0.1:8765, local auth, user `glen`).
+- **Code:** pushed at commit `93212a4`, and the working tree is clean apart from this handoff update. That push included this whole codebase and the web UI (web/src; web/dist is built by `kb web build`).
 - **Not in the repo:**
   - `MemSys/r` and `samples/personal/`: offered to move them in; the owner hasn't answered.
   - `samples/business/`: built from real work content, so it stays local.

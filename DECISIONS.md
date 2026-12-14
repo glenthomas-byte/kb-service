@@ -1537,3 +1537,218 @@ Once saved, a message is in the search index, the history and the backups, and o
   - A rule on a context that is later removed stays listed ("(gone)") but no longer applies; a joined context's
     rules follow it into the context it joined.
   - The server's own connector runs (D-042, unused) do not report the dropped count.
+
+## D-060 — Per-user encryption: each memory locked with its own key, built switched off
+
+**Status:** PROPOSED 2026-12-12, not approved to build.
+- **The approach is agreed** (owner, 2026-12-12: "ok - that works"): two modes; Standard built now but switched
+  off; Advanced added later.
+- **Decision 2 is decided: (a), a locked folder per memory** (owner, 2026-12-14: "a").
+- **Approved 2026-12-14** (owner: "yes, go ahead"). Being built step by step, switched off.
+- Roadmap §2 Privacy, phase 2.3. When built, this **replaces D-038 item 3** ("encryption at rest is the disk's own;
+  the service does not encrypt files itself"). The disk check stays as an extra warning.
+
+**Why:**
+- In a hosted service, a memory holds someone's private email, Slack and notes. Encrypting the whole disk protects
+  against a stolen disk, but not against anyone who can read the server's files or its backups.
+- Each memory should be unreadable without its own key.
+- At the same time, losing data would be devastating, so losing a key must be made very hard.
+
+**The owner's condition:** "I want to build it, but I don't want to enable it until I have thoroughly tested the
+platform to death." So everything below is built behind a switch that is **off by default**. It is switched on per
+memory, and only after the testing in "Testing before it is ever switched on" has passed.
+
+### The two modes (plain)
+1. **Standard (built now, switched off).** A key service holds the key.
+   - **What the key service is.** It's a guarded "lock / unlock" counter. The memory hands it a small locked key
+     and gets it back unlocked, if the request is allowed. The main key never leaves the key service.
+   - **Who runs it.** AWS KMS and Google Cloud KMS are exactly this, already built and run by them. So we write a
+     small adapter for each, not our own key service.
+   - **A key file for testing.** For trying it here, a local key file stands in for the key service. It is marked
+     "testing only" on Status.
+   - **How the keys fit together ("envelope").**
+     - Each memory has its own **data key**, which locks and unlocks its files.
+     - The data key is stored next to the memory **only in locked form**, locked by the main key in the key service.
+     - To open a memory, the server asks the key service to unlock that memory's data key, then keeps it in
+       working memory for a few minutes.
+   - **What it protects against:**
+     - a copied disk or folder;
+     - a leaked backup;
+     - someone with access to the storage but not to the key service.
+   - **What it does not protect against:** someone who controls the *running* server can see what that server
+     sees while it works. Only Advanced closes that.
+2. **Advanced (later, possibly per context).** Only the user holds the key: a passphrase or a device.
+   - New messages are locked with the user's **public key**, so they can arrive and be saved while the user is
+     away. Only the user's **private key** opens them.
+   - While locked, the memory cannot sort, search or answer. That work waits until the user unlocks it.
+   - A recovery key and a second device are mandatory. If the user loses all of them, the data is gone for good,
+     and nobody, including the operator, can get it back.
+   - It is only outlined here. It gets its own decision when its time comes.
+
+**When to choose which:** Standard is for most people, who mainly want privacy from outsiders and must never lose
+their data. Advanced is for people who would rather lose everything than have anyone else able to read it.
+
+### Not losing data (Standard)
+- **A deletion delay.** The key service's main key cannot be deleted at once. AWS and Google both enforce a waiting
+  period (7–30 days) during which a deletion can be cancelled.
+- **A recovery key per memory.** When encryption is switched on, a second locked copy of the data key is made that a
+  **recovery key** opens. The recovery key is shown once to download or print, and is never stored by the service.
+  So even if the key service account is lost, the owner can still open their memory.
+- **A recovery drill.** The weekly restore check (D-034) is extended. It restores the newest backup and proves it
+  can be unlocked, both through the key service and with the recovery key's copy. A failed drill is an alert.
+- **Backups stay locked.** A backup holds the memory's files locked, plus the locked data key. It can be restored
+  only with the key service or the recovery key.
+
+### Decision 2 (DECIDED 2026-12-14: (a)): how the files get locked
+**(a) A locked folder per memory (my recommendation).**
+- The operating system does the locking. Each memory's folder is locked with its data key, and everything written
+  inside it is locked on disk automatically.
+- The search indexes (word index, meaning index), the history and the messages all work **unchanged**, because
+  their libraries just see a normal folder. Speed is near-normal.
+- **On the hosted (Linux) server:** the built-in per-folder encryption of the Linux disk format (fscrypt).
+- **On this Mac:** an encrypted disk image per memory, macOS's own equivalent. It's the same idea, so it can be
+  tested here without installing anything.
+- **Cost:**
+  - It is two small pieces of operating-system plumbing (Mac and Linux), not one.
+  - The final "test it to death" round should be run on Linux, which needs a Linux machine or a Linux container.
+    No container tool is installed on this Mac today.
+
+**(b) Locking each file in our own code.**
+- It works the same on every machine. It's fine for messages and entries (a small cost per file).
+- But the search indexes and the history are written by their own libraries, which can't be told to lock their
+  files. They would need workarounds, for example:
+  - keeping the indexes only in working memory and rebuilding them every time the server starts (slow for big
+    memories);
+  - packing the history and locking it after every change.
+- That is more code, more ways to get it wrong, and slower.
+
+Whichever is chosen, **backups are locked in our code**. They are single archive files, so that part is simple.
+
+### Details (decided by me, shown to the owner)
+- **The switch.** A setting, `encryption.mode`, which is `off` by default, then `standard`, and later `advanced`.
+  - Switching a memory on is a one-time move into the locked folder:
+    1. a backup is taken first;
+    2. everything is copied in and checked;
+    3. only then is the old unlocked copy removed.
+  - Switching off is the same move in reverse.
+  - It is an operator setting until testing is done. The web shows the mode, but cannot change it yet.
+- **When the key service cannot be reached:**
+  - That memory shows as "locked: key service unavailable".
+  - Messages for it wait at the door rather than being stored unlocked.
+  - Other memories carry on (as in D-040 item 8: one user's trouble never stops everyone).
+- **The unlocked data key** stays in working memory only: never written to disk and never logged. It is forgotten
+  after a few minutes without use, and when the server stops.
+- **Status shows:**
+  - each memory's mode;
+  - whether its key service is reachable;
+  - when the last recovery drill passed;
+  - "testing only" when the local key file is in use.
+
+### Testing before it is ever switched on
+- **Everything still works with it on.** The whole unit, end-to-end and browser test suite runs a second time with
+  encryption on.
+- **Nothing readable on disk.** A test writes known unique words into a memory, then searches every file on disk
+  and every backup, and finds none of them.
+- **Losing things:**
+  - the key service is down (the memory waits, nothing is stored unlocked);
+  - the key service's main key is "deleted" (recovered within the delay);
+  - only the recovery key is left (the memory is opened from it);
+  - a backup is restored on a fresh server.
+- **Speed:** the scale benchmark (`kb bench`) runs with encryption off and on. The limit is agreed in advance:
+  **no more than 10% slower** for searching and saving.
+- **Switching on and off** a memory with real-sized data (Glen's), checked before and after: the same entries,
+  messages and answers.
+
+### Build (when approved): about 3–4 days, step by step, shown after each step
+1. **The key layer.**
+   - Data keys and the locked copies.
+   - The local key file for testing.
+   - The recovery key and its copy.
+   - Keeping the key in working memory for a few minutes.
+   - Status lines.
+2. **The locked folder** (an encrypted disk image on the Mac, fscrypt on Linux), with the move on and off for one memory.
+3. **Locked backups,** restore with the key service or the recovery key, and the extended weekly drill.
+4. **The tests above,** the benchmark comparison, README, PROGRESS and ROADMAP. D-038 item 3 is marked as replaced.
+5. **Later, when hosting:** the AWS KMS and Google Cloud KMS adapters (each needs a cloud account), and the Linux
+   test round.
+
+Advanced mode is **not** in this build.
+
+### Progress
+- **Step 1 done 2026-12-14: the key layer.** Not committed.
+  - `kb/crypt/keyservice.py`: the key service interface, plus `local-file` (a main key in deployment/keyservice.key,
+    mode 600, git-ignored; testing only). `aws-kms` and `gcp-kms` say "not built yet". Every lock is bound to
+    its memory, so a locked key copied to another memory doesn't open there.
+  - `kb/crypt/datakeys.py`, holding the memory's data key, stored only in locked form in
+    `<users_root>/<user>.keys.json`, outside the memory's folder:
+    - Locked twice: by the key service, and by a recovery key shown once (KBR1-…, never stored).
+    - Kept in working memory for 5 minutes after last use (encryption.key_cache_minutes), and forgotten at stop.
+    - "locked" when the key service is unavailable.
+    - Can be opened with the recovery key and re-locked by the current key service.
+    - A new recovery key replaces the old one.
+  - Settings: an `encryption:` section in config.yaml, with mode "off" (the default).
+  - The Status page has an "Encryption" section: on or off, the key service, "testing only", whether it's
+    reachable, and when the recovery key was made.
+  - The `cryptography` package is now a declared dependency.
+  - Tests: tests/unit/test_datakeys.py (10). Tests use their own key file (KB_KEY_FILE in conftest), never
+    deployment/.
+  - Making a key locks no files yet; that is step 2.
+- **Step 2 done 2026-12-14: the locked folder (macOS).** Not committed.
+  - `kb/crypt/lockedfolder.py`: a memory switched on is an encrypted disk image, `<users_root>/<user>.sparsebundle`
+    (AES-256, APFS, never shown in Finder, never in the keychain). It's opened with the data key at the memory's
+    usual folder, so every index, the history and the messages work unchanged.
+  - Opening: on first use (`layout.user_root`). The scheduler's user list includes locked memories. While the key
+    service is away, the memory is "locked" and nothing is made in its place; the other memories carry on.
+    Folders are closed when the process stops.
+  - Switching on and off (`switch_on`, `switch_off`), done with the server stopped:
+    - a backup first;
+    - copied under both area locks and checked file by file (sha256);
+    - only then is the old copy removed.
+    - A failed switch leaves the memory as it was. Switching on needs encryption.mode "standard"; switching off is
+      always allowed.
+  - Removing a user removes its image and data key. Open word indexes are dropped when a memory is moved or closed,
+    because their memory maps break otherwise; this showed up as a crash in testing and is fixed.
+  - The operator's commands, for testing: `kb encryption status|on|off|recover|close <user>`. `on` prints the
+    recovery key once.
+  - Status: the Encryption section shows on or off from the locked folder.
+  - Tried on a copy of Glen's memory (963 entries, 903 facts, 1,496 messages):
+    - switched on in 8.8 s;
+    - entries, facts, messages and search the same while locked;
+    - closed, no readable text on disk (image 156 MB, from 121 MB);
+    - reopened in 0.6 s;
+    - switched off in 5.8 s, all the same.
+  - Tests: tests/unit/test_lockedfolder.py (7, macOS only, with real disk images).
+  - **Not yet / to know:**
+    - **Linux (fscrypt) is not built.** It can't be tried on this Mac, so it moves to step 5 (the Linux test round).
+    - **Backups are still plain** until step 3: a switched-on memory's backups are not locked yet.
+    - **While a memory is open, the operating system holds its key.** The 5-minute forgetting applies to the data
+      key in our own working memory; the folder stays open until it is closed or the server stops.
+    - Removing the old plain copy after switching on is an ordinary delete. On this Mac FileVault covers the disk.
+- **Step 3 done 2026-12-14: locked backups, restore, the drill.** Not committed.
+  - `kb/crypt/lockfile.py` locks one file with the data key, streamed in 1 MB pieces. Each piece is bound to the
+    memory, the file, its position and "last", so pieces can't be swapped, changed, cut short or moved.
+  - **Backups** of a locked memory are knowledge.bundle.locked, content.tar.zst.locked and keys.json (the key record,
+    with the key only in locked form). They're built inside the locked folder, so nothing is written unlocked outside
+    it. After switching on, the backups taken while it was plain are locked too. Copies already sent elsewhere by
+    backups.copy_command are not reached.
+  - **Restore** of a locked backup works through the key service, or with the recovery key
+    (`kb restore … --with-recovery-key`). It goes into a new locked memory with a new recovery key, printed once.
+    Nothing is unlocked outside the new locked folder.
+  - **Drills:**
+    - The weekly drill (restore_check) opens a locked backup through the key service. It says whether the backup's
+      recovery copy matches the current recovery key ("NOTE: it opens with an earlier recovery key" after a new one
+      is made).
+    - The owner's own drill: `kb encryption drill <user>` asks for the recovery key and restores with it. The
+      recovery key is never stored, so only the owner can run this one.
+  - Closing a locked folder is never forced. A forced close under open search files crashed the process in testing.
+    Open indexes are let go first and the close is retried; if something still holds the folder, it stays open and
+    says so.
+  - Tried on a copy of Glen's memory:
+    - the backup is 6 MB, all locked, with no readable git or archive data;
+    - restored through the key service: 967 entries, 1,496 messages, locked;
+    - with the key service's main key deleted, refused without the recovery key, restored with it in 5 s.
+  - Tests: tests/unit/test_locked_backups.py (5).
+  - **Found, not caused by this (also on plain backups):** the drill reports a difference on Glen's memory. Its
+    saved counts leave out its 974 timeline events, and a restore counts them, so `compare` sees "counts differ" and
+    the weekly drill would fail for this memory. Not fixed yet; the owner to decide.
+

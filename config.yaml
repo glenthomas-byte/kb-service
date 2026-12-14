@@ -16,6 +16,11 @@ backups:
   root: ./backups                  # <root>/<user>/<YYYY-MM-DD>/; may point at a synced folder (git-ignored)
   copy_command: null               # after each backup, e.g. "aws s3 sync {dir} s3://bucket/kb/{user}/{date}" (13.5)
 
+encryption:                        # per-user encryption (D-060): built switched OFF until tested
+  mode: "off"                      # off | standard (advanced later)
+  key_service: local-file          # local-file (testing only) | aws-kms | gcp-kms (when hosted)
+  key_file: deployment/keyservice.key   # local-file's main key (git-ignored); or KB_KEY_FILE
+  key_cache_minutes: 5             # an unlocked data key stays in working memory this long after its last use
 tiers:
   inbox_max_age_minutes: 120       # after this the sweep applies untriaged_policy
   untriaged_policy: wait           # wait (stay in the inbox until an AI sorts it) | stage (move on unsorted)
